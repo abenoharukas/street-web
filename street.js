@@ -2850,6 +2850,7 @@ function populateIkkodateBlock(mats, rnd, {
   lampSpots = null,
   resCfg = null,
   nsAvenueXs = [-600, -460, -182, 182, 460, 600],
+  proxyBuildings = null,
 }) {
   if (x1 - x0 < 10 || z1 - z0 < 12) return;
 
@@ -2999,7 +3000,19 @@ function populateIkkodateBlock(mats, rnd, {
           if (cx - lotW * 0.5 >= rx0 + 0.4 && cx + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(cx, cz, wantMansion ? 12 : 5)) {
             if (wantMansion) {
               const storeys = 5 + Math.floor(rnd() * 3);
-              placeTerracedMansion(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, storeys, _resSpecialSeed++);
+              if (proxyBuildings && (Math.abs(cx) > 200 || cz < 100)) {
+                proxyBuildings.push({
+                  cx,
+                  cz,
+                  w: Math.min(lotW * 0.86, 15.0),
+                  d: Math.min(lotD * 0.84, 11.0),
+                  h: storeys * 3.1,
+                  yaw: row.baseYaw - c.angle,
+                  isMidRise: true,
+                });
+              } else {
+                placeTerracedMansion(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, storeys, _resSpecialSeed++);
+              }
               lastWasSpecial = true;
             } else if (wantParking) {
               placeTerracedParkingLot(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, _resSpecialSeed++);
@@ -3008,7 +3021,19 @@ function populateIkkodateBlock(mats, rnd, {
               placePocketGreenSpace(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, lampSpots);
               lastWasSpecial = true;
             } else {
-              placeTerracedIkkodate(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z);
+              if (proxyBuildings && (Math.abs(cx) > 200 || cz < 100)) {
+                proxyBuildings.push({
+                  cx,
+                  cz,
+                  w: Math.max(5.5, lotW * 0.82),
+                  d: Math.max(5.5, lotD * 0.78),
+                  h: 5.8 + rnd() * 2.6,
+                  yaw: row.baseYaw - c.angle,
+                  isMidRise: false,
+                });
+              } else {
+                placeTerracedIkkodate(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z);
+              }
               lastWasSpecial = false;
             }
           } else {
@@ -3055,7 +3080,19 @@ function populateIkkodateBlock(mats, rnd, {
             placePocketGreenSpace(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z, lampSpots);
             lastWasPark = true;
           } else {
-            placeTerracedIkkodate(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z);
+            if (proxyBuildings && (Math.abs(midX) > 200 || c.z < 100)) {
+              proxyBuildings.push({
+                cx: midX,
+                cz: c.z,
+                w: Math.max(5.5, lotW * 0.82),
+                d: Math.max(5.5, lotD * 0.78),
+                h: 5.8 + rnd() * 2.6,
+                yaw: -c.angle,
+                isMidRise: false,
+              });
+            } else {
+              placeTerracedIkkodate(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z);
+            }
             lastWasPark = false;
           }
         }
@@ -3802,6 +3839,7 @@ export function buildStreet(scene, {
 
   // 5. JAPANESE HILLSIDE & LOWLAND DETACHED HOUSE NEIGHBORHOODS (一戸建て住宅街)
   const resCfg = activeSpec.residential;
+  const outerProxyBuildings = isWebMode ? [] : null;
   const xBands = [
     [-595, -468],
     [-452, -190],
@@ -3833,6 +3871,7 @@ export function buildStreet(scene, {
         populateIkkodateBlock(mats, rnd, {
           x0: bx0, x1: bx1, z0: rz0, z1: rz1,
           baseZ0: ewCrossZs[zi], baseZ1: ewCrossZs[zi + 1], lampSpots, resCfg, nsAvenueXs,
+          proxyBuildings: outerProxyBuildings,
         });
       }
     }
@@ -3867,6 +3906,7 @@ export function buildStreet(scene, {
         populateIkkodateBlock(mats, rnd, {
           x0: rx0, x1: rx1, z0: bz0, z1: rz1ForNorth(bz0, bz1),
           baseZ0: refZ0, baseZ1: refZ1, lampSpots, resCfg, nsAvenueXs,
+          proxyBuildings: outerProxyBuildings,
         });
       }
     }
@@ -4265,7 +4305,7 @@ export function buildStreet(scene, {
   // 8. Low-poly town expansion: dynamic fillers for empty plots (PLOTS[1..8]) + massive distant urban sprawl with connected grey road network & full-map railway extension
   let plotFillers = null;
   if (isWebMode && activeSpec.baseMode !== 'terrain_only') {
-    plotFillers = buildLowPolyTownExpansion(group, mats, rnd, activeSpec.roads, activeSpec.pcgLayers);
+    plotFillers = buildLowPolyTownExpansion(group, mats, rnd, activeSpec.roads, activeSpec.pcgLayers, outerProxyBuildings);
   }
 
   group.userData.ground = ground;
@@ -4283,7 +4323,7 @@ export function buildStreet(scene, {
 
 // ------------------------------------------------------------------ ultra-low-poly town expansion & empty-plot fillers
 
-function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgLayers = null) {
+function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgLayers = null, outerProxyBuildings = null) {
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const unitWindowQuad = new THREE.PlaneGeometry(1, 1);
   const makeSlopedRoofGeo = (verts, tris) => {
@@ -4722,6 +4762,16 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     for (const m of layers) if (m) g.add(m);
     return g;
   };
+
+  if (outerProxyBuildings && outerProxyBuildings.length > 0) {
+    const outerProxyRec = makeRecords();
+    for (let i = 0; i < outerProxyBuildings.length; i++) {
+      const b = outerProxyBuildings[i];
+      pushBuilding(outerProxyRec, b.cx, b.cz, b.w, b.d, b.h, b.yaw, b.isMidRise, false);
+    }
+    const outerProxyGroup = assembleGroup('outer_residential_proxy', outerProxyRec, { receiveShadow: true });
+    parentGroup.add(outerProxyGroup);
+  }
 
   // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot.
   // Every internal cross-road extends all the way to the exact curved centerlines of the surrounding
