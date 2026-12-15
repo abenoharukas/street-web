@@ -131,6 +131,7 @@ if (specPath) {
 const scene = new THREE.Scene();
 const streetGroup = buildStreet(scene, {
   carMode: 'instanced',
+  dynamicResidentialLod: false,
   spec: customSpec,
   chunkSize,
   maxTier,

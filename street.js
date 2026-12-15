@@ -2850,7 +2850,7 @@ function populateIkkodateBlock(mats, rnd, {
   lampSpots = null,
   resCfg = null,
   nsAvenueXs = [-600, -460, -182, 182, 460, 600],
-  proxyBuildings = null,
+  lazyCollector = null,
 }) {
   if (x1 - x0 < 10 || z1 - z0 < 12) return;
 
@@ -3000,14 +3000,24 @@ function populateIkkodateBlock(mats, rnd, {
           if (cx - lotW * 0.5 >= rx0 + 0.4 && cx + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(cx, cz, wantMansion ? 12 : 5)) {
             if (wantMansion) {
               const storeys = 5 + Math.floor(rnd() * 3);
-              if (proxyBuildings && (Math.abs(cx) > 200 || cz < 100)) {
-                proxyBuildings.push({
+              if (lazyCollector && (Math.abs(cx) > 200 || cz < 100)) {
+                const ix = Math.floor(cx / 96);
+                const iz = Math.floor(cz / 96);
+                const key = `${ix},${iz}`;
+                let rec = lazyCollector.get(key);
+                if (!rec) {
+                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                  lazyCollector.set(key, rec);
+                }
+                const yaw = row.baseYaw - c.angle;
+                rec.houses.push({ kind: 'mansion', cx, cz, yaw, lotW, lotD, baseZ: c.z, storeys, seed: _resSpecialSeed++ });
+                rec.proxies.push({
                   cx,
                   cz,
                   w: Math.min(lotW * 0.86, 15.0),
                   d: Math.min(lotD * 0.84, 11.0),
                   h: storeys * 3.1,
-                  yaw: row.baseYaw - c.angle,
+                  yaw,
                   isMidRise: true,
                 });
               } else {
@@ -3021,14 +3031,24 @@ function populateIkkodateBlock(mats, rnd, {
               placePocketGreenSpace(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, lampSpots);
               lastWasSpecial = true;
             } else {
-              if (proxyBuildings && (Math.abs(cx) > 200 || cz < 100)) {
-                proxyBuildings.push({
+              if (lazyCollector && (Math.abs(cx) > 200 || cz < 100)) {
+                const ix = Math.floor(cx / 96);
+                const iz = Math.floor(cz / 96);
+                const key = `${ix},${iz}`;
+                let rec = lazyCollector.get(key);
+                if (!rec) {
+                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                  lazyCollector.set(key, rec);
+                }
+                const yaw = row.baseYaw - c.angle;
+                rec.houses.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: c.z });
+                rec.proxies.push({
                   cx,
                   cz,
                   w: Math.max(5.5, lotW * 0.82),
                   d: Math.max(5.5, lotD * 0.78),
                   h: 5.8 + rnd() * 2.6,
-                  yaw: row.baseYaw - c.angle,
+                  yaw,
                   isMidRise: false,
                 });
               } else {
@@ -3080,14 +3100,24 @@ function populateIkkodateBlock(mats, rnd, {
             placePocketGreenSpace(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z, lampSpots);
             lastWasPark = true;
           } else {
-            if (proxyBuildings && (Math.abs(midX) > 200 || c.z < 100)) {
-              proxyBuildings.push({
+            if (lazyCollector && (Math.abs(midX) > 200 || c.z < 100)) {
+              const ix = Math.floor(midX / 96);
+              const iz = Math.floor(c.z / 96);
+              const key = `${ix},${iz}`;
+              let rec = lazyCollector.get(key);
+              if (!rec) {
+                rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                lazyCollector.set(key, rec);
+              }
+              const yaw = -c.angle;
+              rec.houses.push({ kind: 'ikkodate', cx: midX, cz: c.z, yaw, lotW, lotD, baseZ: c.z });
+              rec.proxies.push({
                 cx: midX,
                 cz: c.z,
                 w: Math.max(5.5, lotW * 0.82),
                 d: Math.max(5.5, lotD * 0.78),
                 h: 5.8 + rnd() * 2.6,
-                yaw: -c.angle,
+                yaw,
                 isMidRise: false,
               });
             } else {
@@ -3278,6 +3308,42 @@ function isOccludedByHeroBoxes(ex, ey, ez, box3, chunkDistSq, occluderBoxes) {
   return false;
 }
 
+function buildLazyResidentialChunk(baseMats, entry) {
+  const tempMats = {};
+  const buckets = [];
+  for (const [key, val] of Object.entries(baseMats)) {
+    if (val instanceof Bucket) {
+      const nb = new Bucket(val.material);
+      tempMats[key] = nb;
+      buckets.push(nb);
+    } else if (Array.isArray(val) && val.length > 0 && val[0] instanceof Bucket) {
+      const arr = val.map((b) => {
+        const nb = new Bucket(b.material);
+        buckets.push(nb);
+        return nb;
+      });
+      tempMats[key] = arr;
+    } else {
+      tempMats[key] = val;
+    }
+  }
+  const chunkRnd = mulberry32(entry.seed || 1337);
+  for (let i = 0; i < entry.houses.length; i++) {
+    const h = entry.houses[i];
+    if (h.kind === 'mansion') {
+      placeTerracedMansion(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.storeys, h.seed);
+    } else {
+      placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ);
+    }
+  }
+  const detailGroup = new THREE.Group();
+  detailGroup.name = `lazy_res_detail_${entry.chunkKey}`;
+  for (let i = 0; i < buckets.length; i++) {
+    buckets[i].build(detailGroup, { castShadow: false, receiveShadow: true });
+  }
+  return detailGroup;
+}
+
 /**
  * Hierarchical O(chunks) frustum + hillside/hero-building occlusion + 3-tier additive LOD culler:
  * - Tier 0 (`__t0`, Core Hulls + Roofs + Lit Windows + Fascias + Radio Towers): always visible in frustum.
@@ -3389,6 +3455,31 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
     }
   }
 
+  const lazyResChunks = streetGroup.userData?.lazyResChunks;
+  if (lazyResChunks && lazyResChunks.length) {
+    const detailDistSq = 200.0 * 200.0;
+    let builtOneThisFrame = false;
+    const baseMats = streetGroup.userData?.mats;
+    for (let i = 0; i < lazyResChunks.length; i++) {
+      const entry = lazyResChunks[i];
+      const distSq = pointToBoxDistSq(ex, ey, ez, entry.box3);
+      if (distSq <= detailDistSq) {
+        if (!entry.detailGroup && !builtOneThisFrame && baseMats) {
+          builtOneThisFrame = true;
+          entry.detailGroup = buildLazyResidentialChunk(baseMats, entry);
+          streetGroup.add(entry.detailGroup);
+        }
+        if (entry.detailGroup) {
+          entry.detailGroup.visible = true;
+          if (entry.proxyGroup) entry.proxyGroup.visible = false;
+        }
+      } else {
+        if (entry.detailGroup) entry.detailGroup.visible = false;
+        if (entry.proxyGroup) entry.proxyGroup.visible = true;
+      }
+    }
+  }
+
   const stats = { totalChunks: chunks.length, visibleChunks, occludedChunks, tier1Active, tier2Active };
   streetGroup.userData.cullStats = stats;
   return stats;
@@ -3415,6 +3506,7 @@ export function buildStreet(scene, {
   _promTowerSignCursor = 0;
   _resSpecialSeed = 1;
   const isWebMode = carMode !== 'gltfNodes';
+  const dynamicResidentialLod = options.dynamicResidentialLod !== false && isWebMode;
   _activeBucketChunkSize = chunkSize > 0 ? chunkSize : 0;
   _activeBucketMaxTier = Math.max(0, Math.min(2, maxTier | 0));
   _activeGlobalTier0 = isWebMode && chunkSize > 0;
@@ -3839,7 +3931,7 @@ export function buildStreet(scene, {
 
   // 5. JAPANESE HILLSIDE & LOWLAND DETACHED HOUSE NEIGHBORHOODS (一戸建て住宅街)
   const resCfg = activeSpec.residential;
-  const outerProxyBuildings = isWebMode ? [] : null;
+  const lazyResCollector = dynamicResidentialLod ? new Map() : null;
   const xBands = [
     [-595, -468],
     [-452, -190],
@@ -3871,7 +3963,7 @@ export function buildStreet(scene, {
         populateIkkodateBlock(mats, rnd, {
           x0: bx0, x1: bx1, z0: rz0, z1: rz1,
           baseZ0: ewCrossZs[zi], baseZ1: ewCrossZs[zi + 1], lampSpots, resCfg, nsAvenueXs,
-          proxyBuildings: outerProxyBuildings,
+          lazyCollector: lazyResCollector,
         });
       }
     }
@@ -3906,7 +3998,7 @@ export function buildStreet(scene, {
         populateIkkodateBlock(mats, rnd, {
           x0: rx0, x1: rx1, z0: bz0, z1: rz1ForNorth(bz0, bz1),
           baseZ0: refZ0, baseZ1: refZ1, lampSpots, resCfg, nsAvenueXs,
-          proxyBuildings: outerProxyBuildings,
+          lazyCollector: lazyResCollector,
         });
       }
     }
@@ -4304,8 +4396,11 @@ export function buildStreet(scene, {
 
   // 8. Low-poly town expansion: dynamic fillers for empty plots (PLOTS[1..8]) + massive distant urban sprawl with connected grey road network & full-map railway extension
   let plotFillers = null;
+  let lazyResChunks = null;
   if (isWebMode && activeSpec.baseMode !== 'terrain_only') {
-    plotFillers = buildLowPolyTownExpansion(group, mats, rnd, activeSpec.roads, activeSpec.pcgLayers, outerProxyBuildings);
+    const res = buildLowPolyTownExpansion(group, mats, rnd, activeSpec.roads, activeSpec.pcgLayers, lazyResCollector);
+    plotFillers = res.plotFillers;
+    lazyResChunks = res.lazyResChunks;
   }
 
   group.userData.ground = ground;
@@ -4317,13 +4412,14 @@ export function buildStreet(scene, {
   group.userData.chunks = chunks;
   group.userData.wideTierGroups = wideTierGroups;
   group.userData.plotFillers = plotFillers;
+  group.userData.lazyResChunks = lazyResChunks;
   group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
   return group;
 }
 
 // ------------------------------------------------------------------ ultra-low-poly town expansion & empty-plot fillers
 
-function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgLayers = null, outerProxyBuildings = null) {
+function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgLayers = null, lazyResCollector = null) {
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const unitWindowQuad = new THREE.PlaneGeometry(1, 1);
   const makeSlopedRoofGeo = (verts, tris) => {
@@ -4763,14 +4859,27 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     return g;
   };
 
-  if (outerProxyBuildings && outerProxyBuildings.length > 0) {
-    const outerProxyRec = makeRecords();
-    for (let i = 0; i < outerProxyBuildings.length; i++) {
-      const b = outerProxyBuildings[i];
-      pushBuilding(outerProxyRec, b.cx, b.cz, b.w, b.d, b.h, b.yaw, b.isMidRise, false);
+  const lazyResChunks = [];
+  if (lazyResCollector && lazyResCollector.size > 0) {
+    for (const entry of lazyResCollector.values()) {
+      const rec = makeRecords();
+      for (let i = 0; i < entry.proxies.length; i++) {
+        const b = entry.proxies[i];
+        pushBuilding(rec, b.cx, b.cz, b.w, b.d, b.h, b.yaw, b.isMidRise, false);
+      }
+      const proxyGroup = assembleGroup(`outer_proxy_${entry.chunkKey}`, rec, { receiveShadow: true });
+      parentGroup.add(proxyGroup);
+      const x0 = entry.ix * 96;
+      const z0 = entry.iz * 96;
+      lazyResChunks.push({
+        chunkKey: entry.chunkKey,
+        seed: entry.seed,
+        houses: entry.houses,
+        box3: new THREE.Box3(new THREE.Vector3(x0, -20, z0), new THREE.Vector3(x0 + 96, 80, z0 + 96)),
+        proxyGroup,
+        detailGroup: null,
+      });
     }
-    const outerProxyGroup = assembleGroup('outer_residential_proxy', outerProxyRec, { receiveShadow: true });
-    parentGroup.add(outerProxyGroup);
   }
 
   // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot.
@@ -5373,5 +5482,5 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
   }
   parentGroup.add(sprawlGroup);
 
-  return plotFillers;
+  return { plotFillers, lazyResChunks };
 }
