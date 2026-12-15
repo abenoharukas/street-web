@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 
 const EYE_HEIGHT = 1.7;
+const WALK_STEP_UP = 0.60; // max auto step-up for curbs, stairs, and escalator treads (avoids waist-high snaps)
 const WALK_SPEED = 12; // m/s, responsive street traversal at city scale
 const FLY_SPEED = 24; // m/s, base creative flight speed near ground
 const FLY_ALT_STEP = 50; // meters AGL per +0.5x speed boost (50 m -> 1.5x, 100 m -> 2.0x, 300 m -> 4.0x)
@@ -46,7 +47,7 @@ export function createWalkController({ camera, controls, domElement, groundHeigh
   let lastSpaceTap = 0;
   let orbitNear = camera.near;
 
-  function groundYAt(x, z, feetY = camera.position.y - EYE_HEIGHT, stepUp = 0.95) {
+  function groundYAt(x, z, feetY = camera.position.y - EYE_HEIGHT, stepUp = WALK_STEP_UP) {
     return groundHeightAt(x, z, feetY, stepUp) + EYE_HEIGHT;
   }
 
@@ -245,7 +246,7 @@ export function createWalkController({ camera, controls, domElement, groundHeigh
       camera.position.addScaledVector(velocity, dt);
       // Ascending jump passes up through overhead floors; falling catches
       // any slab crossed since prevFeetY without snapping up; walking steps up stairs/curbs.
-      const stepUp = velocity.y > 0.05 ? 0 : (velocity.y < -2.5 ? 0.25 : 0.95);
+      const stepUp = velocity.y > 0.05 ? 0 : (velocity.y < -2.5 ? 0.25 : WALK_STEP_UP);
       const groundY = groundYAt(camera.position.x, camera.position.z, prevFeetY, stepUp);
       if (camera.position.y <= groundY) {
         camera.position.y = groundY;

@@ -717,7 +717,7 @@ export function terrainPitchZAt(x, z) {
 
 const PLAZA = { x0: -150, x1: 150, z0: -115, z1: 135, top: 0.12 };
 
-export function groundHeightAt(x, z, currentFeetY = null, stepUp = 1.25) {
+export function groundHeightAt(x, z, currentFeetY = null, stepUp = 0.60) {
   let baseY;
   if (z <= HILL.toeZ) {
     const onPlaza = x > PLAZA.x0 && x < PLAZA.x1 && z > PLAZA.z0 && z < PLAZA.z1;

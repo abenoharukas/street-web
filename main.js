@@ -374,7 +374,7 @@ controls.maxDistance = 2600;
 const walkToggleBtn = document.querySelector('#walk-toggle');
 const walkHud = document.querySelector('#walk-hud');
 
-function surfaceHeightAt(x, z, currentFeetY = null, stepUp = 1.25) {
+function surfaceHeightAt(x, z, currentFeetY = null, stepUp = 0.60) {
   let y = groundHeightAt(x, z, currentFeetY, stepUp);
   const idx = streetGroup?.userData?.surfaceIndex;
   if (idx) {
