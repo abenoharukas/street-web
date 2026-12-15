@@ -57,7 +57,7 @@ let initialComfySpec = null;
 if (isComfySource) {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
+    const timer = setTimeout(() => controller.abort(), 300);
     const resp = await fetch('/bw-town/spec/latest', {
       cache: 'no-store',
       signal: controller.signal,
@@ -1773,13 +1773,14 @@ updateStreetCulling(streetGroup, camera, {
   tier1Dist: 170,
   tier2Dist: 65,
 });
-setStatus('Loading flagship buildings & warming shaders...');
+loadingCard.classList.add('is-hidden');
+renderer.setAnimationLoop(animateFrame);
+setStatus('Street ready — loading buildings...');
 
 // A first model so the playground never opens empty. Share a different starting
 // building with `?model=stack|abeno|pompidou|house|office`; missing or unknown
 // values keep the Stack as the default. The camera stays in the street for the
 // first look instead of framing the tower.
-const initialLoads = [];
 if (initialComfySpec) {
   // Street geometry was already built once with `initialComfySpec`; apply plots/atmosphere/camera only.
   applyTownSpec(initialComfySpec);
@@ -1787,24 +1788,13 @@ if (initialComfySpec) {
   const requestedModelId = urlParams.get('model');
   if (requestedModelId) {
     const requested = MODELS.find((model) => model.id === requestedModelId) ?? MODELS[0];
-    initialLoads.push(addModel(requested.id, { focus: false, plotIndex: 0 }));
+    addModel(requested.id, { focus: false, plotIndex: 0 });
   } else {
     // Load both flagship buildings by default: The Stack (A1) + Highrise House (A2).
-    initialLoads.push(addModel('stack', { focus: false, plotIndex: 0 }));
-    initialLoads.push(addModel('house', { focus: false, plotIndex: 1 }));
+    addModel('stack', { focus: false, plotIndex: 0 });
+    addModel('house', { focus: false, plotIndex: 1 });
   }
 }
-await Promise.all(initialLoads);
-if (typeof renderer.compileAsync === 'function') {
-  try {
-    await renderer.compileAsync(scene, camera);
-  } catch (err) {
-    console.warn('[init] compileAsync warmup skipped:', err);
-  }
-}
-loadingCard.classList.add('is-hidden');
-renderer.setAnimationLoop(animateFrame);
-setStatus('Street ready — add a model');
 
 if (urlParams.get('tour') === 'stack_sunset') {
   tour.playStackSunsetTour({
