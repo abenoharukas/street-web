@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { loadCleanVehicles } from './japanese-buildings.js';
-import { createClosedLoopTrafficSim } from './shared/sim/town-sim.js';
+import { createClosedLoopTrafficSim } from './blender-works/streets/web/town-sim.js';
 
 function buildCleanCarMesh(proto, modelKey, bodyMat, mats) {
   const group = new THREE.Group();

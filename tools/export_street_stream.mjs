@@ -144,7 +144,7 @@ if (hidePlots.size > 0 && streetGroup?.userData?.plotFillers) {
 
 scene.updateMatrixWorld(true);
 
-const EMISSIVE_JSON = path.join(__dirname, '../shared/config/offline_emissive.json');
+const EMISSIVE_JSON = path.join(__dirname, '../blender-works/streets/native/offline_emissive.json');
 const emissiveTable = fs.existsSync(EMISSIVE_JSON)
   ? JSON.parse(fs.readFileSync(EMISSIVE_JSON, 'utf8'))
   : {};
