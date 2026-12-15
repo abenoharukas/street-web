@@ -46,6 +46,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font: 500 11px 'DM Mono', monospace;
   letter-spacing: -0.06em;
 }
+.dev-fps {
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 20, 15, 0.65);
+  color: var(--acid);
+  font: 500 11px 'DM Mono', monospace;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
 .topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .status {
   max-width: 42vw;

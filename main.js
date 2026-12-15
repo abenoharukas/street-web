@@ -76,6 +76,14 @@ if (isComfySource) {
 
 const viewer = document.querySelector('#viewer');
 const status = document.querySelector('#status');
+const devFpsEl = document.querySelector('#dev-fps');
+const isDevEnv = Boolean(import.meta.env?.DEV);
+if (devFpsEl && isDevEnv) {
+  devFpsEl.hidden = false;
+}
+let fpsFrameCount = 0;
+let fpsWindowStart = 0;
+let lastActiveFps = 0;
 const palette = document.querySelector('#palette');
 const placedList = document.querySelector('#placed');
 const placedCount = document.querySelector('#placed-count');
@@ -1552,7 +1560,14 @@ function animateFrame(now) {
     }
   }
 
-  if (!needsRender && !pendingAtmosInteractive && !pendingAtmosFinal) return;
+  if (!needsRender && !pendingAtmosInteractive && !pendingAtmosFinal) {
+    if (isDevEnv && devFpsEl && fpsWindowStart && now - fpsWindowStart >= 450) {
+      devFpsEl.textContent = lastActiveFps > 0 ? `IDLE (${lastActiveFps} FPS)` : 'IDLE';
+      fpsFrameCount = 0;
+      fpsWindowStart = now;
+    }
+    return;
+  }
 
   if (pendingAtmosFinal) {
     pendingAtmosFinal = false;
@@ -1593,6 +1608,17 @@ function animateFrame(now) {
   }
   bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
   postProcessing.render();
+  if (isDevEnv && devFpsEl) {
+    if (!fpsWindowStart) fpsWindowStart = now;
+    fpsFrameCount += 1;
+    const elapsed = now - fpsWindowStart;
+    if (elapsed >= 400) {
+      lastActiveFps = Math.round((fpsFrameCount * 1000) / elapsed);
+      devFpsEl.textContent = `${lastActiveFps} FPS`;
+      fpsFrameCount = 0;
+      fpsWindowStart = now;
+    }
+  }
   if (bakingShadows) {
     dirtyFrames = Math.max(dirtyFrames, 1);
   }
