@@ -83,37 +83,44 @@ function buildNormalAndRoughnessMaps(width, height, heightField, roughField, {
   const rImg = rCtx ? rCtx.createImageData(width, height) : null;
   const rData = rImg ? rImg.data : null;
 
-  const sampleH = (x, y) => {
-    const wx = repeat ? ((x % width) + width) % width : Math.max(0, Math.min(width - 1, x));
-    const wy = repeat ? ((y % height) + height) % height : Math.max(0, Math.min(height - 1, y));
-    return heightField[wy * width + wx];
-  };
-
+  const wMax = width - 1;
+  const hMax = height - 1;
   for (let y = 0; y < height; y++) {
+    const yPrev = y > 0 ? y - 1 : (repeat ? hMax : 0);
+    const yNext = y < hMax ? y + 1 : (repeat ? 0 : hMax);
+    const rowPrev = yPrev * width;
+    const rowCur = y * width;
+    const rowNext = yNext * width;
+
     for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      const tl = sampleH(x - 1, y - 1);
-      const tc = sampleH(x, y - 1);
-      const tr = sampleH(x + 1, y - 1);
-      const ml = sampleH(x - 1, y);
-      const mr = sampleH(x + 1, y);
-      const bl = sampleH(x - 1, y + 1);
-      const bc = sampleH(x, y + 1);
-      const br = sampleH(x + 1, y + 1);
+      const xPrev = x > 0 ? x - 1 : (repeat ? wMax : 0);
+      const xNext = x < wMax ? x + 1 : (repeat ? 0 : wMax);
+      const idx = rowCur + x;
+
+      const tl = heightField[rowPrev + xPrev];
+      const tc = heightField[rowPrev + x];
+      const tr = heightField[rowPrev + xNext];
+      const ml = heightField[rowCur + xPrev];
+      const mr = heightField[rowCur + xNext];
+      const bl = heightField[rowNext + xPrev];
+      const bc = heightField[rowNext + x];
+      const br = heightField[rowNext + xNext];
 
       const dx = ((tr + 2 * mr + br) - (tl + 2 * ml + bl)) * strength;
       // Canvas Y points down while OpenGL tangent +Y points up
       const dy = ((tl + 2 * tc + tr) - (bl + 2 * bc + br)) * strength;
-      const invLen = 1.0 / Math.hypot(dx, dy, 1.0);
+      const invLen = 1.0 / Math.sqrt(dx * dx + dy * dy + 1.0);
 
-      const p4 = idx * 4;
-      nData[p4] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
-      nData[p4 + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
-      nData[p4 + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      const p4 = idx << 2;
+      nData[p4] = ((-dx * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      nData[p4 + 1] = ((dy * invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
+      nData[p4 + 2] = ((invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
       nData[p4 + 3] = 255;
 
       if (rData) {
-        const rv = Math.max(0, Math.min(255, Math.round(roughField[idx] * 255)));
+        let rv = (roughField[idx] * 255 + 0.5) | 0;
+        if (rv < 0) rv = 0;
+        else if (rv > 255) rv = 255;
         rData[p4] = rv;
         rData[p4 + 1] = rv;
         rData[p4 + 2] = rv;
@@ -144,7 +151,7 @@ export function createWallCladdingPBR({
   accentHex = null,
   seed = 17,
 }) {
-  const S = 512;
+  const S = 256;
   const hField = new Float32Array(S * S);
   const rField = new Float32Array(S * S);
 
@@ -154,39 +161,41 @@ export function createWallCladdingPBR({
 
     if (style === 'siding') {
       // Japanese窯業系サイディング (16 horizontal boards per 2.9m storey + vertical caulking joint)
-      const pitch = 32;
+      const pitch = 16;
       for (let row = 0; row < h / pitch; row++) {
         const y0 = row * pitch;
         const boardJitter = ((hash2(row, 3, seed) - 0.5) * 6);
         g.fillStyle = rgbShift(baseHex, boardJitter);
-        g.fillRect(0, y0 + 3, w, pitch - 4);
+        g.fillRect(0, y0 + 2, w, pitch - 2);
         // Subtle lap shadow & highlight
         g.fillStyle = rgbShift(baseHex, -18);
-        g.fillRect(0, y0, w, 3);
+        g.fillRect(0, y0, w, 2);
         g.fillStyle = rgbShift(baseHex, 9);
-        g.fillRect(0, y0 + 3, w, 2);
+        g.fillRect(0, y0 + 2, w, 1);
       }
-      // Vertical caulking joint (コーキング目地) at x = 254..258 & 508..512
-      for (const jx of [255, 509]) {
+      // Vertical caulking joint (コーキング目地)
+      const caulkMid = (w >> 1) - 1;
+      const caulkEnd = w - 2;
+      for (const jx of [caulkMid, caulkEnd]) {
         g.fillStyle = rgbShift(baseHex, -14);
-        g.fillRect(jx, 0, 3, h);
+        g.fillRect(jx, 0, 2, h);
       }
 
       for (let y = 0; y < h; y++) {
         const ry = y % pitch;
-        const lapH = ry < 3 ? 0.18 : (ry < 5 ? 0.92 : 0.78 - (ry / pitch) * 0.12);
+        const lapH = ry < 2 ? 0.18 : (ry < 3 ? 0.92 : 0.78 - (ry / pitch) * 0.12);
         for (let x = 0; x < w; x++) {
           const idx = y * w + x;
-          const inCaulk = (x >= 255 && x <= 257) || x >= 509;
-          const stucco = (hash2(x >> 1, y >> 1, seed) - 0.5) * 0.08;
+          const inCaulk = (x >= caulkMid && x <= caulkMid + 1) || x >= caulkEnd;
+          const stucco = (hash2(x, y, seed) - 0.5) * 0.08;
           hField[idx] = inCaulk ? 0.25 : lapH + stucco;
           rField[idx] = inCaulk ? 0.92 : (0.72 + (hash2(x, y, seed + 5) - 0.5) * 0.08);
         }
       }
     } else if (style === 'tile' || style === 'comm_tile') {
       // Japanese 二丁掛磁器質タイル (staggered for residential, stacked/staggered for commercial)
-      const tw = style === 'comm_tile' ? 64 : 64;
-      const th = style === 'comm_tile' ? 24 : 20;
+      const tw = 32;
+      const th = style === 'comm_tile' ? 12 : 10;
       const staggered = style === 'tile';
       // Mortar grout base
       g.fillStyle = rgbShift(baseHex, -26);
@@ -202,59 +211,55 @@ export function createWallCladdingPBR({
           const jitter = (hash2(c + 10, r, seed) - 0.5) * 16;
           const warmShift = (hash2(c + 33, r + 7, seed) - 0.5) * 6;
           g.fillStyle = rgbShift(baseHex, jitter, warmShift, 0, -warmShift * 0.5);
-          g.fillRect(tx + 2, ty + 2, tw - 3, th - 3);
-          // Glaze top bevel highlight
+          g.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
           g.fillStyle = 'rgba(255,255,255,0.08)';
-          g.fillRect(tx + 2, ty + 2, tw - 3, 2);
+          g.fillRect(tx + 1, ty + 1, tw - 2, 1);
         }
       }
 
       if (style === 'comm_tile' && accentHex !== null) {
-        // Horizontal spandrel band at floor line
         g.fillStyle = rgbShift(accentHex, -6);
-        g.fillRect(0, 0, w, 28);
+        g.fillRect(0, 0, w, 14);
         g.fillStyle = 'rgba(0,0,0,0.16)';
-        g.fillRect(0, 28, w, 4);
+        g.fillRect(0, 14, w, 2);
       }
 
       for (let y = 0; y < h; y++) {
         const r = Math.floor(y / th);
         const ly = y - r * th;
         const off = staggered ? (r % 2) * (tw / 2) : 0;
-        const inBand = style === 'comm_tile' && accentHex !== null && y < 28;
+        const inBand = style === 'comm_tile' && accentHex !== null && y < 14;
         for (let x = 0; x < w; x++) {
           const lx = ((x - off) % tw + tw) % tw;
-          const isGrout = !inBand && (lx < 2 || lx >= tw - 1 || ly < 2 || ly >= th - 1);
+          const isGrout = !inBand && (lx < 1 || lx >= tw - 1 || ly < 1 || ly >= th - 1);
           const idx = y * w + x;
           const pillow = isGrout ? 0.12 : 0.85 + Math.sin((lx / tw) * Math.PI) * 0.08;
           hField[idx] = inBand ? 0.92 : pillow + (hash2(x, y, seed) - 0.5) * 0.03;
-          rField[idx] = isGrout ? 0.94 : (style === 'comm_tile' ? 0.46 : 0.54) + (hash2(x >> 2, y >> 2, seed + 9) - 0.5) * 0.1;
+          rField[idx] = isGrout ? 0.94 : (style === 'comm_tile' ? 0.46 : 0.54) + (hash2(x >> 1, y >> 1, seed + 9) - 0.5) * 0.1;
         }
       }
     } else if (style === 'wood_warm' || style === 'yakisugi') {
       // Vertical Japanese cedar boards (杉板縦張り / 焼杉)
-      const bw = 32;
+      const bw = 16;
       for (let col = 0; col < w / bw; col++) {
         const x0 = col * bw;
         const plankDelta = (hash2(col, 1, seed) - 0.5) * 18;
         g.fillStyle = rgbShift(baseHex, plankDelta);
-        g.fillRect(x0, 0, bw - 3, h);
-        // Wood grain streaks
-        for (let sx = 2; sx < bw - 4; sx += 3) {
+        g.fillRect(x0, 0, bw - 2, h);
+        for (let sx = 1; sx < bw - 2; sx += 2) {
           const grain = (hash2(col * 13 + sx, 5, seed) - 0.5) * 14;
           g.fillStyle = rgbShift(baseHex, plankDelta + grain);
-          g.fillRect(x0 + sx, 0, 2, h);
+          g.fillRect(x0 + sx, 0, 1, h);
         }
-        // Deep board seam
         g.fillStyle = rgbShift(baseHex, -32);
-        g.fillRect(x0 + bw - 3, 0, 3, h);
+        g.fillRect(x0 + bw - 2, 0, 2, h);
       }
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const lx = x % bw;
-          const inGroove = lx >= bw - 3;
-          const grain = (hash2(x, y >> 3, seed) - 0.5) * 0.12;
+          const inGroove = lx >= bw - 2;
+          const grain = (hash2(x, y >> 2, seed) - 0.5) * 0.12;
           const idx = y * w + x;
           hField[idx] = inGroove ? 0.15 : 0.82 + grain;
           rField[idx] = inGroove ? 0.95 : (style === 'yakisugi' ? 0.68 : 0.76) - grain * 0.25;
@@ -264,34 +269,32 @@ export function createWallCladdingPBR({
       // Troweled Shikkui / architectural stucco plaster (漆喰・モルタル左官仕上げ)
       for (let py = 0; py < h; py += 8) {
         for (let px = 0; px < w; px += 8) {
-          const n = (hash2(px >> 3, py >> 3, seed) - 0.5) * 8 + (hash2(px >> 5, py >> 5, seed + 3) - 0.5) * 8;
+          const n = (hash2(px >> 3, py >> 3, seed) - 0.5) * 8 + (hash2(px >> 4, py >> 4, seed + 3) - 0.5) * 8;
           g.fillStyle = rgbShift(baseHex, n);
           g.fillRect(px, py, 8, 8);
         }
       }
-      // Subtle floor drip joint at bottom
       g.fillStyle = 'rgba(0,0,0,0.09)';
-      g.fillRect(0, h - 5, w, 5);
+      g.fillRect(0, h - 3, w, 3);
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const idx = y * w + x;
-          const trowel = (hash2(x >> 2, y >> 2, seed) - 0.5) * 0.16 + (hash2(x, y, seed + 11) - 0.5) * 0.08;
-          hField[idx] = y >= h - 4 ? 0.35 : 0.7 + trowel;
-          rField[idx] = 0.84 + (hash2(x >> 1, y >> 1, seed + 19) - 0.5) * 0.1;
+          const trowel = (hash2(x >> 1, y >> 1, seed) - 0.5) * 0.16 + (hash2(x, y, seed + 11) - 0.5) * 0.08;
+          hField[idx] = y >= h - 2 ? 0.35 : 0.7 + trowel;
+          rField[idx] = 0.84 + (hash2(x, y, seed + 19) - 0.5) * 0.1;
         }
       }
     }
 
-    // Subtle rainwater / ambient weathering gradient near bottom of storey
-    const weatherGrad = g.createLinearGradient(0, h - 36, 0, h);
+    const weatherGrad = g.createLinearGradient(0, h - 18, 0, h);
     weatherGrad.addColorStop(0, 'rgba(0,0,0,0)');
     weatherGrad.addColorStop(1, 'rgba(20,18,15,0.07)');
     g.fillStyle = weatherGrad;
-    g.fillRect(0, h - 36, w, 36);
+    g.fillRect(0, h - 18, w, 18);
   });
 
-  const strength = style === 'plaster' ? 1.3 : (style === 'siding' ? 2.6 : 2.9);
+  const strength = style === 'plaster' ? 1.3 : (style === 'siding' ? 2.4 : 2.7);
   const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength, repeat: true });
   return { map, normalMap, roughnessMap };
 }
@@ -346,7 +349,7 @@ export function createBlockWallPBR(baseHex = 0x9b9890) {
 // ------------------------------------------------------------------ 2. ROOF PBR TEXTURES (512x512)
 
 export function createRoofPBR({ baseHex, style = 'kawara' }) {
-  const S = 512;
+  const S = 256;
   const hField = new Float32Array(S * S);
   const rField = new Float32Array(S * S);
 
@@ -355,7 +358,6 @@ export function createRoofPBR({ baseHex, style = 'kawara' }) {
     g.fillRect(0, 0, w, h);
 
     if (style === 'kawara') {
-      // Japanese S-profile clay wave tiles (和瓦・桟瓦)
       const cols = 8;
       const rows = 8;
       const cw = w / cols;
@@ -371,9 +373,9 @@ export function createRoofPBR({ baseHex, style = 'kawara' }) {
           grad.addColorStop(0.74, rgbShift(baseHex, -8 + tileTone));
           grad.addColorStop(1, rgbShift(baseHex, -28 + tileTone));
           g.fillStyle = grad;
-          g.fillRect(x, y, cw, rh - 3);
+          g.fillRect(x, y, cw, rh - 2);
           g.fillStyle = 'rgba(0,0,0,0.38)';
-          g.fillRect(x, y + rh - 4, cw, 4);
+          g.fillRect(x, y + rh - 2, cw, 2);
         }
       }
 
@@ -389,75 +391,71 @@ export function createRoofPBR({ baseHex, style = 'kawara' }) {
         }
       }
     } else if (style === 'galvalume') {
-      // Standing-seam metal roof (ガルバリウム鋼板縦ハゼ葺き)
-      const seam = 32;
+      const seam = 16;
       for (let x = 0; x < w; x += seam) {
         const panShift = (hash2(x / seam, 2, 63) - 0.5) * 5;
         g.fillStyle = rgbShift(baseHex, 3 + panShift);
-        g.fillRect(x, 0, seam - 5, h);
+        g.fillRect(x, 0, seam - 3, h);
         g.fillStyle = rgbShift(baseHex, 22);
-        g.fillRect(x + seam - 5, 0, 2, h);
+        g.fillRect(x + seam - 3, 0, 1, h);
         g.fillStyle = rgbShift(baseHex, -26);
-        g.fillRect(x + seam - 3, 0, 3, h);
+        g.fillRect(x + seam - 2, 0, 2, h);
       }
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const lx = x % seam;
-          const rib = lx >= seam - 5 ? (lx >= seam - 2 ? 0.2 : 0.98) : 0.42 + Math.sin((y / h) * Math.PI * 4) * 0.02;
+          const rib = lx >= seam - 3 ? (lx >= seam - 1 ? 0.2 : 0.98) : 0.42 + Math.sin((y / h) * Math.PI * 4) * 0.02;
           const idx = y * w + x;
           hField[idx] = rib;
-          rField[idx] = lx >= seam - 5 ? 0.34 : 0.44;
+          rField[idx] = lx >= seam - 3 ? 0.34 : 0.44;
         }
       }
     } else if (style === 'solar') {
       g.fillStyle = '#111e33';
       g.fillRect(0, 0, w, h);
-      // Cell grid
       g.strokeStyle = 'rgba(175, 208, 240, 0.38)';
-      g.lineWidth = 2;
-      for (let x = 64; x < w; x += 64) {
-        g.beginPath(); g.moveTo(x, 8); g.lineTo(x, h - 8); g.stroke();
+      g.lineWidth = 1;
+      for (let x = 32; x < w; x += 32) {
+        g.beginPath(); g.moveTo(x, 4); g.lineTo(x, h - 4); g.stroke();
       }
-      for (let y = 64; y < h; y += 64) {
-        g.beginPath(); g.moveTo(8, y); g.lineTo(w - 8, y); g.stroke();
+      for (let y = 32; y < h; y += 32) {
+        g.beginPath(); g.moveTo(4, y); g.lineTo(w - 4, y); g.stroke();
       }
-      // Anodized perimeter frame
       g.strokeStyle = '#9aa8b6';
-      g.lineWidth = 10;
-      g.strokeRect(5, 5, w - 10, h - 10);
+      g.lineWidth = 5;
+      g.strokeRect(2.5, 2.5, w - 5, h - 5);
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
-          const onFrame = x < 10 || x >= w - 10 || y < 10 || y >= h - 10;
-          const onGrid = (x % 64) < 2 || (y % 64) < 2;
+          const onFrame = x < 5 || x >= w - 5 || y < 5 || y >= h - 5;
+          const onGrid = (x % 32) < 1 || (y % 32) < 1;
           const idx = y * w + x;
           hField[idx] = onFrame ? 0.98 : (onGrid ? 0.46 : 0.52);
           rField[idx] = onFrame ? 0.46 : 0.14;
         }
       }
     } else {
-      // Slate / Colonial shingles (化粧スレート)
-      const rh = 32;
-      const cw = 128;
+      const rh = 16;
+      const cw = 64;
       for (let r = 0; r < h / rh; r++) {
-        const off = (r % 2) * 64;
+        const off = (r % 2) * 32;
         for (let c = -1; c < 5; c++) {
           const tone = (hash2(c + 4, r, 105) - 0.5) * 14;
           g.fillStyle = rgbShift(baseHex, tone);
-          g.fillRect(c * cw + off + 1, r * rh + 1, cw - 3, rh - 4);
+          g.fillRect(c * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
         }
         g.fillStyle = 'rgba(0,0,0,0.32)';
-        g.fillRect(0, (r + 1) * rh - 4, w, 4);
+        g.fillRect(0, (r + 1) * rh - 2, w, 2);
       }
 
       for (let y = 0; y < h; y++) {
         const r = Math.floor(y / rh);
         const ly = y - r * rh;
-        const off = (r % 2) * 64;
+        const off = (r % 2) * 32;
         for (let x = 0; x < w; x++) {
           const lx = ((x - off) % cw + cw) % cw;
-          const seam = lx < 2 || ly >= rh - 4;
+          const seam = lx < 1 || ly >= rh - 2;
           const idx = y * w + x;
           hField[idx] = seam ? 0.18 : 0.72 + (1 - ly / rh) * 0.16 + (hash2(x, y, 53) - 0.5) * 0.05;
           rField[idx] = seam ? 0.92 : 0.74;
@@ -466,7 +464,7 @@ export function createRoofPBR({ baseHex, style = 'kawara' }) {
     }
   });
 
-  const strength = style === 'kawara' ? 3.4 : (style === 'solar' ? 1.5 : 2.6);
+  const strength = style === 'kawara' ? 3.0 : (style === 'solar' ? 1.4 : 2.4);
   const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength, repeat: true });
   return { map, normalMap, roughnessMap };
 }
@@ -1341,7 +1339,7 @@ export function createBarkPBR() {
  * Dense clipped Japanese boxwood / camellia hedge (生垣: イヌツゲ・サザンカ) 512x512 seamless PBR set.
  */
 export function createHedgePBR() {
-  const S = 512;
+  const S = 256;
   const hField = new Float32Array(S * S);
   const rField = new Float32Array(S * S);
   const canvas = makeCanvas(S, S);
@@ -1349,9 +1347,8 @@ export function createHedgePBR() {
   const img = ctx.createImageData(S, S);
   const data = img.data;
 
-  // Deep shaded interior foliage bed
   for (let i = 0; i < S * S; i++) {
-    const n = (hash2(i & 511, i >> 9, 401) - 0.5) * 10;
+    const n = (hash2(i & 255, i >> 8, 401) - 0.5) * 10;
     const p4 = i * 4;
     data[p4] = Math.max(8, Math.round(22 + n));
     data[p4 + 1] = Math.max(14, Math.round(38 + n * 1.2));
@@ -1361,18 +1358,17 @@ export function createHedgePBR() {
     rField[i] = 0.95;
   }
 
-  // Stamp ~960 overlapping small waxy elliptic leaves seamlessly wrapping mod S
-  const totalLeaves = 960;
+  const totalLeaves = 360;
   for (let k = 0; k < totalLeaves; k++) {
-    const depthLayer = k / totalLeaves; // 0 = deep shaded, 1 = sunlit outer shoots
+    const depthLayer = k / totalLeaves;
     const cx = hash2(k, 1, 419) * S;
     const cy = hash2(k, 2, 421) * S;
     const ang = (hash2(k, 3, 431) - 0.5) * Math.PI * 1.85;
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
-    const rx = 5.5 + hash2(k, 4, 433) * 4.5;
-    const ry = 11.0 + hash2(k, 5, 439) * 8.0;
-    const bound = Math.ceil(Math.max(rx, ry)) + 2;
+    const rx = 3.2 + hash2(k, 4, 433) * 2.5;
+    const ry = 6.0 + hash2(k, 5, 439) * 4.5;
+    const bound = Math.ceil(Math.max(rx, ry)) + 1;
 
     const freshShoot = depthLayer > 0.78 && hash2(k, 6, 443) > 0.45;
     const tone = 0.38 + depthLayer * 0.62 + (hash2(k, 7, 449) - 0.5) * 0.14;
@@ -1383,9 +1379,8 @@ export function createHedgePBR() {
     for (let dy = -bound; dy <= bound; dy++) {
       for (let dx = -bound; dx <= bound; dx++) {
         const lx = (dx * cosA + dy * sinA) / rx;
-        const ly = (-dx * sinA + dy * cosA) / ry; // -1..+1
+        const ly = (-dx * sinA + dy * cosA) / ry;
         if (Math.abs(ly) > 1.0) continue;
-        // Pointed elliptic boxwood leaf envelope
         const env = Math.cos(ly * Math.PI * 0.5) * (1.0 - 0.15 * ly);
         if (Math.abs(lx) > env) continue;
 
@@ -1411,7 +1406,7 @@ export function createHedgePBR() {
 
   ctx.putImageData(img, 0, 0);
   const map = finalizeTexture(canvas, { repeat: true, srgb: true });
-  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 3.1, repeat: true });
+  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 2.8, repeat: true });
   return { map, normalMap, roughnessMap };
 }
 
@@ -1421,7 +1416,8 @@ export function createHedgePBR() {
  * Variants: 'zelkova' (fresh green ケヤキ), 'maple' (autumn イロハモミジ), 'pine' (黒松 needle pads), 'shrub' (鉢植え低木)
  */
 export function createFoliageClusterTextureSet(variant = 'zelkova') {
-  const S = 512;
+  const S = 256;
+  const SCALE = 0.5;
   const hField = new Float32Array(S * S);
   const canvas = makeCanvas(S, S);
   const ctx = canvas.getContext('2d');
@@ -1466,10 +1462,18 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
   };
 
   // Helper: draw tapered woody twig segment from (x0,y0) to (x1,y1)
-  const drawTwig = (x0, y0, x1, y1, r0, r1, curve = 0) => {
-    const steps = Math.max(12, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
-    const nx = -(y1 - y0) / Math.max(1, Math.hypot(x1 - x0, y1 - y0));
-    const ny = (x1 - x0) / Math.max(1, Math.hypot(x1 - x0, y1 - y0));
+  const drawTwig = (rx0, ry0, rx1, ry1, rr0, rr1, rcurve = 0) => {
+    const x0 = rx0 * SCALE;
+    const y0 = ry0 * SCALE;
+    const x1 = rx1 * SCALE;
+    const y1 = ry1 * SCALE;
+    const r0 = rr0 * SCALE;
+    const r1 = rr1 * SCALE;
+    const curve = rcurve * SCALE;
+    const lenSeg = Math.max(1, Math.hypot(x1 - x0, y1 - y0));
+    const steps = Math.max(8, Math.ceil(lenSeg));
+    const nx = -(y1 - y0) / lenSeg;
+    const ny = (x1 - x0) / lenSeg;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const bend = Math.sin(t * Math.PI) * curve;
@@ -1479,7 +1483,7 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
       const ir = Math.ceil(rad) + 1;
       for (let dy = -ir; dy <= ir; dy++) {
         for (let dx = -ir; dx <= ir; dx++) {
-          const d = Math.hypot(dx, dy);
+          const d = Math.sqrt(dx * dx + dy * dy);
           if (d <= rad + 0.65) {
             const cov = d <= rad - 0.35 ? 255 : Math.max(0, (rad + 0.65 - d) * 255);
             const cyl = Math.sqrt(Math.max(0, 1 - Math.min(1, d / Math.max(rad, 0.5)) ** 2));
@@ -1499,7 +1503,11 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
   };
 
   // Helper: stamp serrated ovate leaf (Zelkova / Shrub) sprouting from (bx, by) along angle `ang`
-  const drawOvateLeaf = (bx, by, ang, len, wid, rBase, gBase, bBase, serrate = 0.055, layerH = 0.6) => {
+  const drawOvateLeaf = (rbx, rby, ang, rlen, rwid, rBase, gBase, bBase, serrate = 0.055, layerH = 0.6) => {
+    const bx = rbx * SCALE;
+    const by = rby * SCALE;
+    const len = rlen * SCALE;
+    const wid = rwid * SCALE;
     const dirX = Math.cos(ang);
     const dirY = Math.sin(ang);
     const perpX = -dirY;
@@ -1550,11 +1558,14 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
   };
 
   // Helper: stamp 5-lobed Japanese Momiji maple leaf centered at (cx, cy)
-  const drawMapleLeaf = (cx, cy, ang, radius, rBase, gBase, bBase, layerH = 0.65) => {
+  const drawMapleLeaf = (rcx, rcy, ang, rradius, rBase, gBase, bBase, layerH = 0.65) => {
+    const cx = rcx * SCALE;
+    const cy = rcy * SCALE;
+    const radius = rradius * SCALE;
     const bound = Math.ceil(radius * 1.12) + 2;
     for (let dy = -bound; dy <= bound; dy++) {
       for (let dx = -bound; dx <= bound; dx++) {
-        const dist = Math.hypot(dx, dy);
+        const dist = Math.sqrt(dx * dx + dy * dy);
         if (dist > radius * 1.1) continue;
         let th = Math.atan2(dy, dx) - ang;
         while (th > Math.PI) th -= Math.PI * 2;
@@ -1598,10 +1609,13 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
   };
 
   // Helper: stamp radiating Japanese Black Pine needle fan (黒松の葉束)
-  const drawPineFan = (cx, cy, baseAng, needleLen, spread, count, layerH = 0.6) => {
+  const drawPineFan = (rcx, rcy, baseAng, rneedleLen, spread, count, layerH = 0.6) => {
+    const cx = rcx * SCALE;
+    const cy = rcy * SCALE;
+    const needleLen = rneedleLen * SCALE;
     for (let ni = 0; ni < count; ni++) {
       const t = count === 1 ? 0.5 : ni / (count - 1);
-      const nAng = baseAng + (t - 0.5) * spread + (hash2(ni, Math.round(cx), 509) - 0.5) * 0.08;
+      const nAng = baseAng + (t - 0.5) * spread + (hash2(ni, Math.round(rcx), 509) - 0.5) * 0.08;
       const len = needleLen * (0.82 + 0.32 * Math.sin(t * Math.PI)) * (0.9 + hash2(ni, 7, 521) * 0.2);
       const dx = Math.cos(nAng);
       const dy = Math.sin(nAng);
@@ -1611,12 +1625,11 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
         const f = s / steps;
         const px = cx + dx * len * f;
         const py = cy + dy * len * f;
-        const halfW = 1.65 * (1.0 - f * 0.55);
-        for (let oy = -2; oy <= 2; oy++) {
-          for (let ox = -2; ox <= 2; ox++) {
-            const d = Math.hypot(px + ox - Math.round(px + ox), py + oy - Math.round(py + oy));
-            const perp = Math.abs((ox) * (-dy) + (oy) * dx);
-            if (perp <= halfW + 0.45 && d < 1.2) {
+        const halfW = 0.95 * (1.0 - f * 0.55);
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const perp = Math.abs(ox * (-dy) + oy * dx);
+            if (perp <= halfW + 0.45) {
               const a = perp <= halfW - 0.2 ? 255 : Math.max(0, (halfW + 0.45 - perp) / 0.65 * 255);
               const tipBright = 0.85 + f * 0.32;
               writePixel(
@@ -1626,15 +1639,14 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
                 76 * tone * tipBright,
                 42 * tone * tipBright,
                 a,
-                layerH + (1.0 - perp / 2.2) * 0.18,
+                layerH + (1.0 - perp / 1.4) * 0.18,
               );
             }
           }
         }
       }
     }
-    // Warm brown pine fascicle sheath & candle bud (みどり芽) at fan base
-    drawTwig(cx, cy + 4, cx + Math.cos(baseAng) * 14, cy + Math.sin(baseAng) * 14, 3.2, 1.8, 0);
+    drawTwig(rcx, rcy + 4, rcx + Math.cos(baseAng) * 14, rcy + Math.sin(baseAng) * 14, 3.2, 1.8, 0);
   };
 
   if (variant === 'zelkova') {
@@ -1743,13 +1755,13 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
     // Small festive red Nandina winter berry clusters (南天の赤い実)
     for (const [cx, cy] of [[256, 118], [154, 198], [362, 192]]) {
       for (let b = 0; b < 9; b++) {
-        const ox = cx + (hash2(b, cx, 827) - 0.5) * 26;
-        const oy = cy + (hash2(b, cy, 829) - 0.5) * 26;
-        for (let dy = -5; dy <= 5; dy++) {
-          for (let dx = -5; dx <= 5; dx++) {
-            const d = Math.hypot(dx, dy);
-            if (d <= 4.6) {
-              const spec = Math.max(0, 1 - Math.hypot(dx + 1.5, dy + 1.5) / 3.5);
+        const ox = (cx + (hash2(b, cx, 827) - 0.5) * 26) * SCALE;
+        const oy = (cy + (hash2(b, cy, 829) - 0.5) * 26) * SCALE;
+        for (let dy = -3; dy <= 3; dy++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d <= 2.4) {
+              const spec = Math.max(0, 1 - Math.sqrt((dx + 0.8) ** 2 + (dy + 0.8) ** 2) / 1.8);
               writePixel(Math.round(ox + dx), Math.round(oy + dy), 205 + spec * 45, 38 + spec * 35, 30 + spec * 25, 255, 0.92);
             }
           }
@@ -1758,9 +1770,10 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
     }
   }
 
-  // 4-pass RGB color-bleeding into transparent (alpha === 0) border pixels so bilinear mipmaps have ZERO dark fringes!
+  // 3-pass RGB color-bleeding into transparent border pixels so bilinear mipmaps have ZERO dark fringes
   const tmpRGB = new Uint8ClampedArray(S * S * 3);
   const hasColor = new Uint8Array(S * S);
+  const nextHas = new Uint8Array(S * S);
   for (let i = 0; i < S * S; i++) {
     if (data[i * 4 + 3] >= 64) {
       hasColor[i] = 1;
@@ -1769,28 +1782,29 @@ export function createFoliageClusterTextureSet(variant = 'zelkova') {
       tmpRGB[i * 3 + 2] = data[i * 4 + 2];
     }
   }
-  for (let pass = 0; pass < 5; pass++) {
-    const nextHas = new Uint8Array(hasColor);
+  for (let pass = 0; pass < 3; pass++) {
+    nextHas.set(hasColor);
     for (let y = 1; y < S - 1; y++) {
       for (let x = 1; x < S - 1; x++) {
         const idx = y * S + x;
         if (hasColor[idx]) continue;
         let sr = 0, sg = 0, sb = 0, cnt = 0;
-        for (const nIdx of [idx - 1, idx + 1, idx - S, idx + S]) {
-          if (hasColor[nIdx]) {
-            sr += tmpRGB[nIdx * 3];
-            sg += tmpRGB[nIdx * 3 + 1];
-            sb += tmpRGB[nIdx * 3 + 2];
-            cnt++;
-          }
-        }
+        const n0 = idx - 1, n1 = idx + 1, n2 = idx - S, n3 = idx + S;
+        if (hasColor[n0]) { sr += tmpRGB[n0 * 3]; sg += tmpRGB[n0 * 3 + 1]; sb += tmpRGB[n0 * 3 + 2]; cnt++; }
+        if (hasColor[n1]) { sr += tmpRGB[n1 * 3]; sg += tmpRGB[n1 * 3 + 1]; sb += tmpRGB[n1 * 3 + 2]; cnt++; }
+        if (hasColor[n2]) { sr += tmpRGB[n2 * 3]; sg += tmpRGB[n2 * 3 + 1]; sb += tmpRGB[n2 * 3 + 2]; cnt++; }
+        if (hasColor[n3]) { sr += tmpRGB[n3 * 3]; sg += tmpRGB[n3 * 3 + 1]; sb += tmpRGB[n3 * 3 + 2]; cnt++; }
         if (cnt > 0) {
-          tmpRGB[idx * 3] = Math.round(sr / cnt);
-          tmpRGB[idx * 3 + 1] = Math.round(sg / cnt);
-          tmpRGB[idx * 3 + 2] = Math.round(sb / cnt);
-          data[idx * 4] = tmpRGB[idx * 3];
-          data[idx * 4 + 1] = tmpRGB[idx * 3 + 1];
-          data[idx * 4 + 2] = tmpRGB[idx * 3 + 2];
+          const r = (sr / cnt + 0.5) | 0;
+          const g = (sg / cnt + 0.5) | 0;
+          const b = (sb / cnt + 0.5) | 0;
+          tmpRGB[idx * 3] = r;
+          tmpRGB[idx * 3 + 1] = g;
+          tmpRGB[idx * 3 + 2] = b;
+          const p4 = idx << 2;
+          data[p4] = r;
+          data[p4 + 1] = g;
+          data[p4 + 2] = b;
           nextHas[idx] = 1;
         }
       }
@@ -1968,7 +1982,7 @@ export function createChochinTextureSet({
  * Models honed charcoal-and-silver granite street pavers with crisp chamfered mortar joints.
  */
 export function createPromenadePaverPBR() {
-  const S = 512;
+  const S = 256;
   const hField = new Float32Array(S * S);
   const rField = new Float32Array(S * S);
   const canvas = makeCanvas(S, S);
@@ -1976,36 +1990,31 @@ export function createPromenadePaverPBR() {
   const img = ctx.createImageData(S, S);
   const data = img.data;
 
-  // 45-degree rotated 2:1 granite brick herringbone lattice: period 64 px along rotated (u, v) axes
-  const M = 32; // Brick width = 32 px, brick length = 64 px (2*M)
+  const M = 16;
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      // Integer unimodular lattice u = x + y, v = x - y (mod 4*M = 128 wraps seamlessly on 512x512!)
       const u = x + y;
-      const v = x - y + 1024;
+      const v = x - y + 512;
       const iu = Math.floor(u / M);
       const iv = Math.floor(v / M);
       const fu = u - iu * M;
       const fv = v - iv * M;
 
-      // Standard 2:1 herringbone assignment: brick (k) spans either 2 cells in u or 2 cells in v
       const parity = ((iu + iv) & 1);
       let brickIdA, brickIdB, distEdge;
       if (parity === 0) {
-        // Horizontal-in-uv brick spanning (iu, iv) + (iu + 1, iv) or (iu - 1, iv)
         const pairBase = iu - (iu & 1);
         brickIdA = pairBase * 131 + iv * 17;
         brickIdB = iv * 53 + pairBase;
-        const localU = (u - pairBase * M); // 0..2M
+        const localU = (u - pairBase * M);
         const dU = Math.min(localU, 2 * M - localU);
         const dV = Math.min(fv, M - fv);
         distEdge = Math.min(dU, dV);
       } else {
-        // Vertical-in-uv brick spanning (iu, iv) + (iu, iv + 1) or (iu, iv - 1)
         const pairBase = iv - (iv & 1);
         brickIdA = iu * 97 + pairBase * 29;
         brickIdB = pairBase * 71 + iu;
-        const localV = (v - pairBase * M); // 0..2M
+        const localV = (v - pairBase * M);
         const dV = Math.min(localV, 2 * M - localV);
         const dU = Math.min(fu, M - fu);
         distEdge = Math.min(dU, dV);
@@ -2013,8 +2022,8 @@ export function createPromenadePaverPBR() {
 
       const idx = y * S + x;
       const p4 = idx * 4;
-      const isJoint = distEdge < 2.2;
-      const chamfer = Math.min(1.0, Math.max(0.0, (distEdge - 1.4) / 3.2));
+      const isJoint = distEdge < 1.2;
+      const chamfer = Math.min(1.0, Math.max(0.0, (distEdge - 0.8) / 1.8));
       const blockTone = (hash2(brickIdA, brickIdB, 1201) - 0.5) * 20;
       const warmTint = (hash2(brickIdB, brickIdA, 1213) - 0.5) * 6;
       const speckle = (hash2(x, y, 1223) - 0.5) * 9 + (hash2(x >> 1, y >> 1, 1229) - 0.5) * 6;
@@ -2040,7 +2049,7 @@ export function createPromenadePaverPBR() {
 
   ctx.putImageData(img, 0, 0);
   const map = finalizeTexture(canvas, { repeat: true, srgb: true });
-  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 2.5, repeat: true });
+  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 2.3, repeat: true });
   return { map, normalMap, roughnessMap };
 }
 

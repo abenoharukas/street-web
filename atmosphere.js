@@ -988,8 +988,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   // Keep PointLights permanently visible (intensity = 0 when inactive) so
   // WebGPURenderer LightsNode cache keys NEVER invalidate or trigger WGSL recompiles.
   const nightLights = [];
-  for (let i = 0; i < 9; i++) {
-    const pt = new THREE.PointLight(0xffb969, 0, 36, 2.0);
+  for (let i = 0; i < 4; i++) {
+    const pt = new THREE.PointLight(0xffb969, 0, 38, 2.0);
     pt.visible = true;
     scene.add(pt);
     nightLights.push(pt);
@@ -1667,7 +1667,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    lampPoolMesh = new THREE.InstancedMesh(geo, mat, allLampSpots.length);
+    // Allocate capacity >= 1001 so Three.js WebGPU InstanceNode uses vertex attributes instead of a unique UBO shader struct
+    lampPoolMesh = new THREE.InstancedMesh(geo, mat, Math.max(allLampSpots.length, 1001));
+    lampPoolMesh.count = allLampSpots.length;
     lampPoolMesh.frustumCulled = false;
     lampPoolMesh.visible = false;
     const dummy = new THREE.Object3D();
@@ -1850,7 +1852,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   let lastShadowHour = -99;
 
 
-  function applyAtmosphere({ forceEnv = false, interactive = false } = {}) {
+  function applyAtmosphere({ forceEnv = false, interactive = false, deferShadow = false } = {}) {
     const h = ((state.hour % 24) + 24) % 24;
     const kf = sampleTimeKeyframes(h);
 
@@ -2267,7 +2269,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
     // Throttle shadow-map re-bakes during fast interactive dragging
     const shadowStep = interactive ? 0.55 : 0.12;
-    if (Math.abs(h - lastShadowHour) >= shadowStep || forceEnv) {
+    if (deferShadow) {
+      sunLight.shadow.needsUpdate = false;
+    } else if (Math.abs(h - lastShadowHour) >= shadowStep || forceEnv) {
       sunLight.shadow.needsUpdate = true;
       lastShadowHour = h;
     }

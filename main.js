@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { buildStreet, disposeStreet, updateStreetCulling } from './street.js';
+import { loadCleanVehicles } from './japanese-buildings.js';
 import { loadMetroConsists } from './metro-train.js';
 import { createRoadTraffic } from './road-traffic.js';
 import { tramLines } from './pcg-layers.js';
@@ -89,6 +90,147 @@ const placedList = document.querySelector('#placed');
 const placedCount = document.querySelector('#placed-count');
 const toast = document.querySelector('#toast');
 const loadingCard = document.querySelector('#loading');
+const loadingTitleEl = document.querySelector('#loading-title');
+const loadingMetaEl = document.querySelector('#loading-meta');
+const loadingBarFillEl = document.querySelector('#loading-bar-fill');
+const loadingLogEl = document.querySelector('#loading-log');
+const streamHudEl = document.querySelector('#stream-hud');
+const streamTitleEl = document.querySelector('#stream-title');
+const streamMetaEl = document.querySelector('#stream-meta');
+const streamBarFillEl = document.querySelector('#stream-bar-fill');
+const streamListEl = document.querySelector('#stream-list');
+
+const bootStartMs = performance.now();
+let bootCompleted = false;
+let activeBootRow = null;
+
+function nextPaint() {
+  if (document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(done, 10);
+    requestAnimationFrame(() => {
+      clearTimeout(timer);
+      setTimeout(done, 0);
+    });
+  });
+}
+
+function updateBootHeader(label, pct) {
+  const clamped = Math.max(2, Math.min(100, Math.round(pct)));
+  const sec = ((performance.now() - bootStartMs) / 1000).toFixed(1);
+  if (loadingTitleEl && label) loadingTitleEl.textContent = label;
+  if (loadingMetaEl) loadingMetaEl.textContent = `${clamped}% · ${sec}s`;
+  if (loadingBarFillEl) loadingBarFillEl.style.width = `${clamped}%`;
+}
+
+function beginBootStep(label, pct) {
+  updateBootHeader(label, pct);
+  if (!loadingLogEl) return;
+  const row = document.createElement('div');
+  row.className = 'loading-step is-active';
+  row.innerHTML = `<span><span class="loading-step-icon">⟳</span> ${label}</span><span class="loading-step-time">进行中…</span>`;
+  loadingLogEl.appendChild(row);
+  activeBootRow = { row, label, startedAt: performance.now() };
+}
+
+function finishBootStep(pct, overrideDtMs = null) {
+  if (!activeBootRow) return;
+  const dt = overrideDtMs !== null ? overrideDtMs : (performance.now() - activeBootRow.startedAt);
+  const { row, label } = activeBootRow;
+  row.classList.remove('is-active');
+  row.classList.add('is-done');
+  const iconEl = row.querySelector('.loading-step-icon');
+  const timeEl = row.querySelector('.loading-step-time');
+  if (iconEl) iconEl.textContent = '✓';
+  if (timeEl) timeEl.textContent = `${Math.round(dt)} ms`;
+  updateBootHeader(label, pct);
+  console.log(`[boot] ✓ ${label}: ${Math.round(dt)} ms (total ${Math.round(performance.now() - bootStartMs)} ms)`);
+  activeBootRow = null;
+}
+
+function logBootStep(label, dtMs = null, pct = null) {
+  const totalMs = Math.round(performance.now() - bootStartMs);
+  if (pct !== null) updateBootHeader(label, pct);
+  else if (loadingTitleEl) loadingTitleEl.textContent = label;
+  if (loadingLogEl) {
+    const row = document.createElement('div');
+    row.className = 'loading-step is-done';
+    const timeStr = dtMs === null ? `${totalMs} ms` : `${Math.round(dtMs)} ms`;
+    row.innerHTML = `<span><span class="loading-step-icon">✓</span> ${label}</span><span class="loading-step-time">${timeStr}</span>`;
+    loadingLogEl.appendChild(row);
+  }
+  console.log(`[boot] ${label}${dtMs !== null ? `: ${Math.round(dtMs)} ms` : ` (${totalMs} ms)`}`);
+}
+
+// Non-blocking background streaming tracker (shown in top-left corner AFTER first 3D frame renders)
+const streamTasks = new Map();
+let streamHideTimer = null;
+
+function updateStreamTask(key, { label, stateText, progress = 0, done = false, error = false } = {}) {
+  const prev = streamTasks.get(key) || { key, label: key, stateText: '', progress: 0, done: false, error: false };
+  const next = {
+    key,
+    label: label ?? prev.label,
+    stateText: stateText ?? prev.stateText,
+    progress: done ? 1 : Math.max(0, Math.min(1, progress)),
+    done,
+    error,
+  };
+  streamTasks.set(key, next);
+  renderStreamHud();
+}
+
+function removeStreamTask(key) {
+  if (streamTasks.delete(key)) renderStreamHud();
+}
+
+function renderStreamHud() {
+  if (!streamHudEl || !bootCompleted) return;
+  const items = [...streamTasks.values()];
+  if (!items.length) {
+    streamHudEl.classList.add('is-hidden');
+    return;
+  }
+  const totalProg = items.reduce((acc, it) => acc + it.progress, 0) / items.length;
+  const pct = Math.round(totalProg * 100);
+  const activeItem = items.find((it) => !it.done && !it.error);
+  const doneCount = items.filter((it) => it.done || it.error).length;
+
+  clearTimeout(streamHideTimer);
+  streamHudEl.classList.remove('is-hidden');
+
+  const spinnerEl = streamHudEl.querySelector('.spinner');
+  if (activeItem) {
+    if (spinnerEl) spinnerEl.style.display = '';
+    if (streamTitleEl) streamTitleEl.textContent = `${activeItem.label}`;
+    if (streamMetaEl) streamMetaEl.textContent = `${doneCount}/${items.length} · ${pct}%`;
+  } else {
+    if (spinnerEl) spinnerEl.style.display = 'none';
+    if (streamTitleEl) streamTitleEl.textContent = '✓ 全部街区与建筑加载完成';
+    if (streamMetaEl) streamMetaEl.textContent = '100%';
+    streamHideTimer = setTimeout(() => {
+      streamHudEl.classList.add('is-hidden');
+      // Clear finished tasks once hidden so future manual palette clicks start fresh
+      for (const [k, v] of streamTasks.entries()) {
+        if (v.done || v.error) streamTasks.delete(k);
+      }
+    }, 1500);
+  }
+  if (streamBarFillEl) streamBarFillEl.style.width = `${pct}%`;
+  if (streamListEl) {
+    streamListEl.innerHTML = items.map((it) => {
+      const cls = it.done ? 'stream-item is-done' : (it.error ? 'stream-item' : 'stream-item is-active');
+      const icon = it.done ? '✓' : (it.error ? '!' : '·');
+      return `<div class="${cls}"><span class="stream-item-label">${icon} ${it.label}</span><span class="stream-item-state">${it.stateText}</span></div>`;
+    }).join('');
+  }
+}
 const viewButtons = [...document.querySelectorAll('[data-view]')];
 const timeDialWrap = document.querySelector('#time-dial-wrap');
 const timeDialSvg = document.querySelector('#time-dial-svg');
@@ -114,6 +256,7 @@ const envPanelEl = document.querySelector('#env-panel');
 const envToggleBtn = document.querySelector('#env-toggle');
 
 // ------------------------------------------------------------------ renderer (WebGPU + WebGL 2 fallback)
+beginBootStep('1/4 · 初始化 WebGPU 渲染器', 10);
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -121,9 +264,13 @@ renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 await renderer.init();
-const SETTLED_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.25);
-const MOVING_PIXEL_RATIO = 1.0;
-let activePixelRatio = SETTLED_PIXEL_RATIO;
+finishBootStep(20);
+await nextPaint();
+
+const BASE_PIXEL_RATIO = urlParams.get('lq') === '1'
+  ? 1.0
+  : Math.min(window.devicePixelRatio || 1, 1.25);
+let activePixelRatio = BASE_PIXEL_RATIO;
 renderer.setPixelRatio(activePixelRatio);
 
 // Three.js r180 WebGPUBackend.copyFramebufferToTexture records copyTextureToTexture
@@ -236,7 +383,12 @@ function surfaceHeightAt(x, z, currentFeetY = null, stepUp = 1.25) {
   }
   for (let i = 0; i < placed.length; i++) {
     const entry = placed[i];
-    if (!entry || entry.hidden || !entry._floorIndex) continue;
+    if (!entry || entry.hidden) continue;
+    const plot = PLOTS[entry.plot];
+    if (plot && (Math.abs(x - plot.x) > 168 || Math.abs(z - plot.z) > 168)) continue;
+    if (!entry._floorIndex) {
+      entry._floorIndex = createMeshFloorIndex(entry.group, { minWorldY: entry.group.position.y - 1.0 });
+    }
     const hy = entry._floorIndex.sampleHeight(x, z, currentFeetY, stepUp);
     if (hy > y) y = hy;
   }
@@ -261,10 +413,26 @@ const walk = createWalkController({
 
 walkToggleBtn.addEventListener('click', () => walk.toggle());
 
-// ------------------------------------------------------------------ the street
-let streetGroup = buildStreet(scene, initialComfySpec ? { spec: initialComfySpec } : {});
+// ------------------------------------------------------------------ the street (Stage 1 core foreground)
+updateBootHeader('2/4 · 生成材质纹理与主商店街…', 26);
+let streetStepPct = 30;
+const streetOpts = {
+  ...(initialComfySpec ? { spec: initialComfySpec } : {}),
+  deferSecondary: true,
+  onStep: (label, dt) => {
+    streetStepPct = Math.min(72, streetStepPct + 9);
+    logBootStep(label, dt, streetStepPct);
+  },
+};
+let streetGroup = buildStreet(scene, streetOpts);
+streetGroup.userData.onAsyncDirty = () => {
+  atmosphere.requestShadowUpdate();
+  markDirty(2);
+};
+let streetStreamToken = 1;
 let currentGeomSig = geometrySignature(getActiveTownSpec());
 let currentCamSig = '';
+await nextPaint();
 
 // ------------------------------------------------------------------ views
 function resolvePresetView(name) {
@@ -343,7 +511,6 @@ function applyView(name, { duration = 950 } = {}) {
 // ------------------------------------------------------------------ models & atmosphere
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
-loader.setRequestHeader({ 'Cache-Control': 'no-cache', Pragma: 'no-cache' });
 
 const assetCache = new Map();
 const placed = [];
@@ -355,6 +522,7 @@ function syncPlotFillers() {
     fillerGroup.visible = !reservedPlots.has(plotIdx);
   }
 }
+beginBootStep('3/4 · 初始化天空大气与赛璐璐管线', 78);
 const animeUniforms = createAnimeSharedUniforms();
 const atmosphere = createAtmosphereSystem({
   scene,
@@ -375,6 +543,7 @@ atmosphere.registerStreetMaterials(streetGroup.userData.mats);
 atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
 animeStyle.registerStreetGroup(streetGroup);
 syncPlotFillers();
+finishBootStep(88);
 window.__playground = { THREE, scene, camera, controls, renderer, placed, atmosphere, animeStyle, metroTrain: null, roadTraffic: null };
 
 // 5500 series metro sets for the elevated line, from the model file extracted in
@@ -396,13 +565,17 @@ async function syncMetroTrain() {
   if (!line) return; // this spec has no elevated line
 
   try {
+    updateStreamTask('metro', { label: '高架 5500 系电车', stateText: '加载模型…', progress: 0.35 });
     const group = await loadMetroConsists({ line, count: 3 });
     if (token !== metroToken) return; // a newer rebuild superseded this one
     scene.add(group);
     metroTrain = group;
     window.__playground.metroTrain = group;
+    markDirty(2);
+    updateStreamTask('metro', { label: '高架 5500 系电车', stateText: '✓ 就绪', progress: 1, done: true });
   } catch (err) {
     console.warn('[metro] could not place the 5500 series sets', err);
+    updateStreamTask('metro', { label: '高架 5500 系电车', stateText: '跳过', progress: 1, done: true });
   }
 }
 
@@ -420,6 +593,7 @@ async function syncRoadTraffic() {
   window.__playground.roadTraffic = null;
 
   try {
+    updateStreamTask('traffic', { label: '动态道路车流', stateText: '加载车辆…', progress: 0.35 });
     const traffic = await createRoadTraffic({
       mats: streetGroup?.userData?.mats,
       spec: getActiveTownSpec(),
@@ -429,16 +603,17 @@ async function syncRoadTraffic() {
       return;
     }
     scene.add(traffic.group);
+    traffic.update(0, camera);
     roadTraffic = traffic;
     window.__playground.roadTraffic = traffic;
     markDirty(2);
+    updateStreamTask('traffic', { label: '动态道路车流', stateText: '✓ 就绪', progress: 1, done: true });
   } catch (err) {
     console.warn('[road-traffic] could not initialize moving vehicles', err);
+    updateStreamTask('traffic', { label: '动态道路车流', stateText: '跳过', progress: 1, done: true });
   }
 }
 
-syncMetroTrain();
-syncRoadTraffic();
 let nextTicket = 1;
 let loadDepth = 0;
 
@@ -453,20 +628,36 @@ function showToast(text) {
   showToast.timer = setTimeout(() => toast.classList.remove('is-visible'), 2600);
 }
 
-function loadAsset(config) {
+function formatBytesMB(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function loadAsset(config, onProgress = null) {
   if (!assetCache.has(config.id)) {
+    const callbacks = new Set();
+    if (typeof onProgress === 'function') callbacks.add(onProgress);
     const promise = new Promise((resolve, reject) => {
       loader.load(
         config.asset,
         (gltf) => resolve(gltf.scene),
         (event) => {
-          if (!event.total) return;
-          setStatus(`${config.label} ${Math.round((event.loaded / event.total) * 100)}%`);
+          const loaded = event.loaded || 0;
+          const total = event.total || 0;
+          const ratio = total > 0 ? Math.min(0.95, loaded / total) : 0.45;
+          const pctText = total > 0
+            ? `${Math.round((loaded / total) * 100)}% (${formatBytesMB(loaded)}/${formatBytesMB(total)})`
+            : `${formatBytesMB(loaded)}`;
+          setStatus(`Loading ${config.label} · ${total > 0 ? `${Math.round((loaded / total) * 100)}%` : formatBytesMB(loaded)}`);
+          for (const cb of callbacks) cb(ratio, pctText);
         },
         reject,
       );
     });
+    promise._progressCallbacks = callbacks;
     assetCache.set(config.id, promise);
+  } else if (typeof onProgress === 'function') {
+    const cached = assetCache.get(config.id);
+    if (cached?._progressCallbacks) cached._progressCallbacks.add(onProgress);
   }
   return assetCache.get(config.id);
 }
@@ -520,13 +711,29 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
   reservedPlots.add(targetPlot);
   syncPlotFillers();
 
+  const streamKey = `model_${config.id}_${targetPlot}`;
   loadDepth += 1;
-  loadingCard.classList.remove('is-hidden');
-  loadingCard.querySelector('span:last-child').textContent = `Loading ${config.label}`;
-  setStatus(`Loading ${config.label}`);
+  updateStreamTask(streamKey, {
+    label: `主楼 ${config.label}`,
+    stateText: '连接资源…',
+    progress: 0.06,
+  });
+  setStatus(`Loading ${config.label}…`);
 
   try {
-    const source = await loadAsset(config);
+    const source = await loadAsset(config, (ratio, pctText) => {
+      updateStreamTask(streamKey, {
+        label: `主楼 ${config.label}`,
+        stateText: pctText,
+        progress: 0.08 + ratio * 0.72,
+      });
+    });
+    updateStreamTask(streamKey, {
+      label: `主楼 ${config.label}`,
+      stateText: '构建网格与材质…',
+      progress: 0.85,
+    });
+    await nextPaint();
     const root = source.clone(true);
 
     // Every study is authored with the ground at its own origin (the house
@@ -599,14 +806,27 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
       plot: targetPlot,
       hidden: false,
       _cullMeshes: cullMeshes,
-      _floorIndex: createMeshFloorIndex(group, { minWorldY: group.position.y - 1.0 }),
+      _floorIndex: null,
     };
     scene.add(group);
     placed.push(entry);
+    updateStreamTask(streamKey, {
+      label: `主楼 ${config.label}`,
+      stateText: '同步室内光照…',
+      progress: 0.94,
+    });
+    await nextPaint();
     atmosphere.applyAtmosphere();
     renderPlaced();
     renderPalette();
     atmosphere.requestShadowUpdate();
+    markDirty(2);
+    updateStreamTask(streamKey, {
+      label: `主楼 ${config.label}`,
+      stateText: `✓ ${plotName(targetPlot)}`,
+      progress: 1,
+      done: true,
+    });
     setStatus(`${config.label} placed at ${plotName(targetPlot)}`);
     if (focus) frameEntry(entry);
     return entry;
@@ -614,12 +834,17 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     console.error(`${config.label} failed to load`, error);
     reservedPlots.delete(targetPlot);
     syncPlotFillers();
+    updateStreamTask(streamKey, {
+      label: `主楼 ${config.label}`,
+      stateText: '加载失败',
+      progress: 1,
+      error: true,
+    });
     setStatus(`${config.label} could not be loaded`);
     showToast(`Could not load ${config.label}. Check the asset path.`);
     return null;
   } finally {
     loadDepth -= 1;
-    if (loadDepth === 0) loadingCard.classList.add('is-hidden');
   }
 }
 
@@ -665,8 +890,13 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
   // 1. Rebuild procedural town meshes ONLY if terrain/roads/commercial/residential changed
   if (forceRebuild || nextGeomSig !== currentGeomSig) {
     const t0 = performance.now();
+    streetStreamToken += 1;
     disposeStreet(scene, streetGroup);
     streetGroup = buildStreet(scene, { spec });
+    streetGroup.userData.onAsyncDirty = () => {
+      atmosphere.requestShadowUpdate();
+      markDirty(2);
+    };
     currentGeomSig = nextGeomSig;
     atmosphere.registerStreetMaterials(streetGroup.userData.mats);
     atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
@@ -685,7 +915,7 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
         entry.group.position.set(pos.x, groundHeightAt(plot.x, plot.z), pos.z);
         entry.group.updateMatrixWorld(true);
         entry._occluderBoxes = null;
-        entry._floorIndex = createMeshFloorIndex(entry.group, { minWorldY: entry.group.position.y - 1.0 });
+        entry._floorIndex = null;
       }
     }
     setStatus(`${spec.name} rebuilt in ${Math.round(performance.now() - t0)} ms`);
@@ -711,7 +941,7 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
           entry.group.position.set(pos.x, groundHeightAt(plot.x, plot.z), pos.z);
         }
         entry.group.updateMatrixWorld(true);
-        entry._floorIndex = createMeshFloorIndex(entry.group, { minWorldY: entry.group.position.y - 1.0 });
+        entry._floorIndex = null;
         atmosphere.requestShadowUpdate();
       }
     }
@@ -1539,7 +1769,7 @@ function animateFrame(now) {
     atmosphere.state.playing ||
     atmosphere.state.weather === 'rain' ||
     atmosphere.state.weather === 'snow' ||
-    Boolean(roadTraffic?.hasCars && roadTraffic.group.visible);
+    Boolean((roadTraffic?.hasVisibleCars ?? roadTraffic?.hasCars) && roadTraffic.group.visible);
 
   const shadowPending = atmosphere.needsShadowUpdate();
   let needsRender =
@@ -1578,7 +1808,7 @@ function animateFrame(now) {
     atmosphere.applyAtmosphere({ forceEnv: false, interactive: true });
   }
 
-  roadTraffic?.update(dt);
+  roadTraffic?.update(dt, camera);
   atmosphere.update(now);
   if (atmosphere.state.playing) {
     updateTimeDial(atmosphere.state.hour);
@@ -1588,9 +1818,8 @@ function animateFrame(now) {
     scene.fog.far = 1e9;
   }
   updateCameraHud();
-  const targetRatio = camMoved ? MOVING_PIXEL_RATIO : SETTLED_PIXEL_RATIO;
-  if (Math.abs(targetRatio - activePixelRatio) > 0.01) {
-    activePixelRatio = targetRatio;
+  if (Math.abs(BASE_PIXEL_RATIO - activePixelRatio) > 0.01) {
+    activePixelRatio = BASE_PIXEL_RATIO;
     renderer.setPixelRatio(activePixelRatio);
     const width = Math.max(1, viewer.clientWidth);
     const height = Math.max(1, viewer.clientHeight);
@@ -1601,8 +1830,8 @@ function animateFrame(now) {
     updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: bakingShadows,
       occluderBoxes: getHeroOccluderBoxes(),
-      tier1Dist: 170,
-      tier2Dist: 65,
+      tier1Dist: 145,
+      tier2Dist: 52,
     });
     updatePlacedMeshCulling(camera, bakingShadows);
   }
@@ -1716,8 +1945,8 @@ function renderTourFrame(simMs) {
   updateStreetCulling(streetGroup, camera, {
     shadowBakeTier0: false,
     occluderBoxes: getHeroOccluderBoxes(),
-    tier1Dist: 170,
-    tier2Dist: 65,
+    tier1Dist: 145,
+    tier2Dist: 52,
   });
   updatePlacedMeshCulling(camera, false);
   bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
@@ -1747,15 +1976,16 @@ Object.assign(window.__playground, {
   tour,
   playStackSunsetTour: (opts) => tour.playStackSunsetTour(opts),
 });
+beginBootStep('4/4 · 编译着色器并渲染首帧画面', 92);
+await nextPaint();
 renderEnvControls();
 const wantRealistic =
   urlParams.get('anime') === '0' ||
   urlParams.get('style') === 'pbr' ||
   urlParams.get('style') === 'realistic';
 setAnimeMode(!wantRealistic);
-atmosphere.applyAtmosphere({ forceEnv: true });
+atmosphere.applyAtmosphere({ forceEnv: true, deferShadow: true });
 syncEnvUI();
-atmosphere.requestShadowUpdate();
 renderPalette();
 renderPlaced();
 const startView = resolvePresetView('street');
@@ -1768,33 +1998,134 @@ walk.enter({ lock: false, preserveHeight: false });
 resize();
 updateCameraHud();
 updateStreetCulling(streetGroup, camera, {
-  shadowBakeTier0: true,
+  shadowBakeTier0: false,
   occluderBoxes: getHeroOccluderBoxes(),
-  tier1Dist: 170,
-  tier2Dist: 65,
+  tier1Dist: 145,
+  tier2Dist: 52,
 });
+
+// Render the very first visible 3D frame NOW (< 2s!) and bake directional shadows on Frame 2
+bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
+postProcessing.render();
+atmosphere.requestShadowUpdate();
+markDirty(2);
+finishBootStep(100);
+const firstFrameMs = Math.round(performance.now() - bootStartMs);
+console.log(`[boot] ★ First 3D frame rendered in ${firstFrameMs} ms`);
+window.__firstFrameMs = firstFrameMs;
+
+bootCompleted = true;
 loadingCard.classList.add('is-hidden');
 renderer.setAnimationLoop(animateFrame);
-setStatus('Street ready — loading buildings...');
+setStatus(`Ready (${(firstFrameMs / 1000).toFixed(2)}s) · streaming details…`);
 
-// A first model so the playground never opens empty. Share a different starting
-// building with `?model=stack|abeno|pompidou|house|office`; missing or unknown
-// values keep the Stack as the default. The camera stays in the street for the
-// first look instead of framing the tower.
-if (initialComfySpec) {
-  // Street geometry was already built once with `initialComfySpec`; apply plots/atmosphere/camera only.
-  applyTownSpec(initialComfySpec);
-} else {
-  const requestedModelId = urlParams.get('model');
-  if (requestedModelId) {
-    const requested = MODELS.find((model) => model.id === requestedModelId) ?? MODELS[0];
-    addModel(requested.id, { focus: false, plotIndex: 0 });
-  } else {
-    // Load both flagship buildings by default: The Stack (A1) + Highrise House (A2).
-    addModel('stack', { focus: false, plotIndex: 0 });
-    addModel('house', { focus: false, plotIndex: 1 });
+// Stream remaining town districts + flagship buildings + rail/road vehicles in the background
+// with live non-blocking step progress in #stream-hud (never freezing or covering the viewport).
+async function runPostBootStreaming() {
+  const myStreamToken = streetStreamToken;
+  const batches = streetGroup?.userData?.deferredBatches ?? [];
+  if (batches.length > 0) {
+    updateStreamTask('districts', {
+      label: '周边街区几何',
+      stateText: `0/${batches.length}`,
+      progress: 0.05,
+    });
   }
+
+  // Register upcoming hero building tasks upfront so total progress % is accurate from the start
+  const requestedModelId = !initialComfySpec ? urlParams.get('model') : null;
+  if (!initialComfySpec) {
+    if (requestedModelId) {
+      const requested = MODELS.find((m) => m.id === requestedModelId) ?? MODELS[0];
+      updateStreamTask(`model_${requested.id}_0`, { label: `主楼 ${requested.label}`, stateText: '排队中', progress: 0 });
+    } else {
+      updateStreamTask('model_stack_0', { label: '主楼 The Stack', stateText: '排队中', progress: 0 });
+      updateStreamTask('model_house_1', { label: '主楼 Highrise House', stateText: '排队中', progress: 0 });
+    }
+  }
+  updateStreamTask('vehicles_glb', { label: '街巷车辆 GLB 模型', stateText: '加载 4 款车型…', progress: 0.15 });
+  updateStreamTask('metro', { label: '高架 5500 系电车', stateText: '排队中', progress: 0 });
+  updateStreamTask('traffic', { label: '动态道路车流', stateText: '排队中', progress: 0 });
+
+  const vehiclesWarmPromise = loadCleanVehicles().then((protos) => {
+    updateStreamTask('vehicles_glb', {
+      label: '街巷车辆 GLB 模型',
+      stateText: protos ? '✓ 4 款车型就绪' : '跳过',
+      progress: 1,
+      done: true,
+    });
+    return protos;
+  });
+
+  // Kick off hero GLB network downloads in parallel right away while Stage 2 procedural batches stream 1/frame
+  let heroPromise;
+  if (initialComfySpec) {
+    heroPromise = applyTownSpec(initialComfySpec);
+  } else if (requestedModelId) {
+    const requested = MODELS.find((model) => model.id === requestedModelId) ?? MODELS[0];
+    heroPromise = addModel(requested.id, { focus: false, plotIndex: 0 });
+  } else {
+    // Kick off both network fetches concurrently, then instantiate sequentially across frames
+    const stackCfg = MODELS.find((m) => m.id === 'stack');
+    const houseCfg = MODELS.find((m) => m.id === 'house');
+    if (stackCfg) loadAsset(stackCfg);
+    if (houseCfg) loadAsset(houseCfg);
+    heroPromise = (async () => {
+      await addModel('stack', { focus: false, plotIndex: 0 });
+      await nextPaint();
+      await addModel('house', { focus: false, plotIndex: 1 });
+    })();
+  }
+
+  // Run deferred neighborhood geometry 1 slice per animation frame
+  for (let i = 0; i < batches.length; i++) {
+    await nextPaint();
+    if (myStreamToken !== streetStreamToken) break;
+    const batch = batches[i];
+    updateStreamTask('districts', {
+      label: batch.label,
+      stateText: `${i + 1}/${batches.length}`,
+      progress: (i + 0.35) / batches.length,
+    });
+    if (i === batches.length - 1) {
+      await vehiclesWarmPromise;
+    }
+    await nextPaint();
+    if (myStreamToken !== streetStreamToken) break;
+    const batchRes = batch.run();
+    if (batchRes?.extendedMaterials) {
+      atmosphere.registerStreetMaterials(streetGroup.userData.mats);
+      animeStyle.registerStreetGroup(streetGroup);
+      atmosphere.applyAtmosphere();
+      syncPlotFillers();
+    }
+    updateStreetCulling(streetGroup, camera, {
+      shadowBakeTier0: i === batches.length - 1,
+      occluderBoxes: getHeroOccluderBoxes(),
+      tier1Dist: 145,
+      tier2Dist: 52,
+    });
+    if (i === batches.length - 1) {
+      atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
+      atmosphere.applyAtmosphere();
+      atmosphere.requestShadowUpdate();
+      updateStreamTask('districts', {
+        label: '周边商业与住宅街区',
+        stateText: `✓ ${batches.length}/${batches.length}`,
+        progress: 1,
+        done: true,
+      });
+    }
+    markDirty(2);
+  }
+
+  await Promise.all([heroPromise, vehiclesWarmPromise]);
+  await nextPaint();
+  await Promise.all([syncMetroTrain(), syncRoadTraffic()]);
+  setStatus(`Ready · 首帧 ${(firstFrameMs / 1000).toFixed(2)}s`);
 }
+
+runPostBootStreaming();
 
 if (urlParams.get('tour') === 'stack_sunset') {
   tour.playStackSunsetTour({

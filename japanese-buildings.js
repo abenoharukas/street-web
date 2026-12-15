@@ -1789,9 +1789,11 @@ export function buildKeiCarInstances(parent, mats, {
   chunkSize = 0,
   maxTier = 2,
   getChunkTierGroup = null,
+  onCarsReady = null,
 } = {}) {
-  const placements = mats.carPlacements;
-  if (!placements || !placements.length || maxTier < 1) return null;
+  const rawPlacements = mats.carPlacements;
+  if (!rawPlacements || !rawPlacements.length || maxTier < 1) return null;
+  const placements = rawPlacements.slice();
 
   const plates = getKeiPlateProtos();
   const matOf = (bucket) => bucket.material;
@@ -1892,144 +1894,173 @@ export function buildKeiCarInstances(parent, mats, {
     return null;
   }
 
-  // Default WebGL path: partition by spatial chunk (when `chunkSize > 0`), detail tier (1=hull, 2=wheels/plates),
-  // and (geometry, material) into frustum- & distance-culled InstancedMeshes!
-  const useChunks = chunkSize > 0 && typeof getChunkTierGroup === 'function';
+  // Default Web path: render the exact untouched `*_clean.glb` external models and exact materials
+  // via one global set of camera-frustum & distance-culled InstancedMeshes (`capacity >= 1001` avoids
+  // Three.js r180 WebGPU compiling 1,800 per-chunk WGSL shaders while keeping 100% identical visuals).
   const wheelWhiteMat = matOf(mats.vendWhite ?? mats.carWhite);
+  const goldMat = matOf(mats.brassGold ?? mats.carAmber ?? mats.silverMetal);
+  parent.add(carsGroup);
+
+  const _carSphere = new THREE.Sphere(new THREE.Vector3(), 3.0);
+  const dynamicBuckets = [];
+  const controller = {
+    ready: false,
+    visibleCars: 0,
+    updateCulling(camera, frustum = null, { hullDist = 185, detailDist = 95, keepAll = false } = {}) {
+      if (!this.ready || !dynamicBuckets.length || !camera) return 0;
+      const cx = camera.position.x;
+      const cy = camera.position.y;
+      const cz = camera.position.z;
+      const hullSq = hullDist * hullDist;
+      const detailSq = detailDist * detailDist;
+
+      for (let b = 0; b < dynamicBuckets.length; b++) {
+        const bucket = dynamicBuckets[b];
+        const inst = bucket.inst;
+        const maxSq = bucket.tier === 1 ? hullSq : detailSq;
+        const recs = bucket.records;
+        const matArr = inst.instanceMatrix.array;
+        let count = 0;
+
+        for (let i = 0; i < recs.length; i++) {
+          const rec = recs[i];
+          if (!keepAll) {
+            const dx = rec.x - cx;
+            const dy = rec.y - cy;
+            const dz = rec.z - cz;
+            if (dx * dx + dy * dy + dz * dz > maxSq) continue;
+            if (frustum) {
+              _carSphere.center.set(rec.x, rec.y + 0.85, rec.z);
+              if (!frustum.intersectsSphere(_carSphere)) continue;
+            }
+          }
+          matArr.set(rec.matElems, count * 16);
+          count++;
+        }
+
+        if (count === 0) {
+          inst.visible = false;
+          inst.count = 0;
+        } else {
+          inst.count = count;
+          inst.visible = true;
+          inst.instanceMatrix.needsUpdate = true;
+        }
+      }
+      return dynamicBuckets.length;
+    },
+  };
+  parent.userData.parkedCarsController = controller;
 
   const materializeVehicles = (vehiclesProto) => {
-    const chunkBuckets = new Map();
-    const pushInst = (chunkKey, tier, key, geo, mat, castShadow, receiveShadow, p) => {
-      if (!geo || tier > maxTier) return;
-      const mapKey = `${chunkKey}|${tier}`;
-      let byPart = chunkBuckets.get(mapKey);
-      if (!byPart) {
-        byPart = { chunkKey, tier, parts: new Map() };
-        chunkBuckets.set(mapKey, byPart);
-      }
-      let entry = byPart.parts.get(key);
+    if (!vehiclesProto) return;
+    const hasNBox = Boolean(vehiclesProto.nbox);
+    const hasR32 = Boolean(vehiclesProto.r32);
+    const hasFC3S = Boolean(vehiclesProto.fc3s);
+    const hasCentury = Boolean(vehiclesProto.century);
+    if (!hasNBox && !hasR32 && !hasFC3S && !hasCentury) return;
+
+    const partBuckets = new Map();
+    const pushInst = (tier, key, geo, mat, castShadow, receiveShadow, rec) => {
+      if (!geo || !mat || tier > maxTier) return;
+      let entry = partBuckets.get(key);
       if (!entry) {
-        entry = { key, geo, mat, castShadow, receiveShadow, list: [] };
-        byPart.parts.set(key, entry);
+        entry = { tier, key, geo, mat, castShadow, receiveShadow, records: [] };
+        partBuckets.set(key, entry);
       }
-      entry.list.push(p);
+      entry.records.push(rec);
     };
 
     for (const p of placements) {
-      const chunkKey = useChunks
-        ? `${Math.floor(p.x / chunkSize)},${Math.floor(p.z / chunkSize)}`
-        : 'global';
-      let modelKey;
-      let proto;
-      const hasNBox = Boolean(vehiclesProto?.nbox);
-      const hasR32 = Boolean(vehiclesProto?.r32);
-      const hasFC3S = Boolean(vehiclesProto?.fc3s);
-      const hasCentury = Boolean(vehiclesProto?.century);
-      if (hasNBox || hasR32 || hasFC3S || hasCentury) {
-        const pool = [];
-        if (hasNBox) pool.push('nbox', 'nbox');
-        if (!p.isVan) {
-          if (hasR32) pool.push('r32');
-          if (hasFC3S) pool.push('fc3s');
-          if (hasCentury) pool.push('century');
-        }
-        if (!pool.length) {
-          pool.push(hasNBox ? 'nbox' : (hasR32 ? 'r32' : (hasFC3S ? 'fc3s' : 'century')));
-        }
-        const h = Math.abs((Math.round(p.x * 13) * 73856093) ^ (Math.round(p.z * 17) * 19349663));
-        modelKey = pool[h % pool.length];
-        proto = vehiclesProto[modelKey];
-      } else {
-        modelKey = p.isVan ? 'van' : 'alto';
-        proto = KEI_VEHICLE_PROTOS[modelKey];
+      const pool = [];
+      if (hasNBox) pool.push('nbox', 'nbox');
+      if (!p.isVan) {
+        if (hasR32) pool.push('r32');
+        if (hasFC3S) pool.push('fc3s');
+        if (hasCentury) pool.push('century');
       }
-      const isCleanCAD = modelKey === 'nbox' || modelKey === 'r32' || modelKey === 'fc3s' || modelKey === 'century';
+      if (!pool.length) {
+        pool.push(hasNBox ? 'nbox' : (hasR32 ? 'r32' : (hasFC3S ? 'fc3s' : 'century')));
+      }
+      const h = Math.abs((Math.round(p.x * 13) * 73856093) ^ (Math.round(p.z * 17) * 19349663));
+      const modelKey = pool[h % pool.length];
+      const proto = vehiclesProto[modelKey];
+      if (!proto) continue;
+
+      _euler.set(p.pitch || 0, p.yaw, p.roll || 0, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _pos.set(p.x, p.y, p.z);
+      _mat4.compose(_pos, _quat, _one);
+      const matElems = new Float32Array(16);
+      _mat4.toArray(matElems);
+      const rec = { x: p.x, y: p.y, z: p.z, matElems };
+
       const bodyMat = modelKey === 'century' ? matOf(mats.darkMetal ?? p.bodyBucket) : matOf(p.bodyBucket);
-      // Clean CAD vehicles keep crisp DRLs & ruby taillamps active across daytime
-      // (subtle sheen) and sunset/night (emissive boost via atmosphere.js).
-      const headMat = isCleanCAD ? headOnMat : (p.isDriving ? headOnMat : headOffMat);
-      const tailMat = isCleanCAD ? tailOnMat : (p.isDriving ? tailOnMat : tailOffMat);
+      const headMat = headOnMat;
+      const tailMat = tailOnMat;
 
-      // Tier 1 (<=220m): C^2 smooth outer body shell, cutout transmissive glass, dark interior & lamps
-      pushInst(chunkKey, 1, `${modelKey}_body_${bodyMat.name}`, proto.body, bodyMat, true, true, p);
-      pushInst(chunkKey, 1, `${modelKey}_glass`, proto.glass, glassMat, false, false, p);
-      pushInst(chunkKey, 1, `${modelKey}_trim`, proto.trimBlack, trimBlackMat, true, true, p);
-      pushInst(chunkKey, 1, `${modelKey}_under`, proto.undercarriage, underMat, true, true, p);
-      pushInst(chunkKey, 1, `${modelKey}_head_${headMat.name}`, proto.headlamp, headMat, true, true, p);
-      pushInst(chunkKey, 1, `${modelKey}_tail_${tailMat.name}`, proto.taillamp, tailMat, true, true, p);
-
-      // Tier 2 (<=95m): two-tone white-ring Kei wheels, alloy spoke hubcaps, flush clear lenses & Kei plates
-      pushInst(chunkKey, 2, `${modelKey}_tire`, proto.wheelTire, tireMat, true, true, p);
-      if (proto.wheelWhite) {
-        pushInst(chunkKey, 2, `${modelKey}_wheel_white`, proto.wheelWhite, wheelWhiteMat, true, true, p);
+      // Exact untouched *_clean.glb parts & exact original materials
+      pushInst(1, `${modelKey}_body_${bodyMat.uuid}`, proto.body, bodyMat, true, true, rec);
+      if (proto.lowerCladding) {
+        pushInst(1, `${modelKey}_cladding`, proto.lowerCladding, silverMat, false, true, rec);
       }
+      pushInst(1, `${modelKey}_glass`, proto.glass, glassMat, false, false, rec);
+      pushInst(1, `${modelKey}_trim`, proto.trimBlack, trimBlackMat, false, true, rec);
+      pushInst(1, `${modelKey}_under`, proto.undercarriage, underMat, false, true, rec);
+      pushInst(1, `${modelKey}_head`, proto.headlamp, headMat, false, true, rec);
+      pushInst(1, `${modelKey}_tail`, proto.taillamp, tailMat, false, true, rec);
+      pushInst(1, `${modelKey}_tire`, proto.wheelTire, tireMat, false, true, rec);
+      if (proto.wheelWhite) {
+        pushInst(1, `${modelKey}_wheel_white`, proto.wheelWhite, wheelWhiteMat, false, true, rec);
+      }
+      pushInst(1, `${modelKey}_rim`, proto.wheelRim, silverMat, false, true, rec);
+
       if (p.withWheels) {
         const plateMat = (modelKey === 'r32' || modelKey === 'fc3s' || modelKey === 'century')
           ? plateWhiteMat
           : ((p.isVan && p.isDriving) ? plateBlackMat : plateYellowMat);
         const pBackGeo = proto.plateBacking ?? plates.backing;
         const pFaceGeo = proto.plateFace ?? plates.face;
-        pushInst(chunkKey, 2, `${modelKey}_lens`, proto.clearLens, clearLensMat, false, false, p);
-        pushInst(chunkKey, 2, `${modelKey}_silver`, proto.silver, silverMat, true, true, p);
-        pushInst(chunkKey, 2, `${modelKey}_amber`, proto.amber, amberMat, true, true, p);
-        pushInst(chunkKey, 2, `${modelKey}_rim`, proto.wheelRim, silverMat, true, true, p);
-        pushInst(chunkKey, 2, `${modelKey}_plate_backing`, pBackGeo, trimBlackMat, true, true, p);
-        pushInst(chunkKey, 2, `${modelKey}_plate_${plateMat.name}`, pFaceGeo, plateMat, true, true, p);
+        pushInst(2, `${modelKey}_lens`, proto.clearLens, clearLensMat, false, false, rec);
+        pushInst(2, `${modelKey}_silver`, proto.silver, silverMat, false, true, rec);
+        if (proto.gold) {
+          pushInst(2, `${modelKey}_gold`, proto.gold, goldMat, false, true, rec);
+        }
+        pushInst(2, `${modelKey}_amber`, proto.amber, amberMat, false, true, rec);
+        pushInst(2, `${modelKey}_plate_backing`, pBackGeo, trimBlackMat, false, true, rec);
+        pushInst(2, `${modelKey}_plate_${plateMat.uuid}`, pFaceGeo, plateMat, false, true, rec);
       }
     }
 
-    const spawned = [];
-    for (const { chunkKey, tier, parts } of chunkBuckets.values()) {
-      const targetGroup = useChunks ? getChunkTierGroup(chunkKey, tier) : carsGroup;
-      const chunkBox = targetGroup?.parent?.userData?.boundingBox ?? targetGroup?.userData?.boundingBox ?? null;
-      for (const entry of parts.values()) {
-        const inst = new THREE.InstancedMesh(entry.geo, entry.mat, entry.list.length);
-        inst.name = useChunks ? `kei_inst_${entry.key}_${chunkKey}__t${tier}` : `kei_inst_${entry.key}`;
-        inst.castShadow = entry.castShadow && tier <= 1;
-        inst.receiveShadow = entry.receiveShadow;
-        inst.frustumCulled = true;
-        for (let i = 0; i < entry.list.length; i++) {
-          const p = entry.list[i];
-          _euler.set(p.pitch || 0, p.yaw, p.roll || 0, 'YXZ');
-          _quat.setFromEuler(_euler);
-          _pos.set(p.x, p.y, p.z);
-          _mat4.compose(_pos, _quat, _one);
-          inst.setMatrixAt(i, _mat4);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        inst.computeBoundingBox();
-        inst.computeBoundingSphere();
-        if (useChunks && chunkBox && inst.boundingBox) {
-          chunkBox.union(inst.boundingBox);
-        }
-        targetGroup.add(inst);
-        spawned.push({ targetGroup, inst });
-      }
+    for (const entry of partBuckets.values()) {
+      const cap = Math.max(entry.records.length, 1001);
+      const inst = new THREE.InstancedMesh(entry.geo, entry.mat, cap);
+      inst.name = `kei_pool_${entry.key}`;
+      inst.count = 0;
+      inst.visible = false;
+      inst.castShadow = entry.castShadow;
+      inst.receiveShadow = entry.receiveShadow;
+      inst.frustumCulled = false;
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      carsGroup.add(inst);
+      dynamicBuckets.push({ inst, tier: entry.tier, records: entry.records });
     }
-    return spawned;
+
+    controller.ready = true;
+    if (typeof onCarsReady === 'function') onCarsReady(controller);
   };
 
-  if (typeof window !== 'undefined' && _cleanVehiclesCache) {
-    materializeVehicles(_cleanVehiclesCache);
-  } else {
-    const fallbackSpawned = materializeVehicles(null);
-    if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined') {
+    if (_cleanVehiclesCache) {
+      materializeVehicles(_cleanVehiclesCache);
+    } else {
       loadCleanVehicles().then((vehiclesProto) => {
-        if (!vehiclesProto) return;
-        for (const { targetGroup, inst } of fallbackSpawned) {
-          targetGroup.remove(inst);
-          inst.dispose();
-        }
         materializeVehicles(vehiclesProto);
       });
     }
   }
 
-  if (!useChunks) {
-    parent.add(carsGroup);
-    return carsGroup;
-  }
-  return null;
+  return carsGroup;
 }
 
 export function addBicycleCluster(lot, mats, lx, lz, count = 2, rotY = 0) {

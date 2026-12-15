@@ -21,29 +21,35 @@ function buildCleanCarMesh(proto, modelKey, bodyMat, mats) {
     ? matOf(mats.carPlateWhite, mats.vendWhite)
     : matOf(mats.keiPlateYellow, mats.vendWhite);
 
-  const addPart = (geo, mat, castShadow = true, receiveShadow = true) => {
-    if (!geo || !mat) return;
+  const goldMat = matOf(mats.brassGold, mats.silverMetal);
+
+  const addPart = (geo, mat, castShadow = false, receiveShadow = true) => {
+    if (!geo || !mat) return null;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
     group.add(mesh);
+    return mesh;
   };
 
-  addPart(proto.body, bodyMat, true, true);
+  const bodyMesh = addPart(proto.body, bodyMat, true, true);
+  if (proto.lowerCladding) addPart(proto.lowerCladding, silverMat, false, true);
   addPart(proto.glass, glassMat, false, false);
-  addPart(proto.trimBlack, trimBlackMat, true, true);
-  addPart(proto.undercarriage, underMat, true, true);
-  addPart(proto.headlamp, headOnMat, true, true);
-  addPart(proto.taillamp, tailOnMat, true, true);
-  addPart(proto.wheelTire, tireMat, true, true);
-  addPart(proto.wheelWhite, wheelWhiteMat, true, true);
+  addPart(proto.trimBlack, trimBlackMat, false, true);
+  addPart(proto.undercarriage, underMat, false, true);
+  addPart(proto.headlamp, headOnMat, false, true);
+  addPart(proto.taillamp, tailOnMat, false, true);
+  addPart(proto.wheelTire, tireMat, false, true);
+  addPart(proto.wheelWhite, wheelWhiteMat, false, true);
   addPart(proto.clearLens, clearLensMat, false, false);
-  addPart(proto.silver, silverMat, true, true);
-  addPart(proto.amber, amberMat, true, true);
-  addPart(proto.wheelRim, silverMat, true, true);
-  addPart(proto.plateBacking, trimBlackMat, true, true);
-  addPart(proto.plateFace, plateMat, true, true);
+  addPart(proto.silver, silverMat, false, true);
+  if (proto.gold) addPart(proto.gold, goldMat, false, true);
+  addPart(proto.amber, amberMat, false, true);
+  addPart(proto.wheelRim, silverMat, false, true);
+  addPart(proto.plateBacking, trimBlackMat, false, true);
+  addPart(proto.plateFace, plateMat, false, true);
 
+  group.userData.bodyMesh = bodyMesh;
   return group;
 }
 
@@ -56,6 +62,7 @@ export async function createRoadTraffic({ mats, spec }) {
     update() {},
     dispose() {},
     get hasCars() { return false; },
+    get hasVisibleCars() { return false; },
   };
 
   if (!mats || !spec?.roads?.roadCars || spec.baseMode === 'terrain_only') {
@@ -98,19 +105,63 @@ export async function createRoadTraffic({ mats, spec }) {
     cars.push({ simCar, meshGroup });
   }
 
+  let visibleCarCount = cars.length;
+  const _projMat = new THREE.Matrix4();
+  const _frustum = new THREE.Frustum();
+  const _sphere = new THREE.Sphere(new THREE.Vector3(), 3.2);
+  const MAX_VIS_SQ = 195 * 195;
+  const SHADOW_SQ = 85 * 85;
+
   return {
     group,
     get hasCars() {
       return cars.length > 0;
     },
-    update(dt) {
+    get hasVisibleCars() {
+      return visibleCarCount > 0;
+    },
+    update(dt, camera = null) {
       if (!cars.length) return;
       sim.step(dt);
+      let hasFrustum = false;
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      if (camera) {
+        cx = camera.position.x;
+        cy = camera.position.y;
+        cz = camera.position.z;
+        _projMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        _frustum.setFromProjectionMatrix(_projMat);
+        hasFrustum = true;
+      }
+      let vis = 0;
       for (const car of cars) {
         const { simCar, meshGroup } = car;
+        if (hasFrustum) {
+          const dx = simCar.x - cx;
+          const dy = simCar.y - cy;
+          const dz = simCar.z - cz;
+          const dSq = dx * dx + dy * dy + dz * dz;
+          if (dSq > MAX_VIS_SQ) {
+            meshGroup.visible = false;
+            continue;
+          }
+          _sphere.center.set(simCar.x, simCar.y + 0.85, simCar.z);
+          if (!_frustum.intersectsSphere(_sphere)) {
+            meshGroup.visible = false;
+            continue;
+          }
+          if (meshGroup.userData.bodyMesh) {
+            meshGroup.userData.bodyMesh.castShadow = dSq <= SHADOW_SQ;
+          }
+        }
+        meshGroup.visible = true;
         meshGroup.position.set(simCar.x, simCar.y, simCar.z);
         meshGroup.rotation.set(simCar.pitch, simCar.yaw, simCar.roll, 'YXZ');
+        vis++;
       }
+      visibleCarCount = vis;
     },
     dispose() {
       for (const car of cars) {

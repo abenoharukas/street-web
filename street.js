@@ -1074,6 +1074,13 @@ function createMaterialLibrary({ webMode = false } = {}) {
     clearcoat: 1.0,
     clearcoatRoughness: 0.035,
   }));
+  const carBodyInstanced = phys('kei_car_instanced', {
+    color: 0xffffff,
+    roughness: 0.18,
+    metalness: 0.34,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.035,
+  });
   const carGlass = webMode
     ? std('car_glass', {
         color: 0x9ab4c4,
@@ -1769,6 +1776,7 @@ function createMaterialLibrary({ webMode = false } = {}) {
     keiPlateBlack,
     carPlateWhite,
     carWhite: carPalette[0],
+    carBodyInstanced,
     carPalette,
     carPlacements: [],
     walkSurfaces: [],
@@ -3362,7 +3370,9 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
   const tier2Dist = isObj && opts.tier2Dist !== undefined ? opts.tier2Dist : TIER2_MAX_DIST;
   const wideTiers = streetGroup.userData?.wideTierGroups;
 
+  streetGroup.userData._lastCullCam = camera;
   if (keepAllVisible) {
+    streetGroup.userData.parkedCarsController?.updateCulling(camera, null, { keepAll: true });
     for (let i = 0; i < chunks.length; i++) {
       const cg = chunks[i];
       cg.visible = true;
@@ -3457,12 +3467,27 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
 
   const lazyResChunks = streetGroup.userData?.lazyResChunks;
   if (lazyResChunks && lazyResChunks.length) {
-    const detailDistSq = 200.0 * 200.0;
+    const detailDistSq = 155.0 * 155.0;
+    const gbufProxyDistSq = 230.0 * 230.0;
     let builtOneThisFrame = false;
     const baseMats = streetGroup.userData?.mats;
     for (let i = 0; i < lazyResChunks.length; i++) {
       const entry = lazyResChunks[i];
+      if (!_cullFrustum.intersectsBox(entry.box3)) {
+        if (entry.detailGroup) entry.detailGroup.visible = false;
+        if (entry.proxyGroup) entry.proxyGroup.visible = false;
+        continue;
+      }
       const distSq = pointToBoxDistSq(ex, ey, ez, entry.box3);
+      if (
+        distSq > 75.0 * 75.0 &&
+        (isOccludedByTerrainRidge(ex, ey, ez, entry.box3) ||
+          isOccludedByHeroBoxes(ex, ey, ez, entry.box3, distSq, occluderBoxes))
+      ) {
+        if (entry.detailGroup) entry.detailGroup.visible = false;
+        if (entry.proxyGroup) entry.proxyGroup.visible = false;
+        continue;
+      }
       if (distSq <= detailDistSq) {
         if (!entry.detailGroup && !builtOneThisFrame && baseMats) {
           builtOneThisFrame = true;
@@ -3472,13 +3497,25 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
         if (entry.detailGroup) {
           entry.detailGroup.visible = true;
           if (entry.proxyGroup) entry.proxyGroup.visible = false;
+        } else if (entry.proxyGroup) {
+          entry.proxyGroup.visible = true;
+          entry.proxyGroup.userData.skipAnimeGBuf = false;
         }
       } else {
         if (entry.detailGroup) entry.detailGroup.visible = false;
-        if (entry.proxyGroup) entry.proxyGroup.visible = true;
+        if (entry.proxyGroup) {
+          entry.proxyGroup.visible = true;
+          entry.proxyGroup.userData.skipAnimeGBuf = distSq > gbufProxyDistSq;
+        }
       }
     }
   }
+
+  streetGroup.userData.parkedCarsController?.updateCulling(camera, _cullFrustum, {
+    hullDist: Math.max(tier1Dist, 175),
+    detailDist: Math.max(tier2Dist, 90),
+    keepAll: false,
+  });
 
   const stats = { totalChunks: chunks.length, visibleChunks, occludedChunks, tier1Active, tier2Active };
   streetGroup.userData.cullStats = stats;
@@ -3493,7 +3530,17 @@ export function buildStreet(scene, {
   spec = null,
   chunkSize = DEFAULT_WEB_CHUNK_SIZE,
   maxTier = 2,
+  onStep = null,
+  deferSecondary = false,
 } = {}) {
+  const _stepStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  let _lastStep = _stepStart;
+  const markStep = (label) => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dt = now - _lastStep;
+    _lastStep = now;
+    if (typeof onStep === 'function') onStep(label, dt);
+  };
   const activeSpec = spec ? setActiveTownSpec(spec) : getActiveTownSpec();
   STREET.road = activeSpec.roads.promenadeWidth;
   STREET.walk = activeSpec.roads.sidewalkWidth;
@@ -3512,6 +3559,7 @@ export function buildStreet(scene, {
   _activeBucketMaxTier = Math.max(0, Math.min(2, maxTier | 0));
   _activeGlobalTier0 = isWebMode && chunkSize > 0;
   const mats = createMaterialLibrary({ webMode: isWebMode });
+  markStep('生成街道材质与 Canvas 纹理');
   _activeBucketChunkSize = 0;
   _activeBucketMaxTier = 2;
   _activeGlobalTier0 = false;
@@ -3588,6 +3636,9 @@ export function buildStreet(scene, {
       }
     }
   }
+
+  const useDeferred = Boolean(deferSecondary && isWebMode && activeSpec.baseMode !== 'terrain_only');
+  const deferredWork = [];
 
   if (activeSpec.baseMode !== 'terrain_only') {
   // 3. Japanese Hillside & Lowland Road Network
@@ -3754,6 +3805,7 @@ export function buildStreet(scene, {
   }
 
   // 4. HILLSIDE SHOTENGAI FLAGSHIP PROMENADE & COMMERCIAL DISTRICTS
+  markStep('生成地形、广场与道路网格');
   const commCfg = activeSpec.commercial;
   const storeyOffset = commCfg.storeyOffset ?? 0;
   const mainFrontX = front + 7.38;
@@ -3771,123 +3823,139 @@ export function buildStreet(scene, {
     });
   }
 
+  const rndSideCommA = mulberry32((activeSpec.seed ^ 0x9e3779b9) >>> 0);
+  const rndSideCommB = mulberry32((activeSpec.seed ^ 0x517cc1b7) >>> 0);
+  const rndResHill = mulberry32((activeSpec.seed ^ 0x85ebca6b) >>> 0);
+  const rndResNorth = mulberry32((activeSpec.seed ^ 0xc2b2ae35) >>> 0);
+
   if (commCfg.enabled && commCfg.sideCommercial) {
-    if (ewCrossZs.includes(232) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
-      for (const dir of [-1, 1]) {
-        const p232 = intersectEWWithNS(232, promenadeCenterX, promenadeCenterX(232));
-        const sW = intersectEWWithNS(232, (z) => secondaryAvenueX(-182, z), -182);
-        const sE = intersectEWWithNS(232, (z) => secondaryAvenueX(182, z), 182);
-        const xStart = dir > 0 ? p232 + 23.5 : sW + 20.5;
-        const xEnd = dir > 0 ? sE - 20.5 : p232 - 23.5;
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: 232 - 12.85, from: xStart, to: xEnd, yaw: 0,
-          crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
+    const buildSideCommCross = (rGen) => {
+      if (ewCrossZs.includes(232) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
+        for (const dir of [-1, 1]) {
+          const p232 = intersectEWWithNS(232, promenadeCenterX, promenadeCenterX(232));
+          const sW = intersectEWWithNS(232, (z) => secondaryAvenueX(-182, z), -182);
+          const sE = intersectEWWithNS(232, (z) => secondaryAvenueX(182, z), 182);
+          const xStart = dir > 0 ? p232 + 23.5 : sW + 20.5;
+          const xEnd = dir > 0 ? sE - 20.5 : p232 - 23.5;
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: 232 - 12.85, from: xStart, to: xEnd, yaw: 0,
+            crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
+          });
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: 232 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
+            crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
+          });
+        }
+      }
+
+      for (const [cz, mode] of [[324, 'retail'], [436, 'yokocho']]) {
+        if (!ewCrossZs.includes(cz)) continue;
+        const pc = intersectEWWithNS(cz, promenadeCenterX, promenadeCenterX(cz));
+        const sW1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-182, z), -182);
+        const sE1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(182, z), 182);
+        const sW2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-460, z), -460);
+        const sE2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(460, z), 460);
+        const spans = [
+          [sW2 + 20.5, sW1 - 20.5],
+          [sW1 + 20.5, pc - 23.5],
+          [pc + 23.5, sE1 - 20.5],
+          [sE1 + 20.5, sE2 - 20.5],
+        ];
+        for (const [xStart, xEnd] of spans) {
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: cz - 12.85, from: xStart, to: xEnd, yaw: 0,
+            crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
+          });
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: cz + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
+            crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
+          });
+        }
+      }
+
+      if (ewCrossZs.includes(526) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
+        for (const dir of [-1, 1]) {
+          const p526 = intersectEWWithNS(526, promenadeCenterX, promenadeCenterX(526));
+          const sW = intersectEWWithNS(526, (z) => secondaryAvenueX(-182, z), -182);
+          const sE = intersectEWWithNS(526, (z) => secondaryAvenueX(182, z), 182);
+          const xStart = dir > 0 ? p526 + 23.5 : sW + 20.5;
+          const xEnd = dir > 0 ? sE - 20.5 : p526 - 23.5;
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: 526 - 12.85, from: xStart, to: xEnd, yaw: 0,
+            crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
+          });
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: 526 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
+            crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
+          });
+        }
+      }
+
+      for (const [baseAx, az, rot, bIdx, isPromSide] of [
+        [-182, 420, 0, 1, false],
+        [-182, 248, 0, 2, false],
+        [-(STREET.road + 8.7), 436, Math.PI * 0.5, 1, true],
+        [STREET.road + 8.7, 436, Math.PI * 0.5, 1, true],
+      ]) {
+        if (isPromSide) {
+          if (!ewCrossZs.includes(az)) continue;
+          const zInt = intersectNSWithEW(samplePromenadeCenter, az);
+          const ax = promenadeCenterX(zInt) + baseAx;
+          const azActual = ewAvenueZ(az, ax);
+          const archRot = rot - ewAvenueAngle(az, ax);
+          const ay = terrainHeightAt(ax, azActual) + 0.16;
+          addShotengaiArch(mats, azActual, 4.85, mats.sideArchBanners[bIdx], ax, archRot, ay);
+        } else if (nsAvenueXs.includes(baseAx)) {
+          const ax = secondaryAvenueX(baseAx, az);
+          const archRot = secondaryAvenueYaw(baseAx, az);
+          const ay = terrainHeightAt(ax, az) + 0.16;
+          addShotengaiArch(mats, az, 4.85, mats.sideArchBanners[bIdx], ax, archRot, ay);
+        }
+      }
+    };
+
+    const buildSideCommAvenues = (rGen) => {
+      for (const [ax, mode] of [[-182, 'yokocho'], [182, 'retail']]) {
+        if (!nsAvenueXs.includes(ax)) continue;
+        populateCommercialStrip(mats, rGen, {
+          axis: 'z', fixedCoord: ax - 13.05, from: -350, to: 586, yaw: Math.PI * 0.5,
+          crossCoords: allCrossZs, detail: true, allowSuper: mode === 'retail', mode, baseAvenueX: ax, storeyOffset,
         });
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: 232 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-          crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
+        populateCommercialStrip(mats, rGen, {
+          axis: 'z', fixedCoord: ax + 13.05, from: -350, to: 586, yaw: -Math.PI * 0.5,
+          crossCoords: allCrossZs, detail: true, allowSuper: mode === 'retail', mode, baseAvenueX: ax, storeyOffset,
         });
       }
-    }
 
-    for (const [cz, mode] of [[324, 'retail'], [436, 'yokocho']]) {
-      if (!ewCrossZs.includes(cz)) continue;
-      const pc = intersectEWWithNS(cz, promenadeCenterX, promenadeCenterX(cz));
-      const sW1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-182, z), -182);
-      const sE1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(182, z), 182);
-      const sW2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-460, z), -460);
-      const sE2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(460, z), 460);
-      const spans = [
-        [sW2 + 20.5, sW1 - 20.5],
-        [sW1 + 20.5, pc - 23.5],
-        [pc + 23.5, sE1 - 20.5],
-        [sE1 + 20.5, sE2 - 20.5],
-      ];
-      for (const [xStart, xEnd] of spans) {
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: cz - 12.85, from: xStart, to: xEnd, yaw: 0,
-          crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
+      for (const ax of [-460, 460]) {
+        if (!nsAvenueXs.includes(ax)) continue;
+        populateCommercialStrip(mats, rGen, {
+          axis: 'z', fixedCoord: ax - 13.05, from: 150, to: 520, yaw: Math.PI * 0.5,
+          crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: cz + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-          crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
+        populateCommercialStrip(mats, rGen, {
+          axis: 'z', fixedCoord: ax + 13.05, from: 150, to: 520, yaw: -Math.PI * 0.5,
+          crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
       }
-    }
 
-    if (ewCrossZs.includes(526) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
-      for (const dir of [-1, 1]) {
-        const p526 = intersectEWWithNS(526, promenadeCenterX, promenadeCenterX(526));
-        const sW = intersectEWWithNS(526, (z) => secondaryAvenueX(-182, z), -182);
-        const sE = intersectEWWithNS(526, (z) => secondaryAvenueX(182, z), 182);
-        const xStart = dir > 0 ? p526 + 23.5 : sW + 20.5;
-        const xEnd = dir > 0 ? sE - 20.5 : p526 - 23.5;
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: 526 - 12.85, from: xStart, to: xEnd, yaw: 0,
-          crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
-        });
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: 526 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-          crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
-        });
+      for (const [nz, mode] of [[-122, 'retail'], [-198, 'yokocho'], [-362, 'retail']]) {
+        if (!northEwZs.includes(nz)) continue;
+        for (const [xStart, xEnd] of [[-448, -196], [-168, 168], [196, 448]]) {
+          populateCommercialStrip(mats, rGen, {
+            axis: 'x', fixedCoord: nz - 11.8, from: xStart, to: xEnd, yaw: 0,
+            crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
+          });
+        }
       }
-    }
+    };
 
-    for (const [ax, mode] of [[-182, 'yokocho'], [182, 'retail']]) {
-      if (!nsAvenueXs.includes(ax)) continue;
-      populateCommercialStrip(mats, rnd, {
-        axis: 'z', fixedCoord: ax - 13.05, from: -350, to: 586, yaw: Math.PI * 0.5,
-        crossCoords: allCrossZs, detail: true, allowSuper: mode === 'retail', mode, baseAvenueX: ax, storeyOffset,
-      });
-      populateCommercialStrip(mats, rnd, {
-        axis: 'z', fixedCoord: ax + 13.05, from: -350, to: 586, yaw: -Math.PI * 0.5,
-        crossCoords: allCrossZs, detail: true, allowSuper: mode === 'retail', mode, baseAvenueX: ax, storeyOffset,
-      });
-    }
-
-    for (const ax of [-460, 460]) {
-      if (!nsAvenueXs.includes(ax)) continue;
-      populateCommercialStrip(mats, rnd, {
-        axis: 'z', fixedCoord: ax - 13.05, from: 150, to: 520, yaw: Math.PI * 0.5,
-        crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
-      });
-      populateCommercialStrip(mats, rnd, {
-        axis: 'z', fixedCoord: ax + 13.05, from: 150, to: 520, yaw: -Math.PI * 0.5,
-        crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
-      });
-    }
-
-    for (const [nz, mode] of [[-122, 'retail'], [-198, 'yokocho'], [-362, 'retail']]) {
-      if (!northEwZs.includes(nz)) continue;
-      for (const [xStart, xEnd] of [[-448, -196], [-168, 168], [196, 448]]) {
-        populateCommercialStrip(mats, rnd, {
-          axis: 'x', fixedCoord: nz - 11.8, from: xStart, to: xEnd, yaw: 0,
-          crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
-        });
-      }
-    }
-
-    // Extra Bar & Yokocho entrance truss arches on the hillside!
-    for (const [baseAx, az, rot, bIdx, isPromSide] of [
-      [-182, 420, 0, 1, false],
-      [-182, 248, 0, 2, false],
-      [-(STREET.road + 8.7), 436, Math.PI * 0.5, 1, true],
-      [STREET.road + 8.7, 436, Math.PI * 0.5, 1, true],
-    ]) {
-      if (isPromSide) {
-        if (!ewCrossZs.includes(az)) continue;
-        const zInt = intersectNSWithEW(samplePromenadeCenter, az);
-        const ax = promenadeCenterX(zInt) + baseAx;
-        const azActual = ewAvenueZ(az, ax);
-        const archRot = rot - ewAvenueAngle(az, ax);
-        const ay = terrainHeightAt(ax, azActual) + 0.16;
-        addShotengaiArch(mats, azActual, 4.85, mats.sideArchBanners[bIdx], ax, archRot, ay);
-      } else if (nsAvenueXs.includes(baseAx)) {
-        const ax = secondaryAvenueX(baseAx, az);
-        const archRot = secondaryAvenueYaw(baseAx, az);
-        const ay = terrainHeightAt(ax, az) + 0.16;
-        addShotengaiArch(mats, az, 4.85, mats.sideArchBanners[bIdx], ax, archRot, ay);
-      }
+    if (useDeferred) {
+      deferredWork.push({ label: '补全横街商圈与横丁拱门', fn: () => buildSideCommCross(rndSideCommA) });
+      deferredWork.push({ label: '补全南北大道沿街商铺', fn: () => buildSideCommAvenues(rndSideCommB) });
+    } else {
+      buildSideCommCross(rnd);
+      buildSideCommAvenues(rnd);
     }
   }
 
@@ -3932,6 +4000,7 @@ export function buildStreet(scene, {
   }
 
   // 5. JAPANESE HILLSIDE & LOWLAND DETACHED HOUSE NEIGHBORHOODS (一戸建て住宅街)
+  markStep('生成商店街与沿街商铺');
   const resCfg = activeSpec.residential;
   const xBands = [
     [-595, -468],
@@ -3943,30 +4012,38 @@ export function buildStreet(scene, {
   ];
 
   if (resCfg.enabled) {
-    for (let zi = 0; zi < ewCrossZs.length - 1; zi++) {
-      const bz0 = ewCrossZs[zi] + 6.5;
-      const bz1 = ewCrossZs[zi + 1] - 6.5;
+    const buildHillResidential = (rGen) => {
+      for (let zi = 0; zi < ewCrossZs.length - 1; zi++) {
+        const bz0 = ewCrossZs[zi] + 6.5;
+        const bz1 = ewCrossZs[zi + 1] - 6.5;
 
-      for (const [bx0, bx1] of xBands) {
-        let rz0 = bz0;
-        let rz1 = bz1;
-        if (commCfg.enabled && commCfg.sideCommercial) {
-          const innerX = Math.abs(bx0) < 176 && Math.abs(bx1) < 176;
-          const midX = Math.abs(bx0) < 455 && Math.abs(bx1) < 455;
-          if ((innerX && (ewCrossZs[zi] === 232 || ewCrossZs[zi] === 526)) || (midX && (ewCrossZs[zi] === 324 || ewCrossZs[zi] === 436))) {
-            rz0 += 13.8;
+        for (const [bx0, bx1] of xBands) {
+          let rz0 = bz0;
+          let rz1 = bz1;
+          if (commCfg.enabled && commCfg.sideCommercial) {
+            const innerX = Math.abs(bx0) < 176 && Math.abs(bx1) < 176;
+            const midX = Math.abs(bx0) < 455 && Math.abs(bx1) < 455;
+            if ((innerX && (ewCrossZs[zi] === 232 || ewCrossZs[zi] === 526)) || (midX && (ewCrossZs[zi] === 324 || ewCrossZs[zi] === 436))) {
+              rz0 += 13.8;
+            }
+            if ((innerX && (ewCrossZs[zi + 1] === 232 || ewCrossZs[zi + 1] === 526)) || (midX && (ewCrossZs[zi + 1] === 324 || ewCrossZs[zi + 1] === 436))) {
+              rz1 -= 13.8;
+            }
           }
-          if ((innerX && (ewCrossZs[zi + 1] === 232 || ewCrossZs[zi + 1] === 526)) || (midX && (ewCrossZs[zi + 1] === 324 || ewCrossZs[zi + 1] === 436))) {
-            rz1 -= 13.8;
-          }
+
+          populateIkkodateBlock(mats, rGen, {
+            x0: bx0, x1: bx1, z0: rz0, z1: rz1,
+            baseZ0: ewCrossZs[zi], baseZ1: ewCrossZs[zi + 1], lampSpots, resCfg, nsAvenueXs,
+            lazyCollector: lazyResCollector,
+          });
         }
-
-        populateIkkodateBlock(mats, rnd, {
-          x0: bx0, x1: bx1, z0: rz0, z1: rz1,
-          baseZ0: ewCrossZs[zi], baseZ1: ewCrossZs[zi + 1], lampSpots, resCfg, nsAvenueXs,
-          lazyCollector: lazyResCollector,
-        });
       }
+    };
+
+    if (useDeferred) {
+      deferredWork.push({ label: '补全坡地一户建住宅街区', fn: () => buildHillResidential(rndResHill) });
+    } else {
+      buildHillResidential(rnd);
     }
   }
 
@@ -3986,22 +4063,30 @@ export function buildStreet(scene, {
     [468, 595],
   ];
   if (resCfg.enabled && resCfg.lowlandEnabled) {
-    for (const [bz0, bz1, refZ0, refZ1] of northZBands) {
-      for (const [bx0, bx1] of northXBands) {
-        let rx0 = bx0;
-        let rx1 = bx1;
-        if (commCfg.enabled && commCfg.sideCommercial) {
-          if (Math.abs(bx1 - (-190)) < 2) rx1 -= 12.5;
-          if (Math.abs(bx0 - (-174)) < 2) rx0 += 12.5;
-          if (Math.abs(bx1 - 174) < 2) rx1 -= 12.5;
-          if (Math.abs(bx0 - 190) < 2) rx0 += 12.5;
+    const buildNorthResidential = (rGen) => {
+      for (const [bz0, bz1, refZ0, refZ1] of northZBands) {
+        for (const [bx0, bx1] of northXBands) {
+          let rx0 = bx0;
+          let rx1 = bx1;
+          if (commCfg.enabled && commCfg.sideCommercial) {
+            if (Math.abs(bx1 - (-190)) < 2) rx1 -= 12.5;
+            if (Math.abs(bx0 - (-174)) < 2) rx0 += 12.5;
+            if (Math.abs(bx1 - 174) < 2) rx1 -= 12.5;
+            if (Math.abs(bx0 - 190) < 2) rx0 += 12.5;
+          }
+          populateIkkodateBlock(mats, rGen, {
+            x0: rx0, x1: rx1, z0: bz0, z1: rz1ForNorth(bz0, bz1),
+            baseZ0: refZ0, baseZ1: refZ1, lampSpots, resCfg, nsAvenueXs,
+            lazyCollector: lazyResCollector,
+          });
         }
-        populateIkkodateBlock(mats, rnd, {
-          x0: rx0, x1: rx1, z0: bz0, z1: rz1ForNorth(bz0, bz1),
-          baseZ0: refZ0, baseZ1: refZ1, lampSpots, resCfg, nsAvenueXs,
-          lazyCollector: lazyResCollector,
-        });
       }
+    };
+
+    if (useDeferred) {
+      deferredWork.push({ label: '补全低地住宅与街巷泊车', fn: () => buildNorthResidential(rndResNorth), isFinalRes: true });
+    } else {
+      buildNorthResidential(rnd);
     }
   }
 
@@ -4010,6 +4095,9 @@ export function buildStreet(scene, {
   }
 
   // 6. CURVED HILLSIDE PROMENADE RHYTHM: GOLDEN LANTERN COLONNADE + STREET TREES + SUZURAN LAMPS!
+  if (!useDeferred) {
+    markStep('收集/生成近景一户建住宅');
+  }
   const garlandSegments = commCfg.lanternGarland && commCfg.garlandTo > commCfg.garlandFrom + 12
     ? [[Math.max(STREET.from + 12, commCfg.garlandFrom), Math.min(STREET.to - 8, commCfg.garlandTo)]]
     : [];
@@ -4267,6 +4355,7 @@ export function buildStreet(scene, {
   buildPcgLayers(mats, rnd, activeSpec, lampSpots);
 
   // 7. Build spatial neighborhood chunks (`chunk_${ix}_${iz}`) -> 3 additive detail tier nodes (`__t0`, `__t1`, `__t2`)
+  markStep('生成灯笼、行道树与路灯');
   const group = new THREE.Group();
   group.name = 'street';
   scene.add(group);
@@ -4289,6 +4378,8 @@ export function buildStreet(scene, {
         wg.userData = tierMetaFor(t);
         wideTierGroups[t] = wg;
         group.add(wg);
+      } else if (!wideTierGroups[t].parent) {
+        group.add(wideTierGroups[t]);
       }
       return wideTierGroups[t];
     }
@@ -4306,6 +4397,8 @@ export function buildStreet(scene, {
         cg.userData.tierGroups = [null, null, null];
         chunkGroupMap.set(chunkKey, cg);
         group.add(cg);
+      } else if (!cg.parent) {
+        group.add(cg);
       }
       const t = Math.max(0, Math.min(2, tier | 0));
       let tg = cg.userData.tierGroups[t];
@@ -4314,6 +4407,8 @@ export function buildStreet(scene, {
         tg.name = `chunk_${chunkKey}__t${t}`;
         tg.userData = tierMetaFor(t);
         cg.userData.tierGroups[t] = tg;
+        cg.add(tg);
+      } else if (!tg.parent) {
         cg.add(tg);
       }
       return tg;
@@ -4333,17 +4428,6 @@ export function buildStreet(scene, {
     }
   };
 
-  for (const key of [
-    'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder',
-    'lotPad', 'parkGrass', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
-  ]) {
-    buildAll(mats[key], { castShadow: false, receiveShadow: true });
-  }
-  buildAll(mats.shopGlass, { castShadow: false, receiveShadow: false });
-  buildAll(mats.carGlass, { castShadow: false, receiveShadow: false });
-  buildAll(mats.carClearLens, { castShadow: false, receiveShadow: false });
-  buildAll(mats.terraceHalo, { castShadow: false, receiveShadow: false });
-
   const skipKeys = new Set([
     'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder', 'lotPad', 'parkGrass',
     'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
@@ -4351,57 +4435,158 @@ export function buildStreet(scene, {
     'houseLightBlanks', 'houseDarkBlanks', 'shikkuiBlank',
     'commUpperLight', 'windowLitList', 'konbiniLitList',
     'fasciasIzakaya', 'fasciasRamen', 'fasciasKissaten', 'fasciasPharmacy', 'fasciasBookstore',
-    'shopRetails', 'norenSets', 'awnings', 'carWhite', 'carPlacements', 'walkSurfaces', 'flowers', 'pickFascia',
+    'shopRetails', 'norenSets', 'awnings', 'carWhite', 'carBodyInstanced', 'carPlacements', 'walkSurfaces', 'flowers', 'pickFascia',
     'lanternRed', 'lanternWarm', 'lanternAll', 'tramStationSign',
     'kabukiFascia', 'imaiFascia', 'sprinterPoster', 'neonRingPoster', 'cosmePoster', 'kabukiPoster',
-    'vendDisplays',
+    'vendDisplays', 'distantWinLitList', 'distantLampList', 'distantProxyMatsList',
   ]);
-  for (const [key, val] of Object.entries(mats)) {
-    if (skipKeys.has(key)) continue;
-    buildAll(val, { castShadow: true, receiveShadow: true });
-  }
 
-  buildKeiCarInstances(group, mats, {
-    mode: carMode,
-    chunkSize,
-    maxTier,
-    getChunkTierGroup,
-  });
-
-  for (let t = 0; t <= 2; t++) {
-    if (wideTierGroups[t] && wideTierGroups[t].children.length === 0) {
-      group.remove(wideTierGroups[t]);
-      wideTierGroups[t] = null;
+  const flushAllBuckets = () => {
+    for (const key of [
+      'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder',
+      'lotPad', 'parkGrass', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
+    ]) {
+      buildAll(mats[key], { castShadow: false, receiveShadow: true });
     }
-  }
+    buildAll(mats.shopGlass, { castShadow: false, receiveShadow: false });
+    buildAll(mats.carGlass, { castShadow: false, receiveShadow: false });
+    buildAll(mats.carClearLens, { castShadow: false, receiveShadow: false });
+    buildAll(mats.terraceHalo, { castShadow: false, receiveShadow: false });
+
+    for (const [key, val] of Object.entries(mats)) {
+      if (skipKeys.has(key)) continue;
+      buildAll(val, { castShadow: true, receiveShadow: true });
+    }
+  };
 
   const chunks = [];
-  for (const cg of chunkGroupMap.values()) {
-    const tg = cg.userData.tierGroups;
-    for (let t = 0; t <= 2; t++) {
-      if (tg[t] && tg[t].children.length === 0) {
-        cg.remove(tg[t]);
-        tg[t] = null;
+  const registeredChunks = new Set();
+  const syncChunkGroups = ({ pruneEmpty = false } = {}) => {
+    if (pruneEmpty) {
+      for (let t = 0; t <= 2; t++) {
+        if (wideTierGroups[t] && wideTierGroups[t].children.length === 0) {
+          group.remove(wideTierGroups[t]);
+          wideTierGroups[t] = null;
+        }
       }
     }
-    if (cg.children.length > 0) {
-      // Ensure car-only chunks in gltfNodes export also have a valid boundingBox
-      if (cg.userData.boundingBox.isEmpty()) {
-        cg.userData.boundingBox.setFromObject(cg);
+    for (const cg of chunkGroupMap.values()) {
+      const tg = cg.userData.tierGroups;
+      if (pruneEmpty) {
+        for (let t = 0; t <= 2; t++) {
+          if (tg[t] && tg[t].children.length === 0) {
+            cg.remove(tg[t]);
+            tg[t] = null;
+          }
+        }
       }
-      chunks.push(cg);
-    } else {
-      group.remove(cg);
+      const hasContent = tg.some((tGroup) => tGroup && tGroup.children.length > 0);
+      if (hasContent) {
+        if (cg.userData.boundingBox.isEmpty()) {
+          cg.userData.boundingBox.setFromObject(cg);
+        }
+        if (!registeredChunks.has(cg)) {
+          registeredChunks.add(cg);
+          chunks.push(cg);
+        }
+      } else if (pruneEmpty && cg.parent) {
+        group.remove(cg);
+      }
     }
+  };
+
+  const notifyCarsReady = () => {
+    if (group.userData._lastCullCam) {
+      updateStreetCulling(group, group.userData._lastCullCam);
+    }
+    if (typeof group.userData.onAsyncDirty === 'function') {
+      group.userData.onAsyncDirty();
+    }
+  };
+
+  flushAllBuckets();
+  if (!useDeferred) {
+    buildKeiCarInstances(group, mats, {
+      mode: carMode,
+      chunkSize,
+      maxTier,
+      getChunkTierGroup,
+      onCarsReady: notifyCarsReady,
+    });
   }
+  syncChunkGroups({ pruneEmpty: !useDeferred });
 
   // 8. Low-poly town expansion: dynamic fillers for empty plots (PLOTS[1..8]) + massive distant urban sprawl with connected grey road network & full-map railway extension
+  markStep('合并 96m 空间分块几何体');
   let plotFillers = null;
   let lazyResChunks = null;
-  if (isWebMode && activeSpec.baseMode !== 'terrain_only') {
-    const res = buildLowPolyTownExpansion(group, mats, rnd, activeSpec.roads, activeSpec.pcgLayers, lazyResCollector);
+  let materializeLazyProxies = null;
+  const rndSprawl = mulberry32((activeSpec.seed ^ 0x27d4eb2f) >>> 0);
+  if (isWebMode && activeSpec.baseMode !== 'terrain_only' && !useDeferred) {
+    const res = buildLowPolyTownExpansion(
+      group,
+      mats,
+      rnd,
+      activeSpec.roads,
+      activeSpec.pcgLayers,
+      lazyResCollector,
+    );
     plotFillers = res.plotFillers;
     lazyResChunks = res.lazyResChunks;
+    materializeLazyProxies = res.materializeLazyProxies;
+  }
+
+  const deferredBatches = [];
+  if (useDeferred) {
+    deferredBatches.push({
+      label: '生成远景城市天际线与地块',
+      run: () => {
+        const res = buildLowPolyTownExpansion(
+          group,
+          mats,
+          rndSprawl,
+          activeSpec.roads,
+          activeSpec.pcgLayers,
+          null,
+        );
+        plotFillers = res.plotFillers;
+        lazyResChunks = res.lazyResChunks;
+        materializeLazyProxies = res.materializeLazyProxies;
+        group.userData.plotFillers = plotFillers;
+        group.userData.lazyResChunks = lazyResChunks;
+        group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
+        return { extendedMaterials: true };
+      },
+    });
+    for (let i = 0; i < deferredWork.length; i++) {
+      const item = deferredWork[i];
+      const isLast = i === deferredWork.length - 1;
+      deferredBatches.push({
+        label: item.label,
+        run: () => {
+          item.fn();
+          if (isLast) {
+            // Flush all deferred district buckets in a single pass so each (material, chunk, tier)
+            // produces at most one merged mesh instead of 4 separate meshes across sub-batches.
+            flushAllBuckets();
+            if (materializeLazyProxies && lazyResCollector) {
+              materializeLazyProxies(lazyResCollector);
+            }
+            buildKeiCarInstances(group, mats, {
+              mode: carMode,
+              chunkSize,
+              maxTier,
+              getChunkTierGroup,
+              onCarsReady: notifyCarsReady,
+            });
+            mats.carPlacements = [];
+            syncChunkGroups({ pruneEmpty: true });
+            group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
+          }
+          return { extendedMaterials: false };
+        },
+      });
+    }
   }
 
   group.userData.ground = ground;
@@ -4414,7 +4599,11 @@ export function buildStreet(scene, {
   group.userData.wideTierGroups = wideTierGroups;
   group.userData.plotFillers = plotFillers;
   group.userData.lazyResChunks = lazyResChunks;
+  group.userData.deferredBatches = deferredBatches;
   group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
+  if (!useDeferred) {
+    markStep('生成外围低模城市与高架铁道');
+  }
   return group;
 }
 
@@ -4456,12 +4645,14 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     body: new THREE.MeshStandardMaterial({
       name: 'distant_proxy_body',
       color: 0xffffff,
+      vertexColors: true,
       roughness: 0.88,
       metalness: 0.04,
     }),
     roof: new THREE.MeshStandardMaterial({
       name: 'distant_proxy_roof',
       color: 0xffffff,
+      vertexColors: true,
       roughness: 0.84,
       metalness: 0.12,
     }),
@@ -4510,9 +4701,10 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     }),
   };
 
-  // Expose to atmosphere.js so distant windows & streetlamps glow at dusk/night and stay dark in daytime
+  // Expose to atmosphere.js & anime-style.js so distant windows & streetlamps glow at dusk/night and stay hooked
   mats.distantWinLitList = [{ material: sharedMats.winWarm }, { material: sharedMats.winCool }];
   mats.distantLampList = [{ material: sharedMats.lamp }];
+  mats.distantProxyMatsList = Object.values(sharedMats).map((material) => ({ material }));
 
   // Terrain-conforming flat grey asphalt road ribbon builder (single draw call for entire outer road network)
   const roadPos = [];
@@ -4818,24 +5010,114 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     });
   };
 
-  const buildInstancedLayer = (name, list, mat, { useColor = false, receiveShadow = false, geo = unitBox } = {}) => {
-    if (!list.length) return null;
-    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  // Bake static boxes/roofs/windows into regular THREE.Mesh buffers instead of THREE.InstancedMesh:
+  // Three.js r180 RenderObject.getMaterialCacheKey() appends `object.uuid` to every InstancedMesh,
+  // which otherwise forces ~1,400 redundant main-thread `nodeBuilder.build()` WGSL compilations!
+  const buildInstancedLayer = (name, list, mat, { useColor = false, receiveShadow = false, geo = unitBox, frustumCulled = true } = {}) => {
+    const count = list.length;
+    if (!count) return null;
+
+    const srcPos = geo.attributes.position.array;
+    const srcNorm = geo.attributes.normal.array;
+    const srcUv = geo.attributes.uv ? geo.attributes.uv.array : null;
+    const vPer = geo.attributes.position.count;
+    const srcIdx = geo.index ? geo.index.array : null;
+    const iPer = srcIdx ? srcIdx.length : vPer;
+
+    const totalVerts = count * vPer;
+    const totalIdx = count * iPer;
+    const outPos = new Float32Array(totalVerts * 3);
+    const outNorm = new Float32Array(totalVerts * 3);
+    const outUv = new Float32Array(totalVerts * 2);
+    const outCol = useColor ? new Float32Array(totalVerts * 3) : null;
+    const outIdx = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+
+    for (let i = 0; i < count; i++) {
+      const it = list[i];
+      const tx = it.x;
+      const ty = it.y;
+      const tz = it.z;
+      const sx = it.sx || 1;
+      const sy = it.sy || 1;
+      const sz = it.sz || 1;
+      const invSx = 1 / sx;
+      const invSy = 1 / sy;
+      const invSz = 1 / sz;
+      const ry = it.ry || 0;
+      const cos = ry === 0 ? 1 : Math.cos(ry);
+      const sin = ry === 0 ? 0 : Math.sin(ry);
+
+      const vBase = i * vPer;
+      const pBase = vBase * 3;
+      const uvBase = vBase * 2;
+      const col = useColor && it.color ? it.color : null;
+      const cr = col ? col.r : 1;
+      const cg = col ? col.g : 1;
+      const cb = col ? col.b : 1;
+
+      for (let v = 0; v < vPer; v++) {
+        const v3 = v * 3;
+        const lx = srcPos[v3] * sx;
+        const ly = srcPos[v3 + 1] * sy;
+        const lz = srcPos[v3 + 2] * sz;
+        const o3 = pBase + v3;
+        outPos[o3] = tx + lx * cos + lz * sin;
+        outPos[o3 + 1] = ty + ly;
+        outPos[o3 + 2] = tz - lx * sin + lz * cos;
+
+        const snx = srcNorm[v3] * invSx;
+        const sny = srcNorm[v3 + 1] * invSy;
+        const snz = srcNorm[v3 + 2] * invSz;
+        const invLen = 1 / Math.sqrt(snx * snx + sny * sny + snz * snz || 1);
+        const nx = snx * invLen;
+        const ny = sny * invLen;
+        const nz = snz * invLen;
+        outNorm[o3] = nx * cos + nz * sin;
+        outNorm[o3 + 1] = ny;
+        outNorm[o3 + 2] = -nx * sin + nz * cos;
+
+        if (srcUv) {
+          const v2 = v * 2;
+          outUv[uvBase + v2] = srcUv[v2];
+          outUv[uvBase + v2 + 1] = srcUv[v2 + 1];
+        }
+        if (outCol) {
+          outCol[o3] = cr;
+          outCol[o3 + 1] = cg;
+          outCol[o3 + 2] = cb;
+        }
+      }
+
+      const iBase = i * iPer;
+      if (srcIdx) {
+        for (let k = 0; k < iPer; k++) {
+          outIdx[iBase + k] = vBase + srcIdx[k];
+        }
+      } else {
+        for (let k = 0; k < iPer; k++) {
+          outIdx[iBase + k] = vBase + k;
+        }
+      }
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(outNorm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
+    if (outCol) {
+      merged.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
+    }
+    merged.setIndex(new THREE.BufferAttribute(outIdx, 1));
+    if (frustumCulled) {
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+    }
+
+    const mesh = new THREE.Mesh(merged, mat);
     mesh.name = name;
     mesh.castShadow = false;
     mesh.receiveShadow = receiveShadow;
-    mesh.frustumCulled = false;
-    for (let i = 0; i < list.length; i++) {
-      const it = list[i];
-      dummy.position.set(it.x, it.y, it.z);
-      dummy.rotation.set(0, it.ry || 0, 0);
-      dummy.scale.set(it.sx, it.sy, it.sz);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      if (useColor && it.color) mesh.setColorAt(i, it.color);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (useColor && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.frustumCulled = frustumCulled;
     return mesh;
   };
 
@@ -4861,8 +5143,12 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
   };
 
   const lazyResChunks = [];
-  if (lazyResCollector && lazyResCollector.size > 0) {
-    for (const entry of lazyResCollector.values()) {
+  const spawnedLazyKeys = new Set();
+  const materializeLazyProxies = (collector) => {
+    if (!collector || collector.size === 0) return lazyResChunks;
+    for (const entry of collector.values()) {
+      if (spawnedLazyKeys.has(entry.chunkKey)) continue;
+      spawnedLazyKeys.add(entry.chunkKey);
       const rec = makeRecords();
       for (let i = 0; i < entry.proxies.length; i++) {
         const b = entry.proxies[i];
@@ -4881,7 +5167,9 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
         detailGroup: null,
       });
     }
-  }
+    return lazyResChunks;
+  };
+  materializeLazyProxies(lazyResCollector);
 
   // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot.
   // Every internal cross-road extends all the way to the exact curved centerlines of the surrounding
@@ -5334,6 +5622,7 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
   }
 
   const sprawlGroup = assembleGroup('distant_town_sprawl', sprawlRec, { receiveShadow: false });
+  sprawlGroup.userData.skipAnimeGBuf = true;
   if (roadPos.length > 0) {
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
@@ -5468,20 +5757,21 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
 
     const railGroup = new THREE.Group();
     railGroup.name = 'distant_railway_viaduct';
+    railGroup.userData.skipAnimeGBuf = true;
     const railLayers = [
-      buildInstancedLayer('distant_rail_concrete', railConcrete, mats.concrete.material),
-      buildInstancedLayer('distant_rail_spine', railRoofConcrete, mats.roofConcrete.material),
-      buildInstancedLayer('distant_rail_parapet', railParapet, (mats.ivoryStone ?? mats.concrete).material),
-      buildInstancedLayer('distant_rail_metal', railDarkMetal, mats.darkMetal.material),
-      buildInstancedLayer('distant_rail_silver', railSilver, mats.silverMetal.material),
-      buildInstancedLayer('distant_rail_ballast', railBallast, mats.plazaBorder.material),
-      buildInstancedLayer('distant_rail_gold', railGold, (mats.archGoldTrim ?? mats.darkMetal).material),
-      buildInstancedLayer('distant_rail_grass', railGrass, mats.parkGrass.material),
+      buildInstancedLayer('distant_rail_concrete', railConcrete, mats.concrete.material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_spine', railRoofConcrete, mats.roofConcrete.material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_parapet', railParapet, (mats.ivoryStone ?? mats.concrete).material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_metal', railDarkMetal, mats.darkMetal.material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_silver', railSilver, mats.silverMetal.material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_ballast', railBallast, mats.plazaBorder.material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_gold', railGold, (mats.archGoldTrim ?? mats.darkMetal).material, { frustumCulled: false }),
+      buildInstancedLayer('distant_rail_grass', railGrass, mats.parkGrass.material, { frustumCulled: false }),
     ];
     for (const m of railLayers) if (m) railGroup.add(m);
     sprawlGroup.add(railGroup);
   }
   parentGroup.add(sprawlGroup);
 
-  return { plotFillers, lazyResChunks };
+  return { plotFillers, lazyResChunks, materializeLazyProxies };
 }

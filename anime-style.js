@@ -333,14 +333,56 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   material.userData.animeWetGround = isWetGround;
   material.userData.animeFlatOverlay = isFlatOverlayMaterialName(nl);
 
+  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}|${isGlassSurface ? 1 : 0}`;
+  const shared = getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
+    isCel,
+    isFoliage,
+    isGround,
+    isLuminous,
+    isWetGround,
+    isLantern,
+    isGlassSurface,
+  });
+
+  if (material.receivedShadowNode) {
+    const prevReceivedShadow = material.receivedShadowNode;
+    material.receivedShadowNode = Fn(([shadowVal]) => {
+      const resolved = prevReceivedShadow(shadowVal);
+      shared.shadowOccProp.assign(clamp(float(1.0).sub(resolved.r), 0.0, 1.0));
+      return resolved;
+    });
+  } else {
+    material.receivedShadowNode = shared.receivedShadowNode;
+  }
+  material.outputNode = shared.outputNode;
+  material.needsUpdate = true;
+}
+
+const _animeVariantCache = new WeakMap();
+
+function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
+  isCel,
+  isFoliage,
+  isGround,
+  isLuminous,
+  isWetGround,
+  isLantern,
+  isGlassSurface,
+}) {
+  let byUniforms = _animeVariantCache.get(u);
+  if (!byUniforms) {
+    byUniforms = new Map();
+    _animeVariantCache.set(u, byUniforms);
+  }
+  let entry = byUniforms.get(variantKey);
+  if (entry) return entry;
+
   // Capture directional sun shadow occlusion (1.0 - shadow.r) without altering Realistic PBR shadows.
   // Because WGSL zero-initializes local properties, meshes with receiveShadow=false read 0.0 -> shadowVis = 1.0.
   const shadowOccProp = property('float', 'animeShadowOcc');
-  const prevReceivedShadow = material.receivedShadowNode;
-  material.receivedShadowNode = Fn(([shadowVal]) => {
-    const resolved = prevReceivedShadow ? prevReceivedShadow(shadowVal) : shadowVal;
-    shadowOccProp.assign(clamp(float(1.0).sub(resolved.r), 0.0, 1.0));
-    return resolved;
+  const receivedShadowNode = Fn(([shadowVal]) => {
+    shadowOccProp.assign(clamp(float(1.0).sub(shadowVal.r), 0.0, 1.0));
+    return shadowVal;
   });
 
   const animeOutFn = Fn(() => {
@@ -612,8 +654,13 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     return finalOut;
   });
 
-  material.outputNode = animeOutFn();
-  material.needsUpdate = true;
+  entry = {
+    shadowOccProp,
+    receivedShadowNode,
+    outputNode: animeOutFn(),
+  };
+  byUniforms.set(variantKey, entry);
+  return entry;
 }
 
 // ------------------------------------------------------------------ 4-Stage Screen-Space AnimePostNode
@@ -781,6 +828,7 @@ export class AnimePostNode extends TempNode {
 
   _resolveGBufMaterial(object, material) {
     if (!object.isMesh || object.name === 'sky' || !material || !material.visible) return null;
+    if (object.userData?.skipAnimeGBuf || object.parent?.userData?.skipAnimeGBuf) return null;
     if (material.transparent || (material.transmission ?? 0) > 0) return null;
     if (material.blending === THREE.AdditiveBlending) return null;
 

@@ -6,6 +6,14 @@
     <meta name="description" content="Playground: the blender-works models standing in a procedural street scene." />
     <title>Playground / blender-works</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -140,9 +148,30 @@
       <div id="walk-hud" class="walk-hud" aria-hidden="true">
         <span class="walk-keys">WASD move · Space jump · double-tap Space fly / drop · Space up / Shift down · Esc exit</span>
       </div>
-      <div id="loading" class="loading">
-        <span class="spinner"></span>
-        <span>Loading</span>
+      <div id="loading" class="loading" role="status" aria-live="polite">
+        <div class="loading-head">
+          <div class="loading-head-left">
+            <span class="spinner"></span>
+            <span id="loading-title">正在启动 3D 引擎…</span>
+          </div>
+          <span id="loading-meta" class="loading-meta">0% · 0.0s</span>
+        </div>
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill" class="loading-bar-fill" style="width: 4%"></div>
+        </div>
+        <div id="loading-log" class="loading-log"></div>
+      </div>
+
+      <div id="stream-hud" class="stream-hud is-hidden" role="status" aria-live="polite">
+        <div class="stream-head">
+          <span class="spinner spinner-sm"></span>
+          <span id="stream-title" class="stream-title">场景流式加载中…</span>
+          <span id="stream-meta" class="stream-meta">0%</span>
+        </div>
+        <div class="loading-bar-track stream-bar-track">
+          <div id="stream-bar-fill" class="loading-bar-fill" style="width: 0%"></div>
+        </div>
+        <div id="stream-list" class="stream-list"></div>
       </div>
     </main>
 
