@@ -113,7 +113,10 @@ renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 await renderer.init();
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const SETTLED_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
+const MOVING_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.25);
+let activePixelRatio = SETTLED_PIXEL_RATIO;
+renderer.setPixelRatio(activePixelRatio);
 
 // Three.js r180 WebGPUBackend.copyFramebufferToTexture records copyTextureToTexture
 // into the unsubmitted frame encoder and then immediately submits generateMipmaps
@@ -549,7 +552,18 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
         /slab/i.test(object.name) ||
         mats.some((m) => m && /slab/i.test(m.name));
       const skipShadow = isGlassOrLamp || isInteriorSlab;
-      object.castShadow = !skipShadow;
+      let tinyDetail = false;
+      if (!skipShadow && object.geometry) {
+        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+        const bb = object.geometry.boundingBox;
+        if (bb) {
+          const dx = bb.max.x - bb.min.x;
+          const dy = bb.max.y - bb.min.y;
+          const dz = bb.max.z - bb.min.z;
+          tinyDetail = dx < 0.6 && dy < 0.6 && dz < 0.6;
+        }
+      }
+      object.castShadow = !skipShadow && !tinyDetail;
       object.receiveShadow = !skipShadow;
     });
 
@@ -1542,6 +1556,14 @@ function animateFrame(now) {
     scene.fog.far = 1e9;
   }
   updateCameraHud();
+  const targetRatio = camMoved ? MOVING_PIXEL_RATIO : SETTLED_PIXEL_RATIO;
+  if (Math.abs(targetRatio - activePixelRatio) > 0.01) {
+    activePixelRatio = targetRatio;
+    renderer.setPixelRatio(activePixelRatio);
+    const width = Math.max(1, viewer.clientWidth);
+    const height = Math.max(1, viewer.clientHeight);
+    renderer.setSize(width, height, false);
+  }
   const bakingShadows = shadowPending;
   updateStreetCulling(streetGroup, camera, {
     shadowBakeTier0: bakingShadows,
@@ -1668,14 +1690,13 @@ updateStreetCulling(streetGroup, camera, {
   shadowBakeTier0: true,
   occluderBoxes: getHeroOccluderBoxes(),
 });
-loadingCard.classList.add('is-hidden');
-renderer.setAnimationLoop(animateFrame);
-setStatus('Street ready — add a model');
+setStatus('Loading flagship buildings & warming shaders...');
 
 // A first model so the playground never opens empty. Share a different starting
 // building with `?model=stack|abeno|pompidou|house|office`; missing or unknown
 // values keep the Stack as the default. The camera stays in the street for the
 // first look instead of framing the tower.
+const initialLoads = [];
 if (initialComfySpec) {
   // Street geometry was already built once with `initialComfySpec`; apply plots/atmosphere/camera only.
   applyTownSpec(initialComfySpec);
@@ -1683,13 +1704,24 @@ if (initialComfySpec) {
   const requestedModelId = urlParams.get('model');
   if (requestedModelId) {
     const requested = MODELS.find((model) => model.id === requestedModelId) ?? MODELS[0];
-    addModel(requested.id, { focus: false, plotIndex: 0 });
+    initialLoads.push(addModel(requested.id, { focus: false, plotIndex: 0 }));
   } else {
     // Load both flagship buildings by default: The Stack (A1) + Highrise House (A2).
-    addModel('stack', { focus: false, plotIndex: 0 });
-    addModel('house', { focus: false, plotIndex: 1 });
+    initialLoads.push(addModel('stack', { focus: false, plotIndex: 0 }));
+    initialLoads.push(addModel('house', { focus: false, plotIndex: 1 }));
   }
 }
+await Promise.all(initialLoads);
+if (typeof renderer.compileAsync === 'function') {
+  try {
+    await renderer.compileAsync(scene, camera);
+  } catch (err) {
+    console.warn('[init] compileAsync warmup skipped:', err);
+  }
+}
+loadingCard.classList.add('is-hidden');
+renderer.setAnimationLoop(animateFrame);
+setStatus('Street ready — add a model');
 
 if (urlParams.get('tour') === 'stack_sunset') {
   tour.playStackSunsetTour({
