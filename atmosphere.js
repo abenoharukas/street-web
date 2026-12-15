@@ -35,7 +35,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { terrainHeightAt, terrainPitchZAt } from './models.js';
-import ATMO_SPEC from './blender-works/streets/atmosphere_spec.json';
+import ATMO_SPEC from './config/atmosphere_spec.json';
 
 export const WEATHER_MODES = ATMO_SPEC.weatherModes;
 
