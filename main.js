@@ -113,8 +113,8 @@ renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 await renderer.init();
-const SETTLED_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
-const MOVING_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.25);
+const SETTLED_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.25);
+const MOVING_PIXEL_RATIO = 1.0;
 let activePixelRatio = SETTLED_PIXEL_RATIO;
 renderer.setPixelRatio(activePixelRatio);
 
@@ -537,6 +537,10 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     group.position.set(pos.x, groundHeightAt(plot.x, plot.z), pos.z);
     group.updateMatrixWorld(true);
 
+    const cullMeshes = [];
+    const tmpBox = new THREE.Box3();
+    const tmpCenter = new THREE.Vector3();
+    const tmpSize = new THREE.Vector3();
     root.traverse((object) => {
       if (!object.isMesh) return;
       const mats = Array.isArray(object.material) ? object.material : [object.material];
@@ -553,14 +557,26 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
         mats.some((m) => m && /slab/i.test(m.name));
       const skipShadow = isGlassOrLamp || isInteriorSlab;
       let tinyDetail = false;
-      if (!skipShadow && object.geometry) {
+      if (object.geometry) {
         if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
         const bb = object.geometry.boundingBox;
         if (bb) {
-          const dx = bb.max.x - bb.min.x;
-          const dy = bb.max.y - bb.min.y;
-          const dz = bb.max.z - bb.min.z;
-          tinyDetail = dx < 0.6 && dy < 0.6 && dz < 0.6;
+          tmpBox.copy(bb).applyMatrix4(object.matrixWorld);
+          tmpBox.getCenter(tmpCenter);
+          tmpBox.getSize(tmpSize);
+          const radius = tmpSize.length() * 0.5;
+          // Only distance/screen-cull smaller architectural details (< 14 m radius);
+          // large tower hulls & podiums stay visible at any distance.
+          if (radius > 0 && radius < 14.0) {
+            cullMeshes.push({
+              mesh: object,
+              cx: tmpCenter.x,
+              cy: tmpCenter.y,
+              cz: tmpCenter.z,
+              radius,
+            });
+          }
+          tinyDetail = tmpSize.x < 0.6 && tmpSize.y < 0.6 && tmpSize.z < 0.6;
         }
       }
       object.castShadow = !skipShadow && !tinyDetail;
@@ -574,6 +590,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
       group,
       plot: targetPlot,
       hidden: false,
+      _cullMeshes: cullMeshes,
       _floorIndex: createMeshFloorIndex(group, { minWorldY: group.position.y - 1.0 }),
     };
     scene.add(group);
@@ -1565,10 +1582,15 @@ function animateFrame(now) {
     renderer.setSize(width, height, false);
   }
   const bakingShadows = shadowPending;
-  updateStreetCulling(streetGroup, camera, {
-    shadowBakeTier0: bakingShadows,
-    occluderBoxes: getHeroOccluderBoxes(),
-  });
+  if (camMoved || bakingShadows || sceneVersion !== _lastSceneVersion) {
+    updateStreetCulling(streetGroup, camera, {
+      shadowBakeTier0: bakingShadows,
+      occluderBoxes: getHeroOccluderBoxes(),
+      tier1Dist: 170,
+      tier2Dist: 65,
+    });
+    updatePlacedMeshCulling(camera, bakingShadows);
+  }
   bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
   postProcessing.render();
   if (bakingShadows) {
@@ -1583,6 +1605,36 @@ function animateFrame(now) {
   _lastSceneVersion = sceneVersion;
   lastRenderedAt = now;
   if (dirtyFrames > 0) dirtyFrames -= 1;
+}
+
+function updatePlacedMeshCulling(cam, forceVisible = false) {
+  const ex = cam.position.x;
+  const ey = cam.position.y;
+  const ez = cam.position.z;
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5));
+  // Skip meshes smaller than ~0.75% of screen height when > 28 m away.
+  const minRatioSq = 0.0075 * 0.0075 * tanHalfFov * tanHalfFov;
+  for (let i = 0; i < placed.length; i += 1) {
+    const entry = placed[i];
+    if (!entry || entry.hidden || !entry._cullMeshes) continue;
+    const list = entry._cullMeshes;
+    for (let j = 0; j < list.length; j += 1) {
+      const item = list[j];
+      if (forceVisible) {
+        item.mesh.visible = true;
+        continue;
+      }
+      const dx = item.cx - ex;
+      const dy = item.cy - ey;
+      const dz = item.cz - ez;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq <= 28.0 * 28.0) {
+        item.mesh.visible = true;
+        continue;
+      }
+      item.mesh.visible = item.radius * item.radius >= distSq * minRatioSq;
+    }
+  }
 }
 
 function getHeroOccluderBoxes() {
@@ -1638,7 +1690,10 @@ function renderTourFrame(simMs) {
   updateStreetCulling(streetGroup, camera, {
     shadowBakeTier0: false,
     occluderBoxes: getHeroOccluderBoxes(),
+    tier1Dist: 170,
+    tier2Dist: 65,
   });
+  updatePlacedMeshCulling(camera, false);
   bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
   postProcessing.render();
 }
@@ -1689,6 +1744,8 @@ updateCameraHud();
 updateStreetCulling(streetGroup, camera, {
   shadowBakeTier0: true,
   occluderBoxes: getHeroOccluderBoxes(),
+  tier1Dist: 170,
+  tier2Dist: 65,
 });
 setStatus('Loading flagship buildings & warming shaders...');
 
