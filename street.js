@@ -3489,6 +3489,7 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
 
 export function buildStreet(scene, {
   carMode = 'instanced',
+  dynamicResidentialLod: dynamicResidentialLodOpt = true,
   spec = null,
   chunkSize = DEFAULT_WEB_CHUNK_SIZE,
   maxTier = 2,
@@ -3506,7 +3507,7 @@ export function buildStreet(scene, {
   _promTowerSignCursor = 0;
   _resSpecialSeed = 1;
   const isWebMode = carMode !== 'gltfNodes';
-  const dynamicResidentialLod = options.dynamicResidentialLod !== false && isWebMode;
+  const dynamicResidentialLod = dynamicResidentialLodOpt !== false && isWebMode;
   _activeBucketChunkSize = chunkSize > 0 ? chunkSize : 0;
   _activeBucketMaxTier = Math.max(0, Math.min(2, maxTier | 0));
   _activeGlobalTier0 = isWebMode && chunkSize > 0;
@@ -3514,6 +3515,7 @@ export function buildStreet(scene, {
   _activeBucketChunkSize = 0;
   _activeBucketMaxTier = 2;
   _activeGlobalTier0 = false;
+  const lazyResCollector = dynamicResidentialLod ? new Map() : null;
   mats.flowers = [mats.flowerSakuraPink, mats.flowerMarigold, mats.flowerHydrangea, mats.flowerWhite];
   const lampSpots = [
     { x: 0, y: 6.5, z: 134, groundY: 0.12, radius: 28 },
@@ -3931,7 +3933,6 @@ export function buildStreet(scene, {
 
   // 5. JAPANESE HILLSIDE & LOWLAND DETACHED HOUSE NEIGHBORHOODS (一戸建て住宅街)
   const resCfg = activeSpec.residential;
-  const lazyResCollector = dynamicResidentialLod ? new Map() : null;
   const xBands = [
     [-595, -468],
     [-452, -190],
