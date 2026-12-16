@@ -2,7 +2,7 @@
 // Drives camera motion + time-of-day (morning -> sunset -> night) smoothly
 // along The Stack's 40 m Mall Sky-Garden observation deck.
 import * as THREE from 'three/webgpu';
-import { STACK_SUNSET_KEYFRAMES, sampleTourTimeline as sampleTimeline } from './sim/town-sim.js';
+import { STACK_SUNSET_KEYFRAMES, sampleTourTimeline as sampleTimeline } from './share/town-sim.js';
 
 export function createCinematicTour({
   camera,

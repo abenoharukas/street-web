@@ -68,10 +68,10 @@ export function loadCleanVehicles() {
   if (_cleanVehiclesPromise) return _cleanVehiclesPromise;
   if (typeof window === 'undefined') return Promise.resolve(null);
   _cleanVehiclesPromise = Promise.all([
-    loadCleanVehicleGLB('./vehicles/honda_nbox_clean.glb'),
-    loadCleanVehicleGLB('./vehicles/nissan_r32_gtr_clean.glb'),
-    loadCleanVehicleGLB('./vehicles/mazda_rx7_fc3s_clean.glb'),
-    loadCleanVehicleGLB('./vehicles/toyota_century_clean.glb'),
+    loadCleanVehicleGLB(new URL('../vehicles/honda_nbox_clean.glb', import.meta.url).href),
+    loadCleanVehicleGLB(new URL('../vehicles/nissan_r32_gtr_clean.glb', import.meta.url).href),
+    loadCleanVehicleGLB(new URL('../vehicles/mazda_rx7_fc3s_clean.glb', import.meta.url).href),
+    loadCleanVehicleGLB(new URL('../vehicles/toyota_century_clean.glb', import.meta.url).href),
   ]).then(([nbox, r32, fc3s, century]) => {
     const result = (nbox || r32 || fc3s || century) ? { nbox, r32, fc3s, century } : null;
     _cleanVehiclesCache = result;

@@ -2,14 +2,15 @@
 // Contains:
 // 1. Closed-loop road traffic circuits (continuous driving with smooth cornering & headway)
 // 2. Cinematic observation-deck tour keyframe timeline (STACK_SUNSET_KEYFRAMES)
+import {
+  promenadeCenterX,
+  secondaryAvenueX,
+  ewAvenueZ,
+  terrainHeightAt,
+} from './terrain.js';
 
 function simClamp01(t) {
   return t < 0 ? 0 : (t > 1 ? 1 : t);
-}
-
-function simSmoothstep(e0, e1, x) {
-  const t = simClamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
 }
 
 function simSmootherstep(t) {
@@ -21,102 +22,42 @@ function simLerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-export function simPromenadeCenterX(z) {
-  const toeZ = 136.0;
-  const endZ = 598.0;
-  if (z <= toeZ) return 0;
-  const u = simClamp01((z - toeZ) / (endZ - toeZ));
-  const env = simSmoothstep(0.0, 0.14, u) * (1.0 - 0.18 * simSmoothstep(0.86, 1.0, u));
-  const sCurve = -17.0 * Math.sin(u * Math.PI * 1.84) * (1.0 - 0.22 * u) + 2.4 * Math.sin(u * Math.PI * 0.92);
-  return env * sCurve;
+/** Solve exact curved intersection `[x, z]` between an N-S road `nsFn(z)` and an E-W road `ewAvenueZ(ewBaseZ, x)`. */
+function solveIntersection(nsFn, ewBaseZ) {
+  let z = ewBaseZ;
+  for (let i = 0; i < 6; i++) {
+    const x = nsFn(z);
+    z = ewAvenueZ(ewBaseZ, x);
+  }
+  return [nsFn(z), z];
 }
 
-export function simSecondaryAvenueX(baseX, z) {
-  const toeZ = 136.0;
-  const endZ = 598.0;
-  const absX = Math.abs(baseX);
-  const sign = baseX < 0 ? -1 : 1;
-  const phase = baseX * 0.011 + (baseX < 0 ? 0.55 : -0.35);
-  const hillBlend = simSmoothstep(toeZ - 28, toeZ + 88, z);
-
-  const uLow = simClamp01((z - (-716)) / (toeZ - (-716)));
-  const lowS = -Math.sin(uLow * Math.PI * 2.0 + phase * 0.5) * 0.78 + Math.sin(uLow * Math.PI * 1.0 + phase) * 0.22;
-  let lowAmp = 22.0;
-  let lowBias = 0;
-  if (absX < 250) {
-    lowAmp = 7.2;
-  } else if (absX < 520) {
-    lowAmp = 6.2;
-    lowBias = sign * 3.0;
-  }
-
-  const u = simClamp01((z - toeZ) / (endZ - toeZ));
-  const env = simSmoothstep(0.0, 0.12, u) * (1.0 - 0.12 * simSmoothstep(0.88, 1.0, u));
-  const hillS = -Math.sin(u * Math.PI * 1.85 + phase * 0.45) * (1.0 - 0.16 * u) + 0.24 * Math.sin(u * Math.PI * 0.95 - phase * 0.4);
-  const hillAmp = absX < 250 ? 21.0 : (absX < 520 ? 24.0 : 26.0);
-  const promCoupling = absX < 250 ? 0.35 : (absX < 520 ? 0.22 : 0.12);
-
-  const lowOff = lowBias + lowAmp * lowS;
-  const hillOff = env * hillAmp * hillS + simPromenadeCenterX(z) * promCoupling;
-  return baseX + lowOff * (1.0 - hillBlend) + hillOff * hillBlend;
-}
-
-export function simEwAvenueZ(baseZ, x) {
-  const u = simClamp01((x + 604) / 1208);
-  const drift = (baseZ % 197) * 0.0022;
-  const sCurve = -Math.sin(u * Math.PI * 2.05 + drift) * 0.82 + Math.sin(u * Math.PI * 3.6 - drift * 1.4) * 0.18;
-  if (baseZ > 180) {
-    const amp = baseZ >= 580 ? 15.5 : 19.5;
-    return baseZ + amp * sCurve;
-  }
-  if (baseZ >= 136) {
-    return baseZ + 4.0 + 5.2 * sCurve;
-  }
-  return baseZ + 10.0 * sCurve;
-}
-
-export function simTerrainHeightAt(x, z) {
-  const toeZ = 136.0;
-  const crestZ = 588.0;
-  const peakY = 54.0;
-  if (z <= toeZ) return 0;
-  let hz;
-  if (z <= crestZ) {
-    const u = simClamp01((z - toeZ) / (crestZ - toeZ));
-    const s = u * u * (3 - 2 * u);
-    const profile = 0.66 * Math.pow(u, 1.80) + 0.34 * s;
-    const toe = simSmoothstep(0.0, 0.08, u);
-    hz = peakY * profile * (0.20 + 0.80 * toe);
-  } else {
-    const crestSpan = Math.max(crestZ + 172.0, 760.0);
-    const crest = 2.4 * simSmoothstep(crestZ, crestSpan, z);
-    const southFade = 1.0 - simSmoothstep(Math.max(1020.0, crestSpan + 260.0), 2150.0, z);
-    hz = (peakY + crest) * southFade;
-  }
-  const absX = Math.abs(x);
-  const envX = 1.0 - simSmoothstep(575.0, 1380.0, absX);
-  if (hz <= 1e-5 || envX <= 1e-5) return 0;
-  const dProm = Math.abs(x - simPromenadeCenterX(z));
-  const bench = simSmoothstep(20.0, 48.0, dProm);
-  const flankFade = 1.0 - simSmoothstep(610.0, 960.0, absX);
-  const zRamp = simSmoothstep(toeZ, toeZ + 92.0, z);
-  const undul = bench * flankFade * zRamp * (2.2 * Math.cos(x * 0.0052) + 1.25 * Math.sin(x * 0.0125 + z * 0.0075));
-  return Math.max(0, (hz + undul) * envX);
-}
-
-function buildClosedLoop(segments, cornerRadius = 6.5) {
-  // Sample each road segment into polylines, trim cornerRadius at both ends, and join with quadratic arcs.
-  const segPts = segments.map((seg) => {
-    const pts = [];
-    const n = seg.steps || 48;
+function buildClosedLoop(segments, laneOffset = 2.0, leftTurnRadius = 2.4, rightTurnRadius = 5.4) {
+  // 1. Sample each road centerline segment and offset perpendicularly to the left lane
+  //    (Japanese left-hand traffic) BEFORE corner trimming, so both tight left turns and
+  //    wide right turns stay cleanly inside the asphalt carriageway with zero curb cutting.
+  const laneSegs = segments.map((seg) => {
+    const center = [];
+    const n = seg.steps || 64;
     for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      pts.push(seg.sample(t));
+      center.push(seg.sample(i / n));
     }
-    return pts;
+    const offset = new Array(center.length);
+    for (let i = 0; i < center.length; i++) {
+      const prev = center[Math.max(0, i - 1)];
+      const next = center[Math.min(center.length - 1, i + 1)];
+      let tx = next[0] - prev[0];
+      let tz = next[1] - prev[1];
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+      offset[i] = [center[i][0] + laneOffset * tz, center[i][1] - laneOffset * tx];
+    }
+    return offset;
   });
 
   const trimStart = (pts, r) => {
+    if (r <= 1e-4) return pts;
     let acc = 0;
     for (let i = 0; i < pts.length - 1; i++) {
       const dx = pts[i + 1][0] - pts[i][0];
@@ -132,6 +73,7 @@ function buildClosedLoop(segments, cornerRadius = 6.5) {
   };
 
   const trimEnd = (pts, r) => {
+    if (r <= 1e-4) return pts;
     let acc = 0;
     for (let i = pts.length - 1; i > 0; i--) {
       const dx = pts[i][0] - pts[i - 1][0];
@@ -146,20 +88,60 @@ function buildClosedLoop(segments, cornerRadius = 6.5) {
     return pts;
   };
 
-  const trimmed = segPts.map((pts) => {
-    const a = trimStart(pts, cornerRadius);
-    return trimEnd(a, cornerRadius);
-  });
+  const segCount = laneSegs.length;
+  const trimFront = new Array(segCount).fill(0);
+  const trimBack = new Array(segCount).fill(0);
+  const corners = new Array(segCount);
+
+  for (let s = 0; s < segCount; s++) {
+    const cur = laneSegs[s];
+    const next = laneSegs[(s + 1) % segCount];
+    const p1 = cur[cur.length - 1];
+    const p1Prev = cur[Math.max(0, cur.length - 2)];
+    const p2 = next[0];
+    const p2Next = next[Math.min(next.length - 1, 1)];
+
+    let d1x = p1[0] - p1Prev[0];
+    let d1z = p1[1] - p1Prev[1];
+    const l1 = Math.hypot(d1x, d1z) || 1;
+    d1x /= l1;
+    d1z /= l1;
+
+    let d2x = p2Next[0] - p2[0];
+    let d2z = p2Next[1] - p2[1];
+    const l2 = Math.hypot(d2x, d2z) || 1;
+    d2x /= l2;
+    d2z /= l2;
+
+    const det = d1x * d2z - d1z * d2x;
+    if (Math.abs(det) > 0.15) {
+      const dx = p2[0] - p1[0];
+      const dz = p2[1] - p1[1];
+      const t1 = (dx * d2z - dz * d2x) / det;
+      const t2 = (dx * d1z - dz * d1x) / det;
+      corners[s] = [p1[0] + t1 * d1x, p1[1] + t1 * d1z];
+      const isLeftTurn = det < 0;
+      const radius = isLeftTurn ? leftTurnRadius : rightTurnRadius;
+      trimBack[s] = Math.max(0.5, radius - t1);
+      trimFront[(s + 1) % segCount] = Math.max(0.5, radius + t2);
+    } else {
+      corners[s] = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+      trimBack[s] = 1.5;
+      trimFront[(s + 1) % segCount] = 1.5;
+    }
+  }
+
+  const trimmed = laneSegs.map((pts, s) => trimEnd(trimStart(pts, trimFront[s]), trimBack[s]));
 
   const ring = [];
-  for (let s = 0; s < trimmed.length; s++) {
+  for (let s = 0; s < segCount; s++) {
     const cur = trimmed[s];
-    const next = trimmed[(s + 1) % trimmed.length];
-    const corner = segPts[s][segPts[s].length - 1];
+    const next = trimmed[(s + 1) % segCount];
+    const corner = corners[s];
     for (let i = 0; i < cur.length; i++) ring.push(cur[i]);
     const p0 = cur[cur.length - 1];
     const p2 = next[0];
-    const arcSteps = 5;
+    const arcSteps = 8;
     for (let k = 1; k < arcSteps; k++) {
       const u = k / arcSteps;
       const omt = 1 - u;
@@ -180,64 +162,49 @@ function buildClosedLoop(segments, cornerRadius = 6.5) {
   }
   const totalLen = arc[n];
 
+  const evalRaw = (ss) => {
+    let w = ss % totalLen;
+    if (w < 0) w += totalLen;
+    let l = 0;
+    let h = n - 1;
+    while (l + 1 < h) {
+      const m = (l + h) >> 1;
+      if (arc[m] <= w) l = m;
+      else h = m;
+    }
+    const pa = ring[l];
+    const pb = ring[(l + 1) % n];
+    const sl = Math.max(1e-5, arc[l + 1] - arc[l]);
+    const uu = (w - arc[l]) / sl;
+    return [pa[0] + (pb[0] - pa[0]) * uu, pa[1] + (pb[1] - pa[1]) * uu];
+  };
+
   return {
     pts: ring,
     arc,
     totalLen,
-    sample(s, laneOffset, yOffset) {
-      let wrapped = s % totalLen;
-      if (wrapped < 0) wrapped += totalLen;
-      let lo = 0;
-      let hi = n - 1;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        if (arc[mid] <= wrapped) lo = mid;
-        else hi = mid;
-      }
-      const a = ring[lo];
-      const b = ring[(lo + 1) % n];
-      const segLen = Math.max(1e-5, arc[lo + 1] - arc[lo]);
-      const u = (wrapped - arc[lo]) / segLen;
-      const px = a[0] + (b[0] - a[0]) * u;
-      const pz = a[1] + (b[1] - a[1]) * u;
+    sample(s, _unusedLaneOffset, yOffset) {
+      const pt = evalRaw(s);
+      const cx = pt[0];
+      const cz = pt[1];
 
-      // Smoothed tangent across +-2 m for cornering stability
-      const sPrev = wrapped - 2.0;
-      const sNext = wrapped + 2.0;
-      const evalRaw = (ss) => {
-        let w = ss % totalLen;
-        if (w < 0) w += totalLen;
-        let l = 0;
-        let h = n - 1;
-        while (l + 1 < h) {
-          const m = (l + h) >> 1;
-          if (arc[m] <= w) l = m;
-          else h = m;
-        }
-        const pa = ring[l];
-        const pb = ring[(l + 1) % n];
-        const sl = Math.max(1e-5, arc[l + 1] - arc[l]);
-        const uu = (w - arc[l]) / sl;
-        return [pa[0] + (pb[0] - pa[0]) * uu, pa[1] + (pb[1] - pa[1]) * uu];
-      };
-      const q0 = evalRaw(sPrev);
-      const q1 = evalRaw(sNext);
+      // Smoothed tangent across +-1.4 m for natural steering through tight left turns
+      const q0 = evalRaw(s - 1.4);
+      const q1 = evalRaw(s + 1.4);
       let tx = q1[0] - q0[0];
       let tz = q1[1] - q0[1];
       const tLen = Math.hypot(tx, tz) || 1;
       tx /= tLen;
       tz /= tLen;
 
-      const cx = px + laneOffset * tz;
-      const cz = pz - laneOffset * tx;
-      const cy = simTerrainHeightAt(cx, cz) + yOffset;
+      const cy = terrainHeightAt(cx, cz) + yOffset;
       const yaw = Math.atan2(tx, tz);
 
       const d = 1.1;
-      const dhF = simTerrainHeightAt(cx + tx * d, cz + tz * d) - simTerrainHeightAt(cx - tx * d, cz - tz * d);
+      const dhF = terrainHeightAt(cx + tx * d, cz + tz * d) - terrainHeightAt(cx - tx * d, cz - tz * d);
       const rx = tz;
       const rz = -tx;
-      const dhR = simTerrainHeightAt(cx + rx * d, cz + rz * d) - simTerrainHeightAt(cx - rx * d, cz - rz * d);
+      const dhR = terrainHeightAt(cx + rx * d, cz + rz * d) - terrainHeightAt(cx - rx * d, cz - rz * d);
 
       return {
         x: cx,
@@ -263,6 +230,23 @@ export function createClosedLoopTrafficSim({
   seed = 1337,
   availableModels = ['nbox', 'r32', 'fc3s', 'century'],
 } = {}) {
+  const nsE = (z) => secondaryAvenueX(182, z);
+  const nsW = (z) => secondaryAvenueX(-182, z);
+
+  // Exact curved road intersection points (zero corner teleport jumps)
+  const prom144 = solveIntersection(promenadeCenterX, 144);
+  const prom526 = solveIntersection(promenadeCenterX, 526);
+  const east144 = solveIntersection(nsE, 144);
+  const east526 = solveIntersection(nsE, 526);
+  const west144 = solveIntersection(nsW, 144);
+  const west526 = solveIntersection(nsW, 526);
+  const east232 = solveIntersection(nsE, 232);
+  const east436 = solveIntersection(nsE, 436);
+  const west232 = solveIntersection(nsW, 232);
+  const west436 = solveIntersection(nsW, 436);
+  const eastM122 = solveIntersection(nsE, -122);
+  const westM122 = solveIntersection(nsW, -122);
+
   const loops = [
     // 1. East Hillside Loop (Promenade S -> EW 526 E -> NS +182 N -> EW 144 W)
     {
@@ -271,11 +255,11 @@ export function createClosedLoopTrafficSim({
       count: 8,
       baseSpeed: 7.4,
       loop: buildClosedLoop([
-        { steps: 64, sample: (t) => { const z = simLerp(144, 526, t); return [simPromenadeCenterX(z), z]; } },
-        { steps: 32, sample: (t) => { const x = simLerp(simPromenadeCenterX(526), simSecondaryAvenueX(182, 526), t); return [x, simEwAvenueZ(526, x)]; } },
-        { steps: 64, sample: (t) => { const z = simLerp(526, 144, t); return [simSecondaryAvenueX(182, z), z]; } },
-        { steps: 32, sample: (t) => { const x = simLerp(simSecondaryAvenueX(182, 144), simPromenadeCenterX(144), t); return [x, simEwAvenueZ(144, x)]; } },
-      ]),
+        { steps: 96, sample: (t) => { const z = simLerp(prom144[1], prom526[1], t); return [promenadeCenterX(z), z]; } },
+        { steps: 56, sample: (t) => { const x = simLerp(prom526[0], east526[0], t); return [x, ewAvenueZ(526, x)]; } },
+        { steps: 96, sample: (t) => { const z = simLerp(east526[1], east144[1], t); return [nsE(z), z]; } },
+        { steps: 56, sample: (t) => { const x = simLerp(east144[0], prom144[0], t); return [x, ewAvenueZ(144, x)]; } },
+      ], 2.0),
     },
     // 2. West Hillside Loop (Promenade N -> EW 144 W -> NS -182 S -> EW 526 E)
     {
@@ -284,37 +268,37 @@ export function createClosedLoopTrafficSim({
       count: 8,
       baseSpeed: 7.2,
       loop: buildClosedLoop([
-        { steps: 64, sample: (t) => { const z = simLerp(526, 144, t); return [simPromenadeCenterX(z), z]; } },
-        { steps: 32, sample: (t) => { const x = simLerp(simPromenadeCenterX(144), simSecondaryAvenueX(-182, 144), t); return [x, simEwAvenueZ(144, x)]; } },
-        { steps: 64, sample: (t) => { const z = simLerp(144, 526, t); return [simSecondaryAvenueX(-182, z), z]; } },
-        { steps: 32, sample: (t) => { const x = simLerp(simSecondaryAvenueX(-182, 526), simPromenadeCenterX(526), t); return [x, simEwAvenueZ(526, x)]; } },
-      ]),
+        { steps: 96, sample: (t) => { const z = simLerp(prom526[1], prom144[1], t); return [promenadeCenterX(z), z]; } },
+        { steps: 56, sample: (t) => { const x = simLerp(prom144[0], west144[0], t); return [x, ewAvenueZ(144, x)]; } },
+        { steps: 96, sample: (t) => { const z = simLerp(west144[1], west526[1], t); return [nsW(z), z]; } },
+        { steps: 56, sample: (t) => { const x = simLerp(west526[0], prom526[0], t); return [x, ewAvenueZ(526, x)]; } },
+      ], 2.0),
     },
     // 3. Mid-Hill Cross Loop (EW 232 E -> NS +182 S -> EW 436 W -> NS -182 N)
     {
-      laneOffset: 1.9,
+      laneOffset: 2.0,
       yOffset: 0.098,
       count: 6,
       baseSpeed: 8.8,
       loop: buildClosedLoop([
-        { steps: 48, sample: (t) => { const x = simLerp(simSecondaryAvenueX(-182, 232), simSecondaryAvenueX(182, 232), t); return [x, simEwAvenueZ(232, x)]; } },
-        { steps: 40, sample: (t) => { const z = simLerp(232, 436, t); return [simSecondaryAvenueX(182, z), z]; } },
-        { steps: 48, sample: (t) => { const x = simLerp(simSecondaryAvenueX(182, 436), simSecondaryAvenueX(-182, 436), t); return [x, simEwAvenueZ(436, x)]; } },
-        { steps: 40, sample: (t) => { const z = simLerp(436, 232, t); return [simSecondaryAvenueX(-182, z), z]; } },
-      ]),
+        { steps: 96, sample: (t) => { const x = simLerp(west232[0], east232[0], t); return [x, ewAvenueZ(232, x)]; } },
+        { steps: 64, sample: (t) => { const z = simLerp(east232[1], east436[1], t); return [nsE(z), z]; } },
+        { steps: 96, sample: (t) => { const x = simLerp(east436[0], west436[0], t); return [x, ewAvenueZ(436, x)]; } },
+        { steps: 64, sample: (t) => { const z = simLerp(west436[1], west232[1], t); return [nsW(z), z]; } },
+      ], 2.0),
     },
     // 4. Lowland Civic Loop (EW -122 E -> NS +182 S -> EW 144 W -> NS -182 N)
     {
-      laneOffset: 1.9,
+      laneOffset: 2.0,
       yOffset: 0.098,
       count: 6,
       baseSpeed: 9.2,
       loop: buildClosedLoop([
-        { steps: 48, sample: (t) => { const x = simLerp(simSecondaryAvenueX(-182, -122), simSecondaryAvenueX(182, -122), t); return [x, simEwAvenueZ(-122, x)]; } },
-        { steps: 40, sample: (t) => { const z = simLerp(-122, 144, t); return [simSecondaryAvenueX(182, z), z]; } },
-        { steps: 48, sample: (t) => { const x = simLerp(simSecondaryAvenueX(182, 144), simSecondaryAvenueX(-182, 144), t); return [x, simEwAvenueZ(144, x)]; } },
-        { steps: 40, sample: (t) => { const z = simLerp(144, -122, t); return [simSecondaryAvenueX(-182, z), z]; } },
-      ]),
+        { steps: 96, sample: (t) => { const x = simLerp(westM122[0], eastM122[0], t); return [x, ewAvenueZ(-122, x)]; } },
+        { steps: 72, sample: (t) => { const z = simLerp(eastM122[1], east144[1], t); return [nsE(z), z]; } },
+        { steps: 96, sample: (t) => { const x = simLerp(east144[0], west144[0], t); return [x, ewAvenueZ(144, x)]; } },
+        { steps: 72, sample: (t) => { const z = simLerp(west144[1], westM122[1], t); return [nsW(z), z]; } },
+      ], 2.0),
     },
   ];
 
@@ -367,6 +351,8 @@ export function createClosedLoopTrafficSim({
         const { loopSpec, loopCars } = car;
         const totalLen = loopSpec.loop.totalLen;
         let move = car.speed * clampedDt;
+        // Yield to cars ahead on the same loop AND across intersecting / shared-lane loops
+        let speedFactor = 1.0;
         if (loopCars.length > 1) {
           let minAhead = Infinity;
           for (let j = 0; j < loopCars.length; j++) {
@@ -377,9 +363,28 @@ export function createClosedLoopTrafficSim({
             if (dist > 0 && dist < minAhead) minAhead = dist;
           }
           if (minAhead < MIN_HEADWAY) {
-            move *= Math.max(0.15, (minAhead - 7.5) / (MIN_HEADWAY - 7.5));
+            speedFactor = Math.min(speedFactor, Math.max(0.15, (minAhead - 7.5) / (MIN_HEADWAY - 7.5)));
           }
         }
+        const fx = Math.sin(car.yaw);
+        const fz = Math.cos(car.yaw);
+        for (let j = 0; j < cars.length; j++) {
+          const other = cars[j];
+          if (other === car || other.loopCars === loopCars) continue;
+          const dx = other.x - car.x;
+          const dz = other.z - car.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 169.0) continue; // > 13 m
+          const fwd = dx * fx + dz * fz;
+          if (fwd <= 0.5) continue;
+          const lat = Math.abs(dx * fz - dz * fx);
+          if (lat < 2.6) {
+            const dist = Math.sqrt(dSq);
+            const f = dist < 7.2 ? 0.08 : Math.max(0.15, (dist - 6.8) / (13.0 - 6.8));
+            if (f < speedFactor) speedFactor = f;
+          }
+        }
+        move *= speedFactor;
         car.s = (car.s + move) % totalLen;
         const pose = loopSpec.loop.sample(car.s, loopSpec.laneOffset, loopSpec.yOffset);
         car.x = pose.x;

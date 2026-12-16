@@ -119,9 +119,9 @@ globalThis.fetch = async (input, init) => {
   return origFetch ? origFetch(input, init) : Promise.reject(new Error(`unsupported fetch: ${urlStr}`));
 };
 
-const { loadCleanVehicles } = await import('../japanese-buildings.js');
+const { loadCleanVehicles } = await import('./japanese-buildings.js');
 await loadCleanVehicles();
-const { buildStreet } = await import('../street.js');
+const { buildStreet } = await import('./street.js');
 
 let customSpec = null;
 if (specPath) {
@@ -145,7 +145,7 @@ if (hidePlots.size > 0 && streetGroup?.userData?.plotFillers) {
 
 scene.updateMatrixWorld(true);
 
-const EMISSIVE_JSON = path.join(__dirname, '../config/offline_emissive.json');
+const EMISSIVE_JSON = path.join(__dirname, './config/offline_emissive.json');
 const emissiveTable = fs.existsSync(EMISSIVE_JSON)
   ? JSON.parse(fs.readFileSync(EMISSIVE_JSON, 'utf8'))
   : {};
@@ -288,16 +288,100 @@ function getMeshID(geom, matOrArr, tintColor = null) {
 
   const nrmAttr = geom.getAttribute('normal');
   const uvAttr = geom.getAttribute('uv');
+  const colAttr = geom.getAttribute('color');
   const indexAttr = geom.getIndex();
 
   const groups = geom.groups && geom.groups.length > 0
     ? geom.groups
     : [{ start: 0, count: indexAttr ? indexAttr.count : posAttr.count, materialIndex: 0 }];
 
+  const pushPrimitive = (matID, positions, normals, uvs, indices) => {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+      if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+    }
+    prims.push({
+      matID,
+      localMin: [minX, minY, minZ],
+      localMax: [maxX, maxY, maxZ],
+      numVerts: positions.length / 3,
+      positions,
+      normals,
+      uvs,
+      indices,
+    });
+  };
+
   const prims = [];
   for (const g of groups) {
-    const matID = matIDs[g.materialIndex ?? 0] ?? matIDs[0] ?? -1;
+    const matIdx = g.materialIndex ?? 0;
+    const matObj = mats[matIdx] ?? mats[0] ?? null;
+    const matID = matIDs[matIdx] ?? matIDs[0] ?? -1;
     if (g.count < 3) continue;
+
+    // Preserve per-vertex colors (e.g. baked distant_proxy_body / distant_proxy_roof
+    // meshes from buildInstancedLayer) by splitting triangles into per-color tinted
+    // primitives so NSTR v1 matches Three.js Web colors 1:1.
+    if (colAttr && matObj && matObj.vertexColors) {
+      const buckets = new Map();
+      const triEnd = g.start + Math.floor(g.count / 3) * 3;
+      for (let k = g.start; k < triEnd; k += 3) {
+        const i0 = indexAttr ? indexAttr.getX(k) : k;
+        const i1 = indexAttr ? indexAttr.getX(k + 1) : (k + 1);
+        const i2 = indexAttr ? indexAttr.getX(k + 2) : (k + 2);
+        const r = (colAttr.getX(i0) + colAttr.getX(i1) + colAttr.getX(i2)) / 3;
+        const gc = (colAttr.getY(i0) + colAttr.getY(i1) + colAttr.getY(i2)) / 3;
+        const b = (colAttr.getZ(i0) + colAttr.getZ(i1) + colAttr.getZ(i2)) / 3;
+        const qr = Math.max(0, Math.min(255, Math.round(r * 255)));
+        const qg = Math.max(0, Math.min(255, Math.round(gc * 255)));
+        const qb = Math.max(0, Math.min(255, Math.round(b * 255)));
+        const key = (qr << 16) | (qg << 8) | qb;
+        let bucket = buckets.get(key);
+        if (!bucket) {
+          bucket = {
+            r, g: gc, b,
+            vMap: new Map(),
+            posList: [],
+            nrmList: nrmAttr ? [] : null,
+            uvList: uvAttr ? [] : null,
+            idxList: [],
+          };
+          buckets.set(key, bucket);
+        }
+        const triVerts = [i0, i1, i2];
+        for (let t = 0; t < 3; t++) {
+          const srcIdx = triVerts[t];
+          let dstIdx = bucket.vMap.get(srcIdx);
+          if (dstIdx === undefined) {
+            dstIdx = bucket.posList.length / 3;
+            bucket.vMap.set(srcIdx, dstIdx);
+            bucket.posList.push(posAttr.getX(srcIdx), posAttr.getY(srcIdx), posAttr.getZ(srcIdx));
+            if (bucket.nrmList) bucket.nrmList.push(nrmAttr.getX(srcIdx), nrmAttr.getY(srcIdx), nrmAttr.getZ(srcIdx));
+            if (bucket.uvList) bucket.uvList.push(uvAttr.getX(srcIdx), uvAttr.getY(srcIdx));
+          }
+          bucket.idxList.push(dstIdx);
+        }
+      }
+      for (const bucket of buckets.values()) {
+        const combinedTint = {
+          r: bucket.r * (tintColor ? tintColor.r : 1.0),
+          g: bucket.g * (tintColor ? tintColor.g : 1.0),
+          b: bucket.b * (tintColor ? tintColor.b : 1.0),
+        };
+        const tintedMatID = registerMaterial(matObj, combinedTint);
+        pushPrimitive(
+          tintedMatID,
+          new Float32Array(bucket.posList),
+          bucket.nrmList ? new Float32Array(bucket.nrmList) : null,
+          bucket.uvList ? new Float32Array(bucket.uvList) : null,
+          new Uint32Array(bucket.idxList),
+        );
+      }
+      continue;
+    }
 
     // Extract vertex slice or whole geometry if single group
     let positions, normals, uvs, indices;
@@ -354,24 +438,7 @@ function getMeshID(geom, matOrArr, tintColor = null) {
       indices = new Uint32Array(idxList);
     }
 
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let i = 0; i < positions.length; i += 3) {
-      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
-      if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
-      if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
-    }
-
-    prims.push({
-      matID,
-      localMin: [minX, minY, minZ],
-      localMax: [maxX, maxY, maxZ],
-      numVerts: positions.length / 3,
-      positions,
-      normals,
-      uvs,
-      indices,
-    });
+    pushPrimitive(matID, positions, normals, uvs, indices);
   }
 
   if (prims.length === 0) return -1;

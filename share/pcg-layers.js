@@ -32,7 +32,7 @@ import {
   ewAvenueZ,
   terrainHeightAt,
   insidePcgExclusionZone,
-} from './models.js';
+} from './terrain.js';
 import {
   box,
   signBox,
@@ -1921,12 +1921,20 @@ function buildStreetCorridorLayer(mats, rnd, layer, spec, lampSpots) {
   if (layer.lamps) {
     let lampSeq = 0;
     const lampStep = isPedestrianPaver ? 22 : 28;
+    const nsAvenueXs = spec?.roads?.nsAvenueXs ?? [];
+    const allEwZs = [...(spec?.roads?.northEwZs ?? []), ...(spec?.roads?.ewCrossZs ?? [])];
     for (let s = 10; s <= totalLength - 8; s += lampStep) {
       const p = samplePathAtArc(samples, s);
       const side = (lampSeq % 2 === 0) ? 1 : -1;
-      const curbOff = side * (roadHalf + Math.min(0.55, Math.max(0.25, walkW * 0.35)));
+      const curbOff = side * (roadHalf + (walkW > 0.6 ? Math.min(walkW - 0.35, Math.max(0.75, walkW * 0.68)) : 0.65));
       const lx = p.x + p.tz * curbOff;
       const lz = p.z - p.tx * curbOff;
+      const hitsCoreRoad = nsAvenueXs.some((ax) => Math.abs(lx - secondaryAvenueX(ax, lz)) < 5.6)
+        || allEwZs.some((az) => Math.abs(lz - ewAvenueZ(az, lx)) < 5.4);
+      if (hitsCoreRoad) {
+        lampSeq += 1;
+        continue;
+      }
       const gy = terrainHeightAt(lx, lz) + 0.19;
 
       if (isPedestrianPaver && mats.streetFlags?.length) {
@@ -1937,10 +1945,11 @@ function buildStreetCorridorLayer(mats, rnd, layer, spec, lampSpots) {
         }
       } else {
         const lLot = new LotContext(lx, lz, p.yaw, gy);
-        lLot.addBox(mats.darkMetal, 0.11, 5.2, 0.11, 0, 2.3, 0);
-        lLot.addBox(mats.warmLamp, 0.32, 0.16, 0.44, -side * 0.38, 4.85, 0);
+        lLot.addBox(mats.darkMetal, 0.11, 5.2, 0.11, 0, 2.5, 0);
+        lLot.addBox(mats.darkMetal, 0.85, 0.08, 0.08, -side * 0.40, 4.92, 0);
+        lLot.addBox(mats.warmLamp, 0.32, 0.16, 0.44, -side * 0.74, 4.84, 0);
         if (lampSpots) {
-          lampSpots.push({ x: lx, y: gy + 4.8, z: lz, groundY: p.y + 0.10, radius: 22 });
+          lampSpots.push({ x: lx - side * 0.75 * p.tz, y: gy + 4.8, z: lz + side * 0.75 * p.tx, groundY: p.y + 0.10, radius: 22 });
         }
       }
       lampSeq += 1;

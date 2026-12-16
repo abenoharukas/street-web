@@ -18,7 +18,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { terrainHeightAt } from './models.js';
+import { terrainHeightAt } from './share/terrain.js';
 import metroUrl from './vehicles/metro_5500_asakusa.glb?url';
 
 export const METRO_TRACK = Object.freeze({

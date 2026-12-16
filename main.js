@@ -9,11 +9,11 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { buildStreet, disposeStreet, updateStreetCulling } from './street.js';
-import { loadCleanVehicles } from './japanese-buildings.js';
+import { buildStreet, disposeStreet, updateStreetCulling } from './share/street.js';
+import { loadCleanVehicles } from './share/japanese-buildings.js';
 import { loadMetroConsists } from './metro-train.js';
 import { createRoadTraffic } from './road-traffic.js';
-import { tramLines } from './pcg-layers.js';
+import { tramLines } from './share/pcg-layers.js';
 import {
   MODELS,
   PLOTS,
@@ -28,9 +28,10 @@ import {
   normalizeTownSpec,
   geometrySignature,
   focalMmToVerticalFovDeg,
-} from './town-spec.js';
+} from './share/town-spec.js';
 import { createWalkController } from './walk.js';
-import { createMeshFloorIndex } from './walk-surfaces.js';
+import { createMeshFloorIndex } from './share/walk-surfaces.js';
+import { applyInteriorMapping } from './interior-mapping.js';
 import { createCinematicTour } from './cinematic-tour.js';
 import {
   createAtmosphereSystem,
@@ -419,6 +420,7 @@ let streetStepPct = 30;
 const streetOpts = {
   ...(initialComfySpec ? { spec: initialComfySpec } : {}),
   deferSecondary: true,
+  applyInteriorMapping,
   onStep: (label, dt) => {
     streetStepPct = Math.min(72, streetStepPct + 9);
     logBootStep(label, dt, streetStepPct);
@@ -892,7 +894,7 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
     const t0 = performance.now();
     streetStreamToken += 1;
     disposeStreet(scene, streetGroup);
-    streetGroup = buildStreet(scene, { spec });
+    streetGroup = buildStreet(scene, { spec, applyInteriorMapping });
     streetGroup.userData.onAsyncDirty = () => {
       atmosphere.requestShadowUpdate();
       markDirty(2);
