@@ -70,7 +70,7 @@ export async function createRoadTraffic({ mats, spec }) {
   }
 
   const vehiclesProto = await loadCleanVehicles();
-  if (!vehiclesProto || (!vehiclesProto.nbox && !vehiclesProto.r32 && !vehiclesProto.fc3s && !vehiclesProto.century)) {
+  if (!vehiclesProto || (!vehiclesProto.r32 && !vehiclesProto.fc3s && !vehiclesProto.century)) {
     return empty;
   }
 
@@ -78,7 +78,6 @@ export async function createRoadTraffic({ mats, spec }) {
   if (!palette.length) return empty;
 
   const availableModels = [];
-  if (vehiclesProto.nbox) availableModels.push('nbox');
   if (vehiclesProto.r32) availableModels.push('r32');
   if (vehiclesProto.fc3s) availableModels.push('fc3s');
   if (vehiclesProto.century) availableModels.push('century');

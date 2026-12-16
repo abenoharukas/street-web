@@ -1063,12 +1063,9 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   });
   const carGlass = webMode
     ? std('car_glass', {
-        color: 0x9ab4c4,
+        color: 0x1c2834,
         roughness: 0.06,
-        metalness: 0.22,
-        transparent: true,
-        opacity: 0.36,
-        depthWrite: false,
+        metalness: 0.28,
       })
     : phys('car_glass', {
         color: 0xb8ccd8,
@@ -3943,9 +3940,14 @@ function buildLazyDetailChunk(baseMats, entry) {
     const isTransparent = Boolean(b.material?.transparent);
     b.build(detailGroup, { castShadow: false, receiveShadow: !isTransparent });
   }
-  // Materialize parked Kei-cars recorded by lazy parking lots (`buildMonthlyParkingLot`)
+  // Materialize parked cars recorded by lazy parking lots (`buildMonthlyParkingLot`)
   if (tempMats.carPlacements && tempMats.carPlacements.length > 0) {
-    buildKeiCarInstances(detailGroup, tempMats, { mode: 'gltfNodes', maxTier: 2 });
+    const isBrowser = typeof window !== 'undefined';
+    buildKeiCarInstances(detailGroup, tempMats, {
+      mode: isBrowser ? 'instanced' : 'gltfNodes',
+      maxTier: 2,
+      onCarsReady: isBrowser ? (ctrl) => ctrl.updateCulling(null, null, { keepAll: true }) : null,
+    });
   }
   return detailGroup;
 }

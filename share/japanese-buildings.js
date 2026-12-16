@@ -68,12 +68,11 @@ export function loadCleanVehicles() {
   if (_cleanVehiclesPromise) return _cleanVehiclesPromise;
   if (typeof window === 'undefined') return Promise.resolve(null);
   _cleanVehiclesPromise = Promise.all([
-    loadCleanVehicleGLB(new URL('../vehicles/honda_nbox_clean.glb', import.meta.url).href),
     loadCleanVehicleGLB(new URL('../vehicles/nissan_r32_gtr_clean.glb', import.meta.url).href),
     loadCleanVehicleGLB(new URL('../vehicles/mazda_rx7_fc3s_clean.glb', import.meta.url).href),
     loadCleanVehicleGLB(new URL('../vehicles/toyota_century_clean.glb', import.meta.url).href),
-  ]).then(([nbox, r32, fc3s, century]) => {
-    const result = (nbox || r32 || fc3s || century) ? { nbox, r32, fc3s, century } : null;
+  ]).then(([r32, fc3s, century]) => {
+    const result = (r32 || fc3s || century) ? { nbox: null, r32, fc3s, century } : null;
     _cleanVehiclesCache = result;
     return result;
   });
@@ -2141,7 +2140,7 @@ export function buildKeiCarInstances(parent, mats, {
   const carsGroup = new THREE.Group();
   carsGroup.name = 'kei_cars';
 
-  if (mode === 'gltfNodes') {
+  if (mode === 'gltfNodes' && typeof window === 'undefined') {
     // At most 4 combined multi-material BufferGeometries: (alto|van) x (withWheels|noWheels)
     const protoGeoCache = new Map();
     const getCombinedGeo = (modelKey, withWheels) => {
@@ -2299,15 +2298,10 @@ export function buildKeiCarInstances(parent, mats, {
 
     for (const p of placements) {
       const pool = [];
-      if (hasNBox) pool.push('nbox', 'nbox');
-      if (!p.isVan) {
-        if (hasR32) pool.push('r32');
-        if (hasFC3S) pool.push('fc3s');
-        if (hasCentury) pool.push('century');
-      }
-      if (!pool.length) {
-        pool.push(hasNBox ? 'nbox' : (hasR32 ? 'r32' : (hasFC3S ? 'fc3s' : 'century')));
-      }
+      if (hasR32) pool.push('r32');
+      if (hasFC3S) pool.push('fc3s');
+      if (hasCentury) pool.push('century');
+      if (!pool.length) continue;
       const h = Math.abs((Math.round(p.x * 13) * 73856093) ^ (Math.round(p.z * 17) * 19349663));
       const modelKey = pool[h % pool.length];
       const proto = vehiclesProto[modelKey];
