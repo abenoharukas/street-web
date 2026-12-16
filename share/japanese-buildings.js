@@ -1023,7 +1023,7 @@ function addEavesGutterAndDownspout(lot, mats, {
 function addWindowAssembly(lot, mats, rnd, {
   x, y, z, w, h, rotY = 0,
   frameMat = null,
-  style = 'sliding', // 'sliding' | 'commercial' | 'koshido' | 'slit'
+  style = 'sliding', // 'sliding' | 'ribbon' | 'commercial' | 'koshido' | 'slit'
   hasShutter = false,
   litProb = 0.52,
   preferOffice = false,
@@ -1031,78 +1031,217 @@ function addWindowAssembly(lot, mats, rnd, {
 }) {
   const sub = lot.subContext(x, z, rotY, y);
   const fMat = frameMat ?? mats.darkMetal;
-  const ft = style === 'slit' ? 0.045 : 0.058;
-  const jambDepth = 0.068;
+  const isRibbon = style === 'ribbon';
+  const ft = 0.038;
+  const jambDepth = 0.046;
 
-  // Choose unlit reflective glass vs warm/cool lit room interior per window!
-  let paneMat;
-  if (rnd() < litProb) {
-    if (preferOffice) {
-      paneMat = rnd() < 0.52 ? mats.windowLitOffice : (rnd() < 0.65 ? mats.windowLitModern : mats.windowLitWarm);
-    } else if (style === 'koshido') {
-      paneMat = rnd() < 0.68 ? mats.windowLitAmber : mats.windowLitWarm;
-    } else {
+  // NEVER put fine shoji grid (`windowLitAmber`) on modern glass windows — reserve it strictly
+  // for traditional wooden `koshido` lattices so all modern/ribbon/sliding windows show clean
+  // large plate glass with full 3D parallax interior room perspective!
+  const pickPaneMat = (prob) => {
+    if (rnd() < prob) {
+      if (style === 'koshido') {
+        return rnd() < 0.65 ? mats.windowLitAmber : mats.windowLitWarm;
+      }
+      if (preferOffice) {
+        const r = rnd();
+        return r < 0.38 ? mats.windowLitWarm : (r < 0.72 ? mats.windowLitModern : mats.windowLitOffice);
+      }
       const r = rnd();
-      paneMat = r < 0.48 ? mats.windowLitWarm : (r < 0.78 ? mats.windowLitModern : (r < 0.92 ? mats.windowLitAmber : mats.windowLitOffice));
+      return r < 0.52 ? mats.windowLitWarm : (r < 0.86 ? mats.windowLitModern : mats.windowLitOffice);
     }
-  } else {
-    paneMat = preferOffice ? mats.windowUnlitBlinds : mats.windowUnlit;
-  }
+    return preferOffice ? mats.windowUnlitBlinds : mats.windowUnlit;
+  };
 
-  const paneW = w - ft * (rich ? 1.4 : 1.8);
-  const paneH = h - ft * (rich ? 1.4 : 1.8);
-  const cellX = Math.abs(Math.imul(Math.round(sub.cx * 19), 73856093) ^ Math.imul(Math.round(sub.cz * 23 + sub.baseY * 37), 19349663)) & 127;
-  const cellY = Math.round(Math.min(Math.max(paneW / Math.max(paneH, 0.25), 0.4), 3.6) * 10);
+  const paneW = Math.max(0.24, w - ft * 1.6);
+  const paneH = Math.max(0.20, h - ft * 1.6);
+  const baseCellX = Math.abs(Math.imul(Math.round(sub.cx * 19), 73856093) ^ Math.imul(Math.round(sub.cz * 23 + sub.baseY * 37), 19349663)) & 127;
+
+  // Clean large-pane bays: individual 2:1–2.5:1 Japanese sliding windows stay 1 cohesive 3D room
+  // with a single thin center vertical meeting stile; only extra-wide (>3.8 m) spans split rooms.
+  const largeBays = (isRibbon || style === 'commercial')
+    ? (w >= 3.8 ? Math.max(2, Math.min(4, Math.round(w / 2.65))) : 1)
+    : (style === 'sliding' && w >= 3.8 ? 2 : 1);
+  const subPaneW = paneW / largeBays;
+  const cellY = Math.round(Math.min(Math.max(subPaneW / Math.max(paneH, 0.25), 0.4), 3.6) * 10);
+  const primaryPaneMat = pickPaneMat(litProb);
+
+  const emitGlassPanes = (zOff) => {
+    if (largeBays === 1) {
+      sub.add(primaryPaneMat, windowPaneBox(paneW, paneH, 0.016, baseCellX, cellY), 0, 0, zOff);
+      return;
+    }
+    // Coherent floor lighting across wide large-pane ribbons with subtle bay-to-bay depth variation
+    const floorLit = rnd() < litProb;
+    const bayProb = floorLit ? Math.min(0.92, litProb + 0.28) : Math.max(0.12, litProb * 0.25);
+    for (let bi = 0; bi < largeBays; bi++) {
+      const bx = -paneW * 0.5 + (bi + 0.5) * subPaneW;
+      const bMat = bi === 0 && floorLit ? primaryPaneMat : pickPaneMat(bayProb);
+      const bCellX = (baseCellX + bi * 19) & 127;
+      sub.add(bMat, windowPaneBox(subPaneW + 0.006, paneH, 0.016, bCellX, cellY), bx, 0, zOff);
+    }
+  };
 
   if (!rich) {
-    sub.addBox(fMat, w, h, 0.032, 0, 0, 0.016);
-    sub.add(paneMat, windowPaneBox(paneW, paneH, 0.016, cellX, cellY), 0, 0, 0.028);
+    sub.addBox(fMat, w, h, 0.028, 0, 0, 0.014);
+    emitGlassPanes(0.026);
     return;
   }
 
-  // 1. Recessed glass pane (1.2 cm ahead of main wall box, 5.6 cm recessed inside outer jamb!)
-  sub.add(paneMat, windowPaneBox(paneW, paneH, 0.016, cellX, cellY), 0, 0, 0.012);
+  // 1. Clean recessed large-pane glass (flush architectural look, no protruding window eaves/sills)
+  emitGlassPanes(0.010);
 
-  // 2. 4-sided protruding window casing / reveal jambs (サッシ枠)
+  // 2. Slim 4-sided flush aluminum perimeter frame (アルミサッシ)
   sub.addBox(fMat, w, ft, jambDepth, 0, h * 0.5 - ft * 0.5, jambDepth * 0.5);
   sub.addBox(fMat, w, ft, jambDepth, 0, -h * 0.5 + ft * 0.5, jambDepth * 0.5);
   sub.addBox(fMat, ft, h - ft * 2, jambDepth, -w * 0.5 + ft * 0.5, 0, jambDepth * 0.5);
   sub.addBox(fMat, ft, h - ft * 2, jambDepth, w * 0.5 - ft * 0.5, 0, jambDepth * 0.5);
 
-  // 3. Bottom protruding drip sill (水切り)
-  sub.addBox(mats.silverMetal, w + 0.08, 0.042, 0.095, 0, -h * 0.5 - 0.016, 0.048);
-
-  // 4. Sash mullions / lattice bars
-  if (style === 'commercial') {
-    const bays = w >= 1.9 ? 3 : 2;
-    for (let i = 1; i < bays; i++) {
-      const mx = -w * 0.5 + (w * i) / bays;
-      sub.addBox(fMat, 0.04, h - ft * 1.8, 0.038, mx, 0, 0.028);
-    }
-    sub.addBox(fMat, w - ft * 1.8, 0.038, 0.038, 0, h * 0.22, 0.028);
-  } else if (style === 'koshido') {
-    // Traditional protruding cedar wooden lattice (木製出格子)
-    const bars = Math.max(5, Math.round(w / 0.16));
+  // 3. Minimal slim vertical mullions aligned exactly with large plate-glass bay dividers
+  if (style === 'koshido') {
+    // Traditional protruding cedar wooden lattice (木製出格子・虫籠窓)
+    const bars = Math.max(6, Math.round(w / 0.16));
     const latticeMat = mats.woodWarm;
-    sub.addBox(latticeMat, w + 0.04, 0.04, 0.085, 0, h * 0.5 - 0.02, 0.055);
-    sub.addBox(latticeMat, w + 0.04, 0.04, 0.085, 0, -h * 0.5 + 0.02, 0.055);
-    sub.addBox(latticeMat, w, 0.032, 0.075, 0, 0, 0.052);
+    sub.addBox(latticeMat, w + 0.02, 0.036, 0.068, 0, h * 0.5 - 0.018, 0.045);
+    sub.addBox(latticeMat, w + 0.02, 0.036, 0.068, 0, -h * 0.5 + 0.018, 0.045);
     for (let i = 0; i <= bars; i++) {
       const bx = -w * 0.48 + (w * 0.96 * i) / bars;
-      sub.addBox(latticeMat, 0.028, h - 0.04, 0.035, bx, 0, 0.082);
+      sub.addBox(latticeMat, 0.024, h - 0.04, 0.032, bx, 0, 0.068);
     }
-  } else if (style === 'sliding') {
-    // Center meeting stile + inner sash step
-    sub.addBox(fMat, 0.042, h - ft * 1.8, 0.038, 0, 0, 0.03);
-    if (w >= 1.55 && h >= 1.5) {
-      // Lower balcony/garden safety rail bar across tall 1F/2F window
-      sub.addBox(mats.silverMetal, w - 0.06, 0.03, 0.03, 0, -h * 0.18, 0.062);
+  } else if (largeBays > 1) {
+    for (let i = 1; i < largeBays; i++) {
+      const mx = -paneW * 0.5 + i * subPaneW;
+      sub.addBox(fMat, 0.030, h - ft * 1.6, 0.034, mx, 0, 0.024);
     }
+  } else if ((style === 'sliding' || isRibbon || style === 'commercial') && w >= 1.75) {
+    // Classic Japanese 2-pane horizontal slider (`引き違い窓`): single thin center vertical stile
+    sub.addBox(fMat, 0.028, h - ft * 1.6, 0.030, 0, 0, 0.022);
+  }
+}
+
+/**
+ * Authentic Tokyo `雑居ビル` (zakkyo-biru) multi-tenant window composition per floor:
+ * Cleanly segments each storey with solid structural concrete piers (0.65–1.15 m) across 4 real
+ * Tokyo urban patterns (asymmetric stair-core + wide tenant bay, 2/3-bay Showa concrete rhythm,
+ * modern split-bay concrete, and floor-varying multi-tenant facades).
+ */
+function addZakkyoFloorWindows(lot, mats, rnd, {
+  wallW,
+  cx = 0,
+  cz = 0,
+  rotY = 0,
+  y,
+  floorIdx = 0,
+  pattern = 0,
+  coreSide = -1,
+  frameMat = null,
+  litProb = 0.72,
+  preferOffice = true,
+  isSide = false,
+}) {
+  const margin = isSide ? 0.68 : 0.56;
+  const avail = wallW - margin * 2;
+  if (avail < 1.6) return;
+
+  const sub = lot.subContext(cx, cz, rotY, y);
+  const put = (u, dy, w, h, pOffice = preferOffice, lProb = litProb) => {
+    if (w < 0.75) return;
+    addWindowAssembly(sub, mats, rnd, {
+      x: u,
+      y: dy,
+      z: 0,
+      w,
+      h,
+      frameMat,
+      style: w >= 2.6 ? 'ribbon' : 'sliding',
+      preferOffice: pOffice,
+      litProb: lProb,
+    });
+  };
+
+  const pMode = ((pattern % 4) + 4) % 4;
+
+  if (isSide) {
+    if (avail >= 5.2 && (pMode === 0 || pMode === 3)) {
+      // Tokyo side-alley zakkyo: wide tenant bay + concrete pier + stairwell landing window
+      const mainW = Math.min(2.55, avail * 0.36);
+      const stairW = Math.min(1.45, Math.max(1.05, avail * 0.20));
+      const pierW = Math.min(1.65, Math.max(1.05, avail * 0.22));
+      const span = mainW + pierW + stairW;
+      const uMain = coreSide < 0 ? (span * 0.5 - mainW * 0.5) : (-span * 0.5 + mainW * 0.5);
+      const uStair = coreSide < 0 ? (-span * 0.5 + stairW * 0.5) : (span * 0.5 - stairW * 0.5);
+      put(uMain, 0, mainW, 1.18, preferOffice, litProb);
+      put(uStair, 0.28, stairW, 1.02, false, litProb * 0.85);
+    } else {
+      const cols = avail >= 8.6 ? 3 : (avail >= 4.4 ? 2 : 1);
+      const pierW = 1.15;
+      const winW = cols === 1 ? Math.min(2.55, avail * 0.62) : Math.min(2.45, (avail - (cols - 1) * pierW) / cols);
+      const step = winW + pierW;
+      for (let c = 0; c < cols; c++) {
+        const u = -((cols - 1) * step) * 0.5 + c * step;
+        put(u, 0, winW, 1.14, preferOffice, litProb);
+      }
+    }
+    return;
   }
 
-  // 5. Overhead roll-up storm shutter box (シャッターボックス)
-  if (hasShutter) {
-    sub.addBox(fMat, w + 0.06, 0.165, 0.115, 0, h * 0.5 + 0.085, 0.058);
+  // Front facade patterns
+  if (avail < 3.6) {
+    put(0, 0, Math.min(2.65, avail * 0.84), floorIdx === 0 ? 1.42 : 1.22, preferOffice, litProb);
+    return;
+  }
+
+  if (pMode === 0 && avail >= 4.2) {
+    // Pattern 0: Iconic Tokyo narrow pencil zakkyo — [stair core window] | [solid pier] | [wide tenant window]
+    const coreW = Math.min(1.28, Math.max(0.98, avail * 0.21));
+    const pierW = 0.78;
+    const mainW = Math.min(3.35, avail - coreW - pierW);
+    const total = coreW + pierW + mainW;
+    const uCore = coreSide < 0 ? (-total * 0.5 + coreW * 0.5) : (total * 0.5 - coreW * 0.5);
+    const uMain = coreSide < 0 ? (total * 0.5 - mainW * 0.5) : (-total * 0.5 + mainW * 0.5);
+    put(uCore, 0.06, coreW, 1.16, false, litProb * 0.9);
+    put(uMain, 0, mainW, floorIdx === 0 ? 1.44 : 1.24, preferOffice, litProb);
+  } else if (pMode === 1) {
+    // Pattern 1: Classic Showa concrete zakkyo — 2 or 3 crisp structural column-separated horizontal windows
+    const cols = avail >= 7.0 ? 3 : 2;
+    const pierW = 0.68;
+    const winW = Math.min(2.40, (avail - (cols - 1) * pierW) / cols);
+    const step = winW + pierW;
+    const h = floorIdx === 0 ? 1.40 : 1.22;
+    for (let c = 0; c < cols; c++) {
+      const u = -((cols - 1) * step) * 0.5 + c * step;
+      put(u, 0, winW, h, preferOffice, litProb);
+    }
+  } else if (pMode === 2) {
+    // Pattern 2: Modern Tokyo concrete split-bay — generous ~2.2:1 horizontal windows with crisp concrete piers
+    const cols = avail >= 8.2 ? 3 : 2;
+    const pierW = 0.84;
+    const winW = Math.min(2.75, (avail - (cols - 1) * pierW) / cols);
+    const step = winW + pierW;
+    const h = floorIdx === 0 ? 1.48 : 1.18;
+    for (let c = 0; c < cols; c++) {
+      const u = -((cols - 1) * step) * 0.5 + c * step;
+      put(u, 0, winW, h, preferOffice, litProb);
+    }
+  } else {
+    // Pattern 3: Floor-varying multi-tenant Tokyo zakkyo (wide 2F dining/salon, asymmetric 3F+ tenant bays)
+    if (floorIdx === 0) {
+      const pierW = 0.72;
+      const winW = Math.min(2.85, (avail - pierW) * 0.5);
+      const step = winW + pierW;
+      put(-step * 0.5, 0, winW, 1.46, false, Math.min(0.92, litProb + 0.12));
+      put(step * 0.5, 0, winW, 1.46, false, Math.min(0.92, litProb + 0.12));
+    } else {
+      const pierW = 0.80;
+      const wBig = Math.min(2.85, Math.max(2.1, avail * 0.52));
+      const wSmall = Math.min(1.75, Math.max(1.15, avail - wBig - pierW));
+      const total = wBig + pierW + wSmall;
+      const flip = ((floorIdx + (coreSide > 0 ? 1 : 0)) % 2 === 0) ? 1 : -1;
+      const uBig = flip * (total * 0.5 - wBig * 0.5);
+      const uSmall = -flip * (total * 0.5 - wSmall * 0.5);
+      put(uBig, 0, wBig, 1.20, preferOffice, litProb);
+      put(uSmall, 0.04, wSmall, 1.14, !preferOffice, litProb * 0.9);
+    }
   }
 }
 
@@ -2193,7 +2332,7 @@ function addGenkanAndBalcony(lot, mats, {
   }
 }
 
-/** Populates authentic 3D recessed residential windows across front, back & side walls of an Ikkodate. */
+/** Populates authentic Japanese horizontal recessed windows (横長連窓・高窓) across all 4 walls of an Ikkodate. */
 function addIkkodateWindows(lot, mats, rnd, {
   x, z, w, d, twoStorey = true, woodFrame = false, style = 'sliding', gx = null, tier = 2,
 }) {
@@ -2201,55 +2340,58 @@ function addIkkodateWindows(lot, mats, rnd, {
   const fMat = woodFrame ? mats.woodDark : mats.darkMetal;
   const zFront = z + d * 0.5;
   const zBack = z - d * 0.5;
+  const horizStyle = style === 'koshido' ? 'koshido' : 'ribbon';
 
-  // 1F street-facing living room window (positioned away from Genkan door `gx`)
-  const win1X = gx !== null ? (gx > x ? x - w * 0.24 : x + w * 0.24) : x - w * 0.2;
+  // 1F street-facing wide horizontal living-room window (aspect ~2.3:1, positioned away from Genkan door `gx`)
+  const win1X = gx !== null ? (gx > x ? x - w * 0.22 : x + w * 0.22) : x - w * 0.16;
   if (w >= 2.6) {
     addWindowAssembly(lot, mats, rnd, {
-      x: win1X, y: 1.56, z: zFront, w: Math.min(1.86, w * 0.42), h: 1.38,
-      frameMat: fMat, style, hasShutter: rich && style === 'sliding', litProb: 0.58, rich,
+      x: win1X, y: 1.66, z: zFront, w: Math.min(2.65, w * 0.48), h: 1.08,
+      frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: rich && style === 'sliding', litProb: 0.58, rich,
     });
   }
 
   if (twoStorey) {
-    const offsets = w >= 4.6 ? [-w * 0.25, w * 0.25] : [0];
+    // 2F spaced individual horizontal 2-pane windows (~2.2:1) separated by solid wall pier
+    const offsets = w >= 5.2 ? [-w * 0.26, w * 0.26] : [0];
+    const w2 = offsets.length === 2 ? Math.min(2.10, w * 0.36) : Math.min(2.45, w * 0.56);
     for (const dx of offsets) {
       addWindowAssembly(lot, mats, rnd, {
-        x: x + dx, y: 4.38, z: zFront, w: Math.min(1.56, w * 0.36), h: 1.18,
-        frameMat: fMat, style, hasShutter: rich && style === 'sliding' && rnd() < 0.65, litProb: 0.52, rich,
+        x: x + dx, y: 4.46, z: zFront, w: w2, h: 0.92,
+        frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.52, rich,
       });
     }
   }
 
-  // Side & rear elevation windows on every exterior wall across all tiers
+  // Side & rear elevation spaced Japanese horizontal windows (aspect ~2.3:1 - 2.6:1)
   if (d >= 3.0) {
-    const sideW1 = Math.min(1.18, d * 0.32);
-    const sideW2 = Math.min(1.24, d * 0.34);
+    const sideW1 = Math.min(2.15, d * 0.36);
+    const sideW2 = Math.min(2.25, d * 0.38);
     for (const sx of [-1, 1]) {
       const sideX = x + sx * w * 0.5;
       const sideRot = sx * Math.PI * 0.5;
       addWindowAssembly(lot, mats, rnd, {
-        x: sideX, y: 1.62, z: z + d * 0.14, w: sideW1, h: 0.92, rotY: sideRot,
-        frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.45, rich,
+        x: sideX, y: 1.88, z: z + d * 0.10, w: sideW1, h: 0.84, rotY: sideRot,
+        frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.45, rich,
       });
       if (twoStorey && tier >= 1) {
         addWindowAssembly(lot, mats, rnd, {
-          x: sideX, y: 4.38, z: z - d * 0.16, w: sideW2, h: 1.04, rotY: sideRot,
-          frameMat: fMat, style: 'sliding', hasShutter: false, litProb: 0.48, rich,
+          x: sideX, y: 4.56, z: z - d * 0.10, w: sideW2, h: 0.86, rotY: sideRot,
+          frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.48, rich,
         });
       }
     }
   }
   if (w >= 2.6) {
-    const backW = Math.min(1.38, w * 0.36);
+    const backW = Math.min(2.20, w * 0.44);
     addWindowAssembly(lot, mats, rnd, {
-      x: x + w * 0.16, y: 1.58, z: zBack, w: backW, h: 1.02, rotY: Math.PI,
-      frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.40, rich,
+      x: x + w * 0.10, y: 1.86, z: zBack, w: backW, h: 0.86, rotY: Math.PI,
+      frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.40, rich,
     });
     if (twoStorey) {
       addWindowAssembly(lot, mats, rnd, {
-        x: x - w * 0.2, y: 4.35, z: zBack, w: backW, h: 1.05, rotY: Math.PI,
-        frameMat: fMat, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
+        x: x - w * 0.10, y: 4.52, z: zBack, w: backW, h: 0.88, rotY: Math.PI,
+        frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.42, rich,
       });
     }
   }
@@ -2303,7 +2445,7 @@ export function buildKirizumaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const gx = hx + driveSide * (w * 0.26);
   addIkkodateWindows(lot, mats, rnd, { x: hx, z: hz, w, d, twoStorey: true, gx, tier });
   addWindowAssembly(lot, mats, rnd, {
-    x: wingX, y: 1.62, z: wingZ + wingD * 0.5, w: Math.min(1.9, wingW * 0.62), h: 1.36,
+    x: wingX, y: 1.68, z: wingZ + wingD * 0.5, w: Math.min(2.45, wingW * 0.74), h: 1.02,
     frameMat: mats.woodDark, style: 'sliding', hasShutter: true, litProb: 0.62,
   });
 
@@ -2373,17 +2515,17 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const zB = hz - 0.15;
   for (const dy of [4.1, 4.65]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: xB, y: dy, z: zB + dB * 0.5, w: Math.min(1.5, wB * 0.65), h: 0.36,
+      x: xB, y: dy, z: zB + dB * 0.5, w: Math.min(1.95, wB * 0.74), h: 0.36,
       frameMat: mats.silverMetal, style: 'slit', hasShutter: false, litProb: 0.55, rich,
     });
   }
   addWindowAssembly(lot, mats, rnd, {
-    x: xB, y: 4.12, z: zB - dB * 0.5, w: Math.min(1.25, wB * 0.52), h: 0.96, rotY: Math.PI,
-    frameMat: mats.silverMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
+    x: xB, y: 4.32, z: zB - dB * 0.5, w: Math.min(1.95, wB * 0.70), h: 0.72, rotY: Math.PI,
+    frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: xB + driveSide * wB * 0.5, y: 4.12, z: zB, w: 1.15, h: 0.96, rotY: driveSide * Math.PI * 0.5,
-    frameMat: mats.silverMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
+    x: xB + driveSide * wB * 0.5, y: 4.32, z: zB, w: Math.min(2.65, dB * 0.52), h: 0.74, rotY: driveSide * Math.PI * 0.5,
+    frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
   });
   lot.addBox(mats.woodWarm, 1.85, 2.75, 0.26, xB, 1.54, hz + d * 0.44 - 0.12);
 
@@ -2487,24 +2629,23 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const rich = tier >= 2;
   const zFront = hz + d * 0.5;
   const zBack = hz - d * 0.5;
-  for (const wy of [h1 + 1.45, h1 + 4.35]) {
+  // Clean spaced horizontal windows on 2F & 3F (with solid wall margins at corners)
+  for (const wy of [h1 + 1.52, h1 + 4.42]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: -w * 0.22, y: wy, z: zFront, w: 1.42, h: 1.24,
-      frameMat: mats.darkMetal, style: 'sliding', hasShutter: rich && wy < h1 + 2.5, litProb: 0.56, rich,
+      x: 0, y: wy, z: zFront, w: Math.min(2.65, w * 0.56), h: 1.04,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.56, rich,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: w * 0.26, y: wy + 0.18, z: zFront, w: 0.72, h: 0.92,
-      frameMat: mats.silverMetal, style: 'slit', hasShutter: false, litProb: 0.48, rich,
-    });
-    addWindowAssembly(lot, mats, rnd, {
-      x: 0, y: wy, z: zBack, w: Math.min(1.36, w * 0.38), h: 1.04, rotY: Math.PI,
+      x: 0, y: wy + 0.04, z: zBack, w: Math.min(2.35, w * 0.50), h: 0.90, rotY: Math.PI,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
     });
     for (const sx of [-1, 1]) {
-      addWindowAssembly(lot, mats, rnd, {
-        x: sx * w * 0.5, y: wy, z: hz, w: 1.12, h: 0.96, rotY: sx * Math.PI * 0.5,
-        frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
-      });
+      for (const dz of [-d * 0.22, d * 0.22]) {
+        addWindowAssembly(lot, mats, rnd, {
+          x: sx * w * 0.5, y: wy + 0.08, z: hz + dz, w: Math.min(2.05, d * 0.28), h: 0.84, rotY: sx * Math.PI * 0.5,
+          frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
+        });
+      }
     }
   }
 
@@ -2575,29 +2716,27 @@ export function buildMachiyaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
       lot.addBox(mats.woodWarm, 0.025, 1.9, 0.04, driveSide * (w * 0.24) + kx, 1.32, hz + d * 0.5 + 0.075);
     }
   }
-  // 2F Koshido shoji windows
-  for (const dx of [-w * 0.24, w * 0.24]) {
-    addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: 0.22 + h1 + 1.28, z: hz - 0.12 + (d - 0.5) * 0.5, w: 1.58, h: 1.05,
-      frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.52, rich,
-    });
-  }
+  // 2F authentic low-slung Kyoto/Osaka Machiya Koshido/Mushiko lattice windows (wide horizontal proportion)
+  addWindowAssembly(lot, mats, rnd, {
+    x: 0, y: 0.22 + h1 + 1.32, z: hz - 0.12 + (d - 0.5) * 0.5, w: Math.min(3.8, (w - 0.3) * 0.68), h: 0.92,
+    frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.54, rich,
+  });
   // Rear & side windows on Machiya
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 1.56, z: hz - d * 0.5, w: 1.48, h: 1.08, rotY: Math.PI,
+    x: 0, y: 1.64, z: hz - d * 0.5, w: Math.min(2.4, w * 0.48), h: 0.88, rotY: Math.PI,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 0.22 + h1 + 1.28, z: hz - 0.12 - (d - 0.5) * 0.5, w: 1.38, h: 0.98, rotY: Math.PI,
+    x: 0, y: 0.22 + h1 + 1.32, z: hz - 0.12 - (d - 0.5) * 0.5, w: Math.min(2.4, (w - 0.3) * 0.50), h: 0.84, rotY: Math.PI,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.44, rich,
   });
   for (const sx of [-1, 1]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * w * 0.5, y: 1.62, z: hz, w: 1.15, h: 0.94, rotY: sx * Math.PI * 0.5,
+      x: sx * w * 0.5, y: 1.78, z: hz, w: Math.min(2.2, d * 0.42), h: 0.78, rotY: sx * Math.PI * 0.5,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.42, rich,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * (w - 0.3) * 0.5, y: 0.22 + h1 + 1.28, z: hz - 0.12, w: 1.12, h: 0.92, rotY: sx * Math.PI * 0.5,
+      x: sx * (w - 0.3) * 0.5, y: 0.22 + h1 + 1.34, z: hz - 0.12, w: Math.min(2.2, (d - 0.5) * 0.44), h: 0.76, rotY: sx * Math.PI * 0.5,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.44, rich,
     });
   }
@@ -2659,36 +2798,36 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   // Architectural windows on front wing, courtyard terrace, and all side/rear walls!
   const rich = tier >= 2;
   addWindowAssembly(lot, mats, rnd, {
-    x: legX, y: 2.15, z: legZ + legD * 0.5, w: Math.min(2.1, legW * 0.72), h: 0.48,
-    frameMat: mats.darkMetal, style: 'slit', hasShutter: false, litProb: 0.58, rich,
+    x: legX, y: 2.15, z: legZ + legD * 0.5, w: Math.min(2.55, legW * 0.78), h: 0.52,
+    frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.58, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: legX - driveSide * legW * 0.5, y: 1.75, z: legZ, w: Math.min(1.18, legD * 0.45), h: 0.96, rotY: -driveSide * Math.PI * 0.5,
-    frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.46, rich,
+    x: legX - driveSide * legW * 0.5, y: 1.98, z: legZ, w: Math.min(2.15, legD * 0.64), h: 0.68, rotY: -driveSide * Math.PI * 0.5,
+    frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.46, rich,
   });
   const terraceX = driveSide * (w * 0.18);
   addWindowAssembly(lot, mats, rnd, {
-    x: terraceX, y: 1.58, z: backZ + backD * 0.5, w: Math.min(2.2, w * 0.36), h: 1.85,
+    x: terraceX, y: 1.58, z: backZ + backD * 0.5, w: Math.min(2.65, w * 0.42), h: 1.65,
     frameMat: mats.darkMetal, style: 'sliding', hasShutter: rich, litProb: 0.65, rich,
   });
   for (const dx of [-w * 0.25, w * 0.25]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: 4.42, z: backZ + backD * 0.5, w: 1.54, h: 1.12,
-      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.5, rich,
+      x: dx, y: 4.46, z: backZ + backD * 0.5, w: Math.min(2.25, w * 0.34), h: 0.94,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.52, rich,
     });
   }
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 1.62, z: backZ - backD * 0.5, w: Math.min(1.42, w * 0.32), h: 1.04, rotY: Math.PI,
-    frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
+    x: 0, y: 1.88, z: backZ - backD * 0.5, w: Math.min(2.8, w * 0.52), h: 0.78, rotY: Math.PI,
+    frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 4.42, z: backZ - backD * 0.5, w: Math.min(1.42, w * 0.32), h: 1.04, rotY: Math.PI,
-    frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
+    x: 0, y: 4.52, z: backZ - backD * 0.5, w: Math.min(3.2, w * 0.58), h: 0.80, rotY: Math.PI,
+    frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
   });
   for (const sx of [-1, 1]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * w * 0.5, y: 4.42, z: backZ, w: Math.min(1.24, backD * 0.42), h: 1.02, rotY: sx * Math.PI * 0.5,
-      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
+      x: sx * w * 0.5, y: 4.54, z: backZ, w: Math.min(2.2, backD * 0.60), h: 0.74, rotY: sx * Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
     });
   }
 
@@ -3246,12 +3385,14 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
   if (twoStorey) {
     const h2 = 3.25;
     lot.add(mats.commUpperLight, box(bw, h2, bd, 3.0, 3.25), 0, h1 + h2 * 0.5, bz);
-    const cols = Math.max(2, Math.floor((bw - 1.2) / 2.8));
+    const cols = Math.max(2, Math.min(3, Math.floor((bw - 1.2) / 3.6)));
+    const span = (bw - 1.4) / cols;
+    const winW = Math.min(2.45, span - 1.05);
     for (let c = 0; c < cols; c++) {
-      const wx = -((cols - 1) * 2.75) * 0.5 + c * 2.75;
+      const wx = -((cols - 1) * span) * 0.5 + c * span;
       addWindowAssembly(lot, mats, rnd, {
-        x: wx, y: h1 + 1.68, z: frontZ, w: 2.1, h: 1.42,
-        frameMat: mats.darkMetal, style: 'commercial', preferOffice: true, litProb: 0.62,
+        x: wx, y: h1 + 1.72, z: frontZ, w: winW, h: 1.08,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.64,
       });
     }
     topY += h2;
@@ -3323,17 +3464,13 @@ export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = t
     roomDepth: Math.min(bd - 0.9, 3.4),
   });
 
-  // 2F traditional Machiya plaster/timber facade + 3D Koshido lattice windows!
+  // 2F traditional Machiya plaster/timber facade + wide horizontal Koshido lattice strip (`連格子`)
   const wall2F = rnd() < 0.55 ? mats.washikiLower : mats.shikkuiWall;
   lot.add(wall2F, box(bw - 0.2, h2, bd - 0.4, 3.0, 2.95), 0, h1 + h2 * 0.5, bz - 0.15);
-  const cols2F = bw >= 6.8 ? 2 : 1;
-  for (let c = 0; c < cols2F; c++) {
-    const wx = cols2F === 1 ? 0 : (c === 0 ? -bw * 0.24 : bw * 0.24);
-    addWindowAssembly(lot, mats, rnd, {
-      x: wx, y: h1 + 1.48, z: bz - 0.15 + (bd - 0.4) * 0.5, w: 1.72, h: 1.18,
-      frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.58,
-    });
-  }
+  addWindowAssembly(lot, mats, rnd, {
+    x: 0, y: h1 + 1.54, z: bz - 0.15 + (bd - 0.4) * 0.5, w: Math.min(bw - 1.0, bw * 0.74), h: 0.96,
+    frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.60,
+  });
 
   // Clay kawara lean-to eave (一文字瓦庇) + carved/framed wooden fascia signboard above eave!
   buildLeanToEave(lot, mats, {
@@ -3427,25 +3564,23 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
     lot.addStrut(mats.darkMetal, [ax, 2.28, frontZ + 0.02], [ax, 2.68, frontZ + 1.08], 0.035);
   }
 
-  // Upper-storey 3D recessed commercial windows (front + side return bays -> zero sliced windows!)
-  const cols = Math.max(2, Math.min(3, Math.floor((bw - 0.7) / 2.55)));
-  const baySpan = (bw - 1.1) / cols;
-  const winW = Math.min(2.15, baySpan - 0.42);
+  // Upper-storey Tokyo zakkyo-biru window composition (varied per building with clear concrete piers)
+  const ribbonFrame = (signSeed % 3 !== 0) ? mats.darkMetal : mats.silverMetal;
+  const zakkyoPattern = Math.abs(signSeed) % 4;
+  const zakkyoCoreSide = (signSeed % 2 === 0) ? -1 : 1;
   for (let f = 0; f < upperStoreys; f++) {
-    const wy = h1 + 1.62 + f * floorH;
-    for (let c = 0; c < cols; c++) {
-      const wx = -((cols - 1) * baySpan) * 0.5 + c * baySpan;
-      addWindowAssembly(lot, mats, rnd, {
-        x: wx, y: wy, z: frontZ, w: winW, h: 1.52,
-        frameMat: mats.darkMetal, style: 'commercial', preferOffice: true, litProb: 0.56,
-      });
-    }
+    const wy = h1 + 1.64 + f * floorH;
+    addZakkyoFloorWindows(lot, mats, rnd, {
+      wallW: bw, cx: 0, cz: frontZ, rotY: 0, y: wy,
+      floorIdx: f, pattern: zakkyoPattern, coreSide: zakkyoCoreSide,
+      frameMat: ribbonFrame, litProb: 0.64, preferOffice: f >= 1, isSide: false,
+    });
     if (detail) {
-      // Side corner windows visible along cross-streets & building gaps
       for (const sx of [-1, 1]) {
-        addWindowAssembly(lot, mats, rnd, {
-          x: sx * bw * 0.5, y: wy, z: bz + bd * 0.24, w: 1.68, h: 1.48, rotY: sx * Math.PI * 0.5,
-          frameMat: mats.darkMetal, style: 'commercial', preferOffice: true, litProb: 0.48,
+        addZakkyoFloorWindows(lot, mats, rnd, {
+          wallW: bd, cx: sx * bw * 0.5, cz: bz, rotY: sx * Math.PI * 0.5, y: wy + 0.04,
+          floorIdx: f, pattern: zakkyoPattern, coreSide: sx * zakkyoCoreSide,
+          frameMat: ribbonFrame, litProb: 0.56, preferOffice: f >= 1, isSide: true,
         });
       }
     }
@@ -3553,19 +3688,19 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
   lot.addBox(awning, bw - 0.2, 0.08, 1.15, 0, 2.82, frontZ + 0.56, 0.25, 0, 0);
   lot.addBox(awning, 1.15, 0.08, sideW + 0.2, bw * 0.5 + 0.54, 2.82, bd * 0.08, 0, 0, -0.25);
 
-  // 2F residential/cafe upper floor with real 3D casement windows & clay hipped roof + gutters!
+  // 2F Kissaten spaced horizontal windows (~2.2:1) separated by clear solid wall piers
   lot.addBox(mats.concrete, bw + 0.1, 0.14, bd + 0.1, 0, h1 + 0.02, 0);
   lot.add(wall2F, box(bw - 0.25, h2, bd - 0.25, 3.2, 3.05), 0, h1 + h2 * 0.5, 0);
-  for (const dx of [-bw * 0.24, bw * 0.24]) {
+  for (const dx of [-bw * 0.25, bw * 0.25]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: h1 + 1.52, z: (bd - 0.25) * 0.5, w: 1.62, h: 1.25,
-      frameMat: mats.woodDark, style: 'sliding', hasShutter: false, litProb: 0.64,
+      x: dx, y: h1 + 1.56, z: (bd - 0.25) * 0.5, w: Math.min(2.35, bw * 0.34), h: 1.04,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.66,
     });
   }
-  for (const dz of [-bd * 0.22, bd * 0.22]) {
+  for (const dz of [-bd * 0.24, bd * 0.24]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: (bw - 0.25) * 0.5, y: h1 + 1.52, z: dz, w: 1.48, h: 1.22, rotY: Math.PI * 0.5,
-      frameMat: mats.woodDark, style: 'sliding', hasShutter: false, litProb: 0.58,
+      x: (bw - 0.25) * 0.5, y: h1 + 1.56, z: dz, w: Math.min(2.45, bd * 0.32), h: 1.04, rotY: Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.60,
     });
   }
 
@@ -4821,17 +4956,18 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
     shutterMat: mats.darkMetal, withFascia: false, roomDepth: Math.min(bd - 0.9, 4.4),
   });
 
-  // 1F Corner Pilaster Trim & Cross-Street Return Windows
+  // 1F Corner Pilaster Trim & Spaced Horizontal Cross-Street Return Windows (clear solid pier between)
+  const side1FW = Math.min(2.65, Math.max(2.0, bd * 0.28));
   for (const sx of [-1, 1]) {
     const trimM = styleId === 1 ? (mats.ivoryStone ?? mats.concrete) : mats.archGoldTrim;
     lot.addBox(trimM, styleId === 1 ? 0.36 : 0.065, h1 - 0.2, 0.10, sx * (bw * 0.5 - 0.28), h1 * 0.5, frontZ + 0.05);
     lot.addBox(mats.concrete, 0.08, 0.24, bd + 0.06, sx * (bw * 0.5 + 0.02), 0.12, bz);
-    for (const szOff of [-bd * 0.26, bd * 0.22]) {
+    for (const szOff of [-bd * 0.25, bd * 0.25]) {
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * bw * 0.5, y: 2.02, z: bz + szOff, w: 2.08, h: 1.68, rotY: sx * Math.PI * 0.5,
-        frameMat: styleId === 2 ? mats.woodWarm : mats.archGoldTrim,
-        style: (shopKind === 'pharmacy' || styleId === 0) ? 'commercial' : 'koshido',
-        preferOffice: false, litProb: 0.82,
+        x: sx * bw * 0.5, y: 2.18, z: bz + szOff, w: side1FW, h: 1.12, rotY: sx * Math.PI * 0.5,
+        frameMat: styleId === 2 ? mats.woodWarm : mats.darkMetal,
+        style: styleId === 2 ? 'koshido' : 'sliding',
+        preferOffice: false, litProb: 0.80,
       });
     }
   }
@@ -4996,15 +5132,8 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
         lot.addBox(mats.archGoldTrim, 0.06, hUpper, 0.20, fx, h1 + hUpper * 0.5, frontZ + 0.10);
       }
     } else if (styleId === 1) {
-      // Taisho-Roman Heritage Brick & Carved Limestone Quoins (`はり重 / 北極星`)
-      upperWinStartFloor = 0; // All upper floors get classical arched stone windows!
-      const quoinM = mats.ivoryStone ?? mats.concrete;
-      for (const sx of [-1, 1]) {
-        for (let qy = h1 + 0.35; qy < totalH - 0.3; qy += 0.68) {
-          const qw = ((Math.round(qy * 3) % 2) === 0) ? 0.62 : 0.42;
-          lot.add(quoinM, box(qw, 0.30, 0.18, 1.0, 0.30), sx * (bw * 0.5 - qw * 0.5 + 0.04), qy, frontZ + 0.08);
-        }
-      }
+      // Clean Showa/Modernist mortar-plaster commercial facade (`はり重 / 北極星`)
+      upperWinStartFloor = 0;
     } else if (styleId === 2) {
       // Modernist Kengo-Kuma Horizontal & Vertical Cedar Louver Facade (`宇治茶 辻利 / 割烹`)
       upperWinStartFloor = Math.min(2, upperStoreys);
@@ -5044,36 +5173,30 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
     }
   }
 
-  // 5. Populate Upper Commercial Windows (Front `upperWinStartFloor..top` + Full Cross-Street Side Elevations!)
-  const cols = Math.max(2, Math.min(4, Math.floor((bw - 0.9) / 2.48)));
-  const baySpan = (bw - 1.2) / cols;
-  const winW = Math.min(2.12, baySpan - 0.36);
+  // 5. Populate Upper Commercial Windows: Authentic Tokyo Zakkyo-Biru Multi-Tenant Proportions & Piers
+  const cols = bw >= 10.6 ? 3 : (bw >= 6.4 ? 2 : 1);
+  const baySpan = (bw - 1.3) / cols;
+  const zakkyoPattern = (seq + styleId) % 4;
+  const zakkyoCoreSide = (seq % 2 === 0) ? -1 : 1;
 
   for (let f = 0; f < upperStoreys; f++) {
-    const wy = h1 + (f + 0.50) * floorH;
+    const wy = h1 + (f + 0.54) * floorH;
     if (f >= upperWinStartFloor) {
-      for (let c = 0; c < cols; c++) {
-        const wx = -((cols - 1) * baySpan) * 0.5 + c * baySpan;
-        addWindowAssembly(lot, mats, rnd, {
-          x: wx, y: wy, z: frontZ, w: winW, h: styleId === 1 ? 1.88 : 2.06,
-          frameMat: styleId === 1 ? mats.woodDark : (f % 2 === 0 ? mats.darkMetal : mats.archGoldTrim),
-          style: 'commercial', preferOffice: f >= 3, litProb: 0.78,
-        });
-        // Carved stone semicircular arch eyebrow above 2F/3F Taisho-Roman heritage brick windows!
-        if (styleId === 1 && f <= 1) {
-          lot.add(mats.ivoryStone ?? mats.concrete, box(winW + 0.24, 0.26, 0.18, 1.5, 0.26), wx, wy + 1.08, frontZ + 0.09);
-        }
-      }
+      const fFrame = styleId === 0 ? mats.archGoldTrim : (styleId === 3 ? mats.silverMetal : mats.darkMetal);
+      addZakkyoFloorWindows(lot, mats, rnd, {
+        wallW: bw, cx: 0, cz: frontZ, rotY: 0, y: wy,
+        floorIdx: f, pattern: zakkyoPattern, coreSide: zakkyoCoreSide,
+        frameMat: fFrame, litProb: 0.78, preferOffice: f >= 1, isSide: false,
+      });
     }
-    // Cross-street side return elevations
+    // Cross-street side elevations: Tokyo zakkyo rhythm with crisp solid concrete piers
+    const sideFrame = styleId === 3 ? mats.silverMetal : mats.darkMetal;
     for (const sx of [-1, 1]) {
-      for (const szOff of [-bd * 0.24, bd * 0.24]) {
-        addWindowAssembly(lot, mats, rnd, {
-          x: sx * bw * 0.5, y: wy, z: bz + szOff, w: 2.05, h: 1.92, rotY: sx * Math.PI * 0.5,
-          frameMat: styleId === 1 ? mats.woodDark : mats.darkMetal,
-          style: 'commercial', preferOffice: f >= 2, litProb: 0.72,
-        });
-      }
+      addZakkyoFloorWindows(lot, mats, rnd, {
+        wallW: bd, cx: sx * bw * 0.5, cz: bz, rotY: sx * Math.PI * 0.5, y: wy,
+        floorIdx: f, pattern: zakkyoPattern, coreSide: sx * zakkyoCoreSide,
+        frameMat: sideFrame, litProb: 0.72, preferOffice: f >= 1, isSide: true,
+      });
     }
   }
 

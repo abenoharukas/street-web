@@ -192,50 +192,27 @@ export function createWallCladdingPBR({
           rField[idx] = inCaulk ? 0.92 : (0.72 + (hash2(x, y, seed + 5) - 0.5) * 0.08);
         }
       }
-    } else if (style === 'tile' || style === 'comm_tile') {
-      // Japanese 二丁掛磁器質タイル (staggered for residential, stacked/staggered for commercial)
-      const tw = 32;
-      const th = style === 'comm_tile' ? 12 : 10;
-      const staggered = style === 'tile';
-      // Mortar grout base
-      g.fillStyle = rgbShift(baseHex, -26);
-      g.fillRect(0, 0, w, h);
-
-      const rows = Math.ceil(h / th);
-      const cols = Math.ceil(w / tw) + 1;
-      for (let r = 0; r < rows; r++) {
-        const off = staggered ? (r % 2) * (tw / 2) : 0;
-        for (let c = -1; c < cols; c++) {
-          const tx = c * tw + off;
-          const ty = r * th;
-          const jitter = (hash2(c + 10, r, seed) - 0.5) * 16;
-          const warmShift = (hash2(c + 33, r + 7, seed) - 0.5) * 6;
-          g.fillStyle = rgbShift(baseHex, jitter, warmShift, 0, -warmShift * 0.5);
-          g.fillRect(tx + 1, ty + 1, tw - 2, th - 2);
-          g.fillStyle = 'rgba(255,255,255,0.08)';
-          g.fillRect(tx + 1, ty + 1, tw - 2, 1);
+    } else if (style === 'tile' || style === 'comm_tile' || style === 'concrete') {
+      // Smooth Japanese architectural cast concrete / troweled grey mortar wall (`打放しコンクリート・モルタル壁`)
+      // Zero small ceramic tiles or tiny brick grids: clean mineral grain + subtle large-format formwork tone.
+      for (let py = 0; py < h; py += 8) {
+        for (let px = 0; px < w; px += 8) {
+          const coarse = (hash2(px >> 5, py >> 5, seed + 7) - 0.5) * 10;
+          const fine = (hash2(px >> 3, py >> 3, seed) - 0.5) * 6;
+          g.fillStyle = rgbShift(baseHex, coarse + fine);
+          g.fillRect(px, py, 8, 8);
         }
       }
-
-      if (style === 'comm_tile' && accentHex !== null) {
-        g.fillStyle = rgbShift(accentHex, -6);
-        g.fillRect(0, 0, w, 14);
-        g.fillStyle = 'rgba(0,0,0,0.16)';
-        g.fillRect(0, 14, w, 2);
-      }
+      // Subtle horizontal floor-pour shadow seam at bottom edge only (no brick grid)
+      g.fillStyle = 'rgba(0,0,0,0.08)';
+      g.fillRect(0, h - 2, w, 2);
 
       for (let y = 0; y < h; y++) {
-        const r = Math.floor(y / th);
-        const ly = y - r * th;
-        const off = staggered ? (r % 2) * (tw / 2) : 0;
-        const inBand = style === 'comm_tile' && accentHex !== null && y < 14;
         for (let x = 0; x < w; x++) {
-          const lx = ((x - off) % tw + tw) % tw;
-          const isGrout = !inBand && (lx < 1 || lx >= tw - 1 || ly < 1 || ly >= th - 1);
           const idx = y * w + x;
-          const pillow = isGrout ? 0.12 : 0.85 + Math.sin((lx / tw) * Math.PI) * 0.08;
-          hField[idx] = inBand ? 0.92 : pillow + (hash2(x, y, seed) - 0.5) * 0.03;
-          rField[idx] = isGrout ? 0.94 : (style === 'comm_tile' ? 0.46 : 0.54) + (hash2(x >> 1, y >> 1, seed + 9) - 0.5) * 0.1;
+          const mineral = (hash2(x >> 2, y >> 2, seed) - 0.5) * 0.10 + (hash2(x, y, seed + 13) - 0.5) * 0.05;
+          hField[idx] = y >= h - 2 ? 0.42 : 0.72 + mineral;
+          rField[idx] = 0.86 + (hash2(x >> 1, y >> 1, seed + 23) - 0.5) * 0.08;
         }
       }
     } else if (style === 'wood_warm' || style === 'yakisugi') {
@@ -294,55 +271,52 @@ export function createWallCladdingPBR({
     g.fillRect(0, h - 18, w, 18);
   });
 
-  const strength = style === 'plaster' ? 1.3 : (style === 'siding' ? 2.4 : 2.7);
+  const strength = (style === 'plaster' || style === 'concrete' || style === 'tile' || style === 'comm_tile') ? 1.15 : (style === 'siding' ? 2.1 : 2.5);
   const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength, repeat: true });
   return { map, normalMap, roughnessMap };
 }
 
 /**
- * Concrete block wall (ブロック塀) 256x256 PBR set for residential lot boundaries.
+ * Poured architectural concrete retaining & perimeter wall (`コンクリート擁壁`) 256x256 PBR set.
+ * Smooth cast grey concrete with soft vertical formwork seams & base weathering (zero small brick grids).
  */
 export function createBlockWallPBR(baseHex = 0x9b9890) {
   const S = 256;
   const hField = new Float32Array(S * S);
   const rField = new Float32Array(S * S);
-  const bw = 64;
-  const bh = 32;
 
   const map = makeCanvasTexture(S, S, (g, w, h) => {
-    g.fillStyle = rgbShift(baseHex, -22);
-    g.fillRect(0, 0, w, h);
-    for (let r = 0; r < h / bh; r++) {
-      const off = (r % 2) * (bw / 2);
-      for (let c = -1; c < w / bw + 1; c++) {
-        const jitter = (hash2(c + 5, r, 41) - 0.5) * 14;
-        g.fillStyle = rgbShift(baseHex, jitter);
-        g.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
+    for (let py = 0; py < h; py += 8) {
+      for (let px = 0; px < w; px += 8) {
+        const coarse = (hash2(px >> 5, py >> 5, 41) - 0.5) * 11;
+        const fine = (hash2(px >> 3, py >> 3, 73) - 0.5) * 6;
+        g.fillStyle = rgbShift(baseHex, coarse + fine);
+        g.fillRect(px, py, 8, 8);
       }
     }
-    // Base dampness & moss weathering
+    // Clean monolithic formwork vertical control seam every 128 px
+    g.fillStyle = 'rgba(0,0,0,0.12)';
+    g.fillRect(0, 0, 2, h);
+    g.fillRect(128, 0, 2, h);
+    // Base dampness & soft rain weathering
     const grad = g.createLinearGradient(0, h - 56, 0, h);
-    grad.addColorStop(0, 'rgba(52,62,45,0)');
-    grad.addColorStop(1, 'rgba(42,54,36,0.34)');
+    grad.addColorStop(0, 'rgba(46,50,44,0)');
+    grad.addColorStop(1, 'rgba(38,44,36,0.28)');
     g.fillStyle = grad;
     g.fillRect(0, h - 56, w, 56);
   });
 
   for (let y = 0; y < S; y++) {
-    const r = Math.floor(y / bh);
-    const ly = y - r * bh;
-    const off = (r % 2) * (bw / 2);
     for (let x = 0; x < S; x++) {
-      const lx = ((x - off) % bw + bw) % bw;
-      const joint = lx < 2 || lx >= bw - 2 || ly < 2 || ly >= bh - 2;
-      const grit = (hash2(x, y, 77) - 0.5) * 0.18;
+      const joint = (x < 2 || (x >= 128 && x < 130));
+      const grit = (hash2(x >> 1, y >> 1, 77) - 0.5) * 0.12;
       const idx = y * S + x;
-      hField[idx] = (joint ? 0.18 : 0.82) + grit;
-      rField[idx] = joint ? 0.96 : 0.88 + grit * 0.2;
+      hField[idx] = (joint ? 0.42 : 0.78) + grit;
+      rField[idx] = joint ? 0.94 : 0.88 + grit * 0.15;
     }
   }
 
-  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 3.0, repeat: true });
+  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 1.35, repeat: true });
   return { map, normalMap, roughnessMap };
 }
 

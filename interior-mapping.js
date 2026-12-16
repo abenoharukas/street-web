@@ -443,6 +443,9 @@ export function applyInteriorMapping(material, variant = 'living_warm') {
     const emitFn = buildRoomEmissionFn(modeId);
     material.emissiveNode = emitFn();
   }
+  const prevCacheKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () =>
+    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|im:${modeId}`;
   material.needsUpdate = true;
   return material;
 }
@@ -484,6 +487,9 @@ export function applyShopInteriorMapping(material, variant = 'kissaten') {
     material.colorNode = albedoFn();
     material.emissiveNode = emitFn();
   }
+  const prevCacheKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () =>
+    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|shop-im:${roomMode}:${material.emissiveMap ? 1 : 0}`;
   material.needsUpdate = true;
   return material;
 }

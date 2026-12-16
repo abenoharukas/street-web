@@ -633,8 +633,8 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     stdPbr(`house_dark_${i}`, createWallCladdingPBR({ baseHex: d.hex, style: 'siding', seed: 401 + i * 71 }), { metalness: 0.08 }),
   );
 
-  const houseTileWalls = [0xb59b84, 0x9c826e].map((hex, i) =>
-    stdPbr(`house_tile_${i}`, createWallCladdingPBR({ baseHex: hex, style: 'tile', seed: 607 + i * 43 })),
+  const houseTileWalls = [0xc9c4bc, 0xb2ada4].map((hex, i) =>
+    stdPbr(`house_tile_${i}`, createWallCladdingPBR({ baseHex: hex, style: 'concrete', seed: 607 + i * 43 })),
   );
   const woodAccentWall = stdPbr(
     'wood_accent_wall',
@@ -649,18 +649,18 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     createWallCladdingPBR({ baseHex: 0xf1ece1, style: 'plaster', seed: 941 }),
   );
 
-  // 2. Commercial Upper-Storey Porcelain Tile Claddings
+  // 2. Commercial Upper-Storey Architectural Concrete & Mortar Plaster Walls (`水泥灰墙・モルタル仕上げ`)
   const commPalette = [
-    { baseHex: 0xe4ddd0, accentHex: 0xc5bcb0 },
-    { baseHex: 0xc7b198, accentHex: 0x9b8269 },
-    { baseHex: 0xab684f, accentHex: 0x854b36 },
-    { baseHex: 0xbac2c7, accentHex: 0x87929a },
-    { baseHex: 0x969088, accentHex: 0x6d6861 },
+    { baseHex: 0xd6d3cc, accentHex: null },
+    { baseHex: 0xc5c3bc, accentHex: null },
+    { baseHex: 0xb7b4ad, accentHex: null },
+    { baseHex: 0xa8adb2, accentHex: null },
+    { baseHex: 0x96999d, accentHex: null },
   ];
   const commUppers = commPalette.map((p, i) =>
     stdPbr(
       `comm_upper_${i}`,
-      createWallCladdingPBR({ baseHex: p.baseHex, style: 'comm_tile', accentHex: p.accentHex, seed: 1009 + i * 97 }),
+      createWallCladdingPBR({ baseHex: p.baseHex, style: 'concrete', seed: 1009 + i * 97 }),
     ),
   );
 
@@ -1254,13 +1254,13 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   );
   const warmTravertine = stdPbr(
     'warm_travertine',
-    createWallCladdingPBR({ baseHex: 0xded3c1, style: 'comm_tile', accentHex: 0xbfb29e, seed: 1327 }),
-    { roughness: 0.52 },
+    createWallCladdingPBR({ baseHex: 0xd6d1c8, style: 'concrete', seed: 1327 }),
+    { roughness: 0.78 },
   );
   const charcoalGranite = stdPbr(
     'charcoal_granite',
-    createWallCladdingPBR({ baseHex: 0x262930, style: 'comm_tile', accentHex: 0x1a1c21, seed: 1361 }),
-    { metalness: 0.20, roughness: 0.40 },
+    createWallCladdingPBR({ baseHex: 0x565a60, style: 'concrete', seed: 1361 }),
+    { metalness: 0.04, roughness: 0.84 },
   );
   const kaniRed = phys('kani_red', {
     color: 0xd11d15,
