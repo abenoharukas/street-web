@@ -51,7 +51,7 @@ export const DEFAULT_TOWN_SPEC = Object.freeze({
     enabled: true,
     lowlandEnabled: true,
     lanePitch: 28.5,
-    pocketParkProb: 0.14,
+    pocketParkProb: 0.165,
     lotWidthMin: 9.6,
     lotWidthSpan: 3.0,
   }),

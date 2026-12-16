@@ -737,7 +737,7 @@ export function hippedRoofGeometry(W, rise, D, fasciaH = 0.16, tileW = 2.2, tile
  */
 const _TIER0_EXACT = new Set([
   'road', 'lane', 'promenade_paver', 'sidewalk', 'plaza', 'plaza_border',
-  'lot_pad', 'park_grass', 'asphalt_apron', 'terrace_wall', 'block_wall',
+  'lot_pad', 'park_grass', 'park_gravel_ground', 'asphalt_apron', 'terrace_wall', 'block_wall',
   'shotengai_banner', 'tower_beacon', 'kabuki_fascia', 'imai_fascia',
 ]);
 const _TIER0_PREFIXES = [
@@ -1163,7 +1163,8 @@ function addZakkyoFloorWindows(lot, mats, rnd, {
   // Tight single-wall structural concrete pier between adjacent windows (~0.38–0.46 m),
   // strictly aligned vertically across EVERY floor (dy = 0, identical column X positions on all storeys).
   const pierW = isSide ? 0.42 : (pMode === 2 ? 0.46 : 0.40);
-  const h = isSide ? 1.18 : (floorIdx === 0 ? 1.32 : 1.20);
+  // Window height strictly equals half of storey height (`3.15 m * 0.50 ≈ 1.58 m`) across all facades
+  const h = 1.58;
 
   if (avail < 3.4) {
     put(0, 0, Math.min(2.85, avail), h, preferOffice, litProb);
@@ -1356,6 +1357,184 @@ function buildMonoslopeRoof(lot, mats, {
   }
 }
 
+function pickJapaneseRoofMat(mats, rnd, { preferModern = false } = {}) {
+  const galvaWhite = mats.galvaWhite ?? mats.galvaCharcoal;
+  const galvaSilver = mats.galvaSilver ?? mats.slateRoof;
+  const slateWarm = mats.slateWarm ?? mats.kawaraBrown;
+  const roll = rnd();
+  if (preferModern) {
+    if (roll < 0.28) return galvaWhite;
+    if (roll < 0.52) return galvaSilver;
+    if (roll < 0.70) return slateWarm;
+    if (roll < 0.85) return mats.galvaCharcoal;
+    return mats.galvaNavy;
+  }
+  if (roll < 0.22) return galvaWhite;
+  if (roll < 0.38) return galvaSilver;
+  if (roll < 0.52) return slateWarm;
+  if (roll < 0.68) return mats.kawaraBrown;
+  if (roll < 0.84) return mats.slateRoof;
+  return mats.kawaraDark;
+}
+
+/**
+ * Contemporary Japanese designer single-slope roof (`片流れ屋根`) with a real carved-out
+ * open-air central roof courtyard / sky-well (`中庭天井 / ライトウェル`):
+ * - 4 coplanar sloped roof wings frame a crisp rectangular void right through the roof
+ * - Warm cedar timber courtyard deck & vertical inner walls line the sky-well
+ * - Glowing inner courtyard window + a sculptural green/autumn tree rising up out of the roof!
+ */
+function buildAtriumMonoslopeRoof(lot, mats, rnd, {
+  x = 0, y, z = 0, w, d, rise = 2.05, overhang = 0.36, highSide = '-z',
+  roofBucket, wallBlankBucket, tier = 2,
+}) {
+  const rotMap = { '-z': 0, '+z': Math.PI, '-x': Math.PI * 0.5, '+x': -Math.PI * 0.5 };
+  const rotY = rotMap[highSide] ?? 0;
+  const alongZ = highSide === '-z' || highSide === '+z';
+  const spanW = alongZ ? w : d;
+  const spanD = alongZ ? d : w;
+
+  // Fallback to clean monoslope if footprint is too narrow for a carved courtyard
+  if (spanW < 5.2 || spanD < 5.2) {
+    buildMonoslopeRoof(lot, mats, {
+      x, y, z, w, d, rise: Math.min(rise, 1.55), overhang, highSide,
+      roofBucket, wallBlankBucket, tier,
+    });
+    return;
+  }
+
+  const sub = lot.subContext(x, z, rotY, y);
+  const ang = Math.atan2(rise, spanD);
+  const cosA = Math.cos(ang);
+  const roofAtZ = (lz) => rise * (0.5 - lz / spanD);
+
+  // Carved rectangular sky-well (`天井`) opening centered or artistically offset
+  const cw = Math.max(2.4, Math.min(spanW * 0.48, 4.8));
+  const cd = Math.max(2.3, Math.min(spanD * 0.44, 4.4));
+  const cx = (rnd() - 0.5) * Math.min(0.85, (spanW - cw - 2.0) * 0.30);
+  const cz = -0.10 + (rnd() - 0.5) * Math.min(0.55, (spanD - cd - 2.0) * 0.25);
+  const holeX0 = cx - cw * 0.5;
+  const holeX1 = cx + cw * 0.5;
+  const holeZ0 = cz - cd * 0.5;
+  const holeZ1 = cz + cd * 0.5;
+
+  // 1. Exterior sloped perimeter walls (high back wall + left/right triangular wedge walls)
+  sub.add(wallBlankBucket, box(spanW, rise, 0.26, 2.4, 2.4), 0, rise * 0.5, -spanD * 0.5 + 0.13);
+  sub.add(wallBlankBucket, wedgeWallGeometry(spanD, rise, 0.26), -spanW * 0.5 + 0.13, 0, 0, 0, Math.PI * 0.5, 0);
+  sub.add(wallBlankBucket, wedgeWallGeometry(spanD, rise, 0.26), spanW * 0.5 - 0.13, 0, 0, 0, Math.PI * 0.5, 0);
+
+  // 2. Four coplanar non-overlapping sloped roof strips framing the carved `天井` sky-well
+  const xMin = -spanW * 0.5 - overhang;
+  const xMax = spanW * 0.5 + overhang;
+  const zMin = -spanD * 0.5 - overhang;
+  const zMax = spanD * 0.5 + overhang;
+  const addSlopedPanel = (px0, px1, pz0, pz1) => {
+    const pw = px1 - px0;
+    const pd = pz1 - pz0;
+    if (pw <= 0.08 || pd <= 0.08) return;
+    const mx = (px0 + px1) * 0.5;
+    const mz = (pz0 + pz1) * 0.5;
+    const my = roofAtZ(mz) + 0.08;
+    sub.add(roofBucket, box(pw, 0.14, pd / cosA, 1.8, 1.8), mx, my, mz, ang, 0, 0);
+  };
+  addSlopedPanel(xMin, xMax, zMin, holeZ0);
+  addSlopedPanel(xMin, xMax, holeZ1, zMax);
+  addSlopedPanel(xMin, holeX0, holeZ0, holeZ1);
+  addSlopedPanel(holeX1, xMax, holeZ0, holeZ1);
+
+  // Crisp metal fascia trim around outer sloped edges & the 4 carved sky-well edges
+  const trimMat = (roofBucket === mats.galvaWhite || roofBucket === mats.galvaSilver) ? mats.silverMetal : mats.darkMetal;
+  if (tier >= 1) {
+    const fullSlopeLen = (zMax - zMin) / cosA;
+    const midY = roofAtZ(0) + 0.08;
+    sub.addBox(trimMat, 0.07, 0.17, fullSlopeLen + 0.04, xMin, midY, 0, ang, 0, 0);
+    sub.addBox(trimMat, 0.07, 0.17, fullSlopeLen + 0.04, xMax, midY, 0, ang, 0, 0);
+    // Sky-well inner rim coping along all 4 cutout sides
+    sub.addBox(trimMat, cw + 0.08, 0.16, 0.07, cx, roofAtZ(holeZ0) + 0.08, holeZ0);
+    sub.addBox(trimMat, cw + 0.08, 0.16, 0.07, cx, roofAtZ(holeZ1) + 0.08, holeZ1);
+    const wellSlopeD = cd / cosA;
+    sub.addBox(trimMat, 0.07, 0.16, wellSlopeD + 0.04, holeX0, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
+    sub.addBox(trimMat, 0.07, 0.16, wellSlopeD + 0.04, holeX1, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
+  }
+
+  // 3. Recessed warm cedar-wood & bright plaster sky-well courtyard (`中庭天井`)
+  const wellInnerMat = rnd() < 0.70 ? mats.woodWarm : (mats.shikkuiBlank ?? wallBlankBucket);
+  const deckY = 0.06;
+  // Warm timber courtyard floor deck
+  sub.addBox(mats.woodWarm, cw + 0.12, 0.10, cd + 0.12, cx, deckY, cz);
+  // 4 vertical inner courtyard lining walls meeting the sloped cutout cleanly
+  const hBack = Math.max(0.45, roofAtZ(holeZ0) - deckY);
+  const hFront = Math.max(0.28, roofAtZ(holeZ1) - deckY);
+  const hMid = Math.max(0.40, roofAtZ(cz) - deckY);
+  sub.addBox(wellInnerMat, cw + 0.14, hBack, 0.10, cx, deckY + hBack * 0.5, holeZ0 - 0.05);
+  sub.addBox(wellInnerMat, cw + 0.14, hFront, 0.10, cx, deckY + hFront * 0.5, holeZ1 + 0.05);
+  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.14, holeX0 - 0.05, deckY + hMid * 0.5, cz);
+  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.14, holeX1 + 0.05, deckY + hMid * 0.5, cz);
+
+  // Subtle glowing horizontal clerestory window inside the tall back wall of the carved `天井`
+  if (hBack >= 0.78 && mats.windowLitWarm) {
+    const winW = Math.max(1.1, cw * 0.64);
+    const winH = Math.min(0.62, hBack * 0.48);
+    const winMat = rnd() < 0.68 ? mats.windowLitWarm : mats.glassDark;
+    sub.addBox(trimMat, winW + 0.10, winH + 0.10, 0.05, cx, deckY + hBack * 0.54, holeZ0 + 0.02);
+    sub.addBox(winMat, winW, winH, 0.04, cx, deckY + hBack * 0.54, holeZ0 + 0.04);
+  }
+
+  // Sleek planter box + lush courtyard tree rising gracefully out of the carved `天井` opening!
+  const planW = Math.min(1.45, cw * 0.54);
+  const planD = Math.min(1.35, cd * 0.52);
+  sub.addBox(mats.roofWhite ?? mats.concrete, planW, 0.34, planD, cx, deckY + 0.20, cz);
+  sub.addBox(mats.parkGrass ?? mats.hedge, planW - 0.18, 0.08, planD - 0.18, cx, deckY + 0.39, cz);
+  if (tier >= 1) {
+    const treeSub = sub.subContext(cx, cz, 0, deckY + 0.38);
+    const tStyle = rnd() < 0.72 ? 'leafy' : (rnd() < 0.55 ? 'autumn' : 'pine');
+    addGardenTree(treeSub, mats, 0, 0, 0.78 + rnd() * 0.28, tStyle, tier >= 2);
+  }
+}
+
+/**
+ * Clean contemporary Japanese white architectural flat roof (`白いフラットルーフ`) with sleek
+ * minimal coping and an optional warm-wood rooftop courtyard terrace / planter (no ugly rural stair shacks).
+ */
+function buildCleanWhiteRoofDeck(lot, mats, rnd, {
+  x = 0, y, z = 0, w, d, wallMat, tier = 2,
+}) {
+  const deckMat = rnd() < 0.74 ? (mats.roofWhite ?? mats.concrete) : mats.roofConcrete;
+  const trimMat = deckMat === mats.roofWhite ? mats.silverMetal : mats.darkMetal;
+  const pt = 0.20;
+  lot.addBox(deckMat, w + 0.14, 0.18, d + 0.14, x, y + 0.09, z);
+  // Crisp thin architectural parapet walls matching the white/modern facade
+  const parapetMat = deckMat === mats.roofWhite ? (mats.roofWhite ?? wallMat) : mats.concrete;
+  lot.addBox(parapetMat, w + pt, 0.44, pt, x, y + 0.32, z + d * 0.5);
+  lot.addBox(parapetMat, w + pt, 0.38, pt, x, y + 0.29, z - d * 0.5);
+  lot.addBox(parapetMat, pt, 0.38, d, x - w * 0.5, y + 0.29, z);
+  lot.addBox(parapetMat, pt, 0.38, d, x + w * 0.5, y + 0.29, z);
+  lot.addBox(trimMat, w + pt + 0.05, 0.045, pt + 0.06, x, y + 0.55, z + d * 0.5);
+
+  // Modern architectural rooftop garden / warm-wood sky terrace accent instead of a clunky concrete box
+  if (w >= 6.4 && d >= 6.4 && rnd() < 0.65) {
+    const deckW = Math.min(w * 0.46, 4.4);
+    const deckD = Math.min(d * 0.42, 3.8);
+    const dx = (rnd() < 0.5 ? -1 : 1) * Math.min(w * 0.14, 1.2);
+    const dz = z - d * 0.06;
+    lot.addBox(mats.woodWarm, deckW, 0.08, deckD, x + dx, y + 0.22, dz);
+    // Low architectural skylight / wood-framed garden planter + green roof tree
+    const plW = Math.min(1.6, deckW * 0.42);
+    lot.addBox(mats.roofWhite ?? mats.concrete, plW, 0.38, plW, x + dx - deckW * 0.22, y + 0.42, dz - deckD * 0.12);
+    lot.addBox(mats.parkGrass ?? mats.hedge, plW - 0.18, 0.08, plW - 0.18, x + dx - deckW * 0.22, y + 0.62, dz - deckD * 0.12);
+    if (tier >= 1) {
+      const tSub = lot.subContext(x + dx - deckW * 0.22, dz - deckD * 0.12, 0, y + 0.60);
+      addGardenTree(tSub, mats, 0, 0, 0.72 + rnd() * 0.22, rnd() < 0.72 ? 'leafy' : 'autumn', tier >= 2);
+    }
+  } else {
+    // Sleek minimal glass skylight box
+    const skW = Math.min(2.4, w * 0.32);
+    const skD = Math.min(1.8, d * 0.26);
+    lot.addBox(trimMat, skW + 0.14, 0.34, skD + 0.14, x, y + 0.34, z - d * 0.12);
+    lot.addBox(mats.glassDark, skW, 0.08, skD, x, y + 0.52, z - d * 0.12);
+  }
+}
+
 function buildLeanToEave(lot, mats, { x, y, z, w, depth = 1.15, drop = 0.28, roofBucket, withBrackets = true }) {
   const angle = Math.atan2(drop, depth);
   const len = Math.hypot(depth, drop);
@@ -1422,6 +1601,66 @@ export function addGardenTree(lot, mats, lx, lz, scale = 1.0, style = 'leafy', r
       const target = i === 0 ? subT1 : subT2;
       subT2.addLimb(mats.trunk, forkOrigin, [cl.p[0] * 0.88, cl.p[1] + 0.08 * scale, cl.p[2] * 0.88], 0.072 * scale);
       target.addProto(foliage, i === 0 ? PROTO_LEAF_CROWN_LITE : crownProto, cl.p[0], cl.p[1], cl.p[2], cl.r, cl.r * 0.92, cl.r, 0, cl.ry, 0);
+    }
+  }
+}
+
+/**
+ * Grand Japanese neighborhood pocket-park centerpiece tree (シンボルツリー: 大ケヤキ / クスノキ / 大モミジ / 大黒松):
+ * Stands ~7.5–10.5 m tall (`scale = 0.88..1.24`) with a sturdy root-flared trunk, sweeping primary boughs,
+ * and a wide multi-tiered botanical umbrella canopy that rises cleanly above surrounding 2-story roofs.
+ */
+export function addBigParkTree(lot, mats, lx, lz, scale = 1.0, style = 'leafy') {
+  const foliage = style === 'autumn' ? mats.foliageWarm : (style === 'pine' ? mats.foliagePine : mats.foliageFresh);
+  const yawSpin = ((Math.abs(Math.round(lx * 19 + lz * 37)) % 16) / 16) * Math.PI * 2;
+  const subT1 = lot.subContext(lx, lz, yawSpin, 0, 1);
+  const subT2 = subT1.withTier(2);
+
+  const forkY = (style === 'pine' ? 2.55 : 2.85) * scale;
+  // Sturdy root-flared main trunk + subtle root buttresses
+  subT1.addProto(mats.trunk, PROTO_TAPER_TRUNK, 0.03 * scale, forkY * 0.52, 0, 0.34 * scale, forkY + 0.35 * scale, 0.34 * scale, 0.025, 0, -0.02);
+  for (let r = 0; r < 3; r++) {
+    const a = (r / 3) * Math.PI * 2 + 0.35;
+    subT2.addLimb(
+      mats.trunk,
+      [Math.cos(a) * 0.18 * scale, 0.85 * scale, Math.sin(a) * 0.18 * scale],
+      [Math.cos(a) * 0.56 * scale, 0.02, Math.sin(a) * 0.56 * scale],
+      0.16 * scale,
+    );
+  }
+
+  const forkOrigin = [0.04 * scale, forkY * 0.92, 0];
+  if (style === 'pine') {
+    const pads = [
+      { p: [-0.08 * scale, forkY + 2.95 * scale, 0.06 * scale], r: 1.85 * scale, ry: 0.4, tier: 1 },
+      { p: [1.35 * scale, forkY + 2.05 * scale, 0.55 * scale], r: 1.65 * scale, ry: 1.7, tier: 1 },
+      { p: [-1.42 * scale, forkY + 1.85 * scale, -0.35 * scale], r: 1.60 * scale, ry: 3.1, tier: 1 },
+      { p: [0.32 * scale, forkY + 1.25 * scale, -1.48 * scale], r: 1.48 * scale, ry: 4.5, tier: 2 },
+      { p: [-0.55 * scale, forkY + 1.10 * scale, 1.42 * scale], r: 1.42 * scale, ry: 5.4, tier: 2 },
+    ];
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      const target = pad.tier === 1 ? subT1 : subT2;
+      target.addLimb(mats.trunk, forkOrigin, [pad.p[0] * 0.86, pad.p[1] - 0.12 * scale, pad.p[2] * 0.86], (i < 3 ? 0.16 : 0.12) * scale);
+      target.addProto(foliage, i === 0 ? PROTO_PINE_CROWN_LITE : PROTO_PINE_CROWN_RICH, pad.p[0], pad.p[1], pad.p[2], pad.r, pad.r * 0.78, pad.r, 0, pad.ry, 0);
+    }
+  } else {
+    const clusters = [
+      // Tall domed apex + upper umbrella (Tier 1 so big park trees read clearly from neighborhood skyline)
+      { p: [0.05 * scale, forkY + 3.25 * scale, -0.04 * scale], r: 2.05 * scale, ry: 0.3, tier: 1 },
+      { p: [1.38 * scale, forkY + 2.38 * scale, 0.72 * scale], r: 1.75 * scale, ry: 1.6, tier: 1 },
+      { p: [-1.42 * scale, forkY + 2.48 * scale, 0.52 * scale], r: 1.72 * scale, ry: 3.1, tier: 1 },
+      { p: [-0.28 * scale, forkY + 2.32 * scale, -1.46 * scale], r: 1.68 * scale, ry: 4.7, tier: 1 },
+      // Broad outer shade lobes & overhanging lower boughs (Tier 2)
+      { p: [1.12 * scale, forkY + 1.62 * scale, -1.18 * scale], r: 1.52 * scale, ry: 2.4, tier: 2 },
+      { p: [-1.25 * scale, forkY + 1.48 * scale, -1.05 * scale], r: 1.45 * scale, ry: 5.5, tier: 2 },
+      { p: [0.35 * scale, forkY + 1.55 * scale, 1.58 * scale], r: 1.50 * scale, ry: 0.9, tier: 2 },
+    ];
+    for (let i = 0; i < clusters.length; i++) {
+      const cl = clusters[i];
+      const target = cl.tier === 1 ? subT1 : subT2;
+      target.addLimb(mats.trunk, forkOrigin, [cl.p[0] * 0.80, cl.p[1] - 0.18 * scale, cl.p[2] * 0.80], (i < 4 ? 0.155 : 0.115) * scale);
+      target.addProto(foliage, i === 0 ? PROTO_LEAF_CROWN_LITE : PROTO_LEAF_CROWN_RICH, cl.p[0], cl.p[1], cl.p[2], cl.r, cl.r * 0.86, cl.r, 0, cl.ry, 0);
     }
   }
 }
@@ -2290,36 +2529,36 @@ function addIkkodateWindows(lot, mats, rnd, {
   const zBack = z - d * 0.5;
   const horizStyle = style === 'koshido' ? 'koshido' : 'ribbon';
 
-  // 1F street-facing wide horizontal living-room window (aspect ~2.3:1, positioned away from Genkan door `gx`)
+  // 1F street-facing wide horizontal living-room window (height = 50% of 2.9 m storey ≈ 1.46 m)
   const win1X = gx !== null ? (gx > x ? x - w * 0.22 : x + w * 0.22) : x - w * 0.16;
   if (w >= 2.6) {
     addWindowAssembly(lot, mats, rnd, {
-      x: win1X, y: 1.66, z: zFront, w: Math.min(2.65, w * 0.48), h: 1.08,
+      x: win1X, y: 1.62, z: zFront, w: Math.min(2.65, w * 0.48), h: 1.46,
       frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: rich && style === 'sliding', litProb: 0.58, rich,
     });
   }
 
   if (twoStorey) {
-    // 2F paired horizontal windows separated by a narrow single-wall pier (~0.42 m), aligned cleanly
+    // 2F paired horizontal windows separated by a narrow single-wall pier (~0.42 m), height = 50% of storey
     if (w >= 4.8) {
       const pierW = 0.42;
       const w2 = Math.min(2.45, (w - 0.84 - pierW) * 0.5);
       const step = w2 + pierW;
       for (const dx of [-step * 0.5, step * 0.5]) {
         addWindowAssembly(lot, mats, rnd, {
-          x: x + dx, y: 4.46, z: zFront, w: w2, h: 0.96,
+          x: x + dx, y: 4.50, z: zFront, w: w2, h: 1.44,
           frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.52, rich,
         });
       }
     } else {
       addWindowAssembly(lot, mats, rnd, {
-        x, y: 4.46, z: zFront, w: Math.min(2.55, w - 0.80), h: 0.96,
+        x, y: 4.50, z: zFront, w: Math.min(2.55, w - 0.80), h: 1.44,
         frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.52, rich,
       });
     }
   }
 
-  // Side & rear elevation vertically aligned Japanese horizontal windows (same X/Z on 1F & 2F!)
+  // Side & rear elevation vertically aligned Japanese horizontal windows (same X/Z on 1F & 2F, height = 50% of storey!)
   if (d >= 3.0) {
     const sidePier = 0.42;
     const useTwo = d >= 5.6;
@@ -2330,12 +2569,12 @@ function addIkkodateWindows(lot, mats, rnd, {
       const sideRot = sx * Math.PI * 0.5;
       for (const sz of sideZs) {
         addWindowAssembly(lot, mats, rnd, {
-          x: sideX, y: 1.88, z: sz, w: sideW, h: 0.88, rotY: sideRot,
+          x: sideX, y: 1.66, z: sz, w: sideW, h: 1.44, rotY: sideRot,
           frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.45, rich,
         });
         if (twoStorey) {
           addWindowAssembly(lot, mats, rnd, {
-            x: sideX, y: 4.52, z: sz, w: sideW, h: 0.88, rotY: sideRot,
+            x: sideX, y: 4.50, z: sz, w: sideW, h: 1.44, rotY: sideRot,
             frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.48, rich,
           });
         }
@@ -2349,12 +2588,12 @@ function addIkkodateWindows(lot, mats, rnd, {
     const backXs = useTwoB ? [x - (backW + backPier) * 0.5, x + (backW + backPier) * 0.5] : [x];
     for (const bx of backXs) {
       addWindowAssembly(lot, mats, rnd, {
-        x: bx, y: 1.88, z: zBack, w: backW, h: 0.88, rotY: Math.PI,
+        x: bx, y: 1.66, z: zBack, w: backW, h: 1.44, rotY: Math.PI,
         frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.40, rich,
       });
       if (twoStorey) {
         addWindowAssembly(lot, mats, rnd, {
-          x: bx, y: 4.52, z: zBack, w: backW, h: 0.88, rotY: Math.PI,
+          x: bx, y: 4.50, z: zBack, w: backW, h: 1.44, rotY: Math.PI,
           frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.42, rich,
         });
       }
@@ -2375,7 +2614,7 @@ export function buildKirizumaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const paletteIdx = Math.floor(rnd() * mats.houseLightWalls.length);
   const wallMain = mats.houseLightWalls[paletteIdx];
   const wallBlank = mats.houseLightBlanks[paletteIdx];
-  const roof = rnd() < 0.65 ? mats.kawaraDark : mats.kawaraBrown;
+  const roof = pickJapaneseRoofMat(mats, rnd, { preferModern: false });
 
   const w = Math.min(lotW - 2.6, 6.4 + rnd() * 1.4);
   const d = Math.min(lotD - 4.2, 6.6 + rnd() * 1.4);
@@ -2410,7 +2649,7 @@ export function buildKirizumaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const gx = hx + driveSide * (w * 0.26);
   addIkkodateWindows(lot, mats, rnd, { x: hx, z: hz, w, d, twoStorey: true, gx, tier });
   addWindowAssembly(lot, mats, rnd, {
-    x: wingX, y: 1.68, z: wingZ + wingD * 0.5, w: Math.min(2.45, wingW * 0.74), h: 1.02,
+    x: wingX, y: 1.66, z: wingZ + wingD * 0.5, w: Math.min(2.45, wingW * 0.74), h: 1.46,
     frameMat: mats.woodDark, style: 'sliding', hasShutter: true, litProb: 0.62,
   });
 
@@ -2448,7 +2687,7 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const wallMain = darkPrimary ? mats.houseDarkWalls[idx] : mats.houseLightWalls[idx];
   const wallBlank = darkPrimary ? mats.houseDarkBlanks[idx] : mats.houseLightBlanks[idx];
   const secondaryWall = darkPrimary ? mats.houseLightWalls[0] : mats.houseDarkWalls[0];
-  const roof = rnd() < 0.55 ? mats.galvaCharcoal : mats.galvaNavy;
+  const roof = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
 
   const w = Math.min(lotW - 2.4, 6.2 + rnd() * 1.5);
   const d = Math.min(lotD - 4.0, 6.8 + rnd() * 1.4);
@@ -2464,7 +2703,7 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     x: xA, y: 0.24 + h, z: hz, w: wA, d, rise: 1.25, overhang: 0.4,
     highSide: driveSide > 0 ? '-x' : '+x',
     roofBucket: roof, wallBlankBucket: wallBlank,
-    solarBucket: rnd() < 0.72 ? mats.solarRoof : null, tier,
+    solarBucket: rnd() < 0.26 ? mats.solarRoof : null, tier,
   });
   addIkkodateWindows(lot, mats, rnd, { x: xA, z: hz, w: wA, d, twoStorey: true, tier });
 
@@ -2485,19 +2724,19 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     });
   }
   addWindowAssembly(lot, mats, rnd, {
-    x: xB, y: 4.32, z: zB - dB * 0.5, w: Math.min(1.95, wB * 0.70), h: 0.72, rotY: Math.PI,
+    x: xB, y: 4.18, z: zB - dB * 0.5, w: Math.min(1.95, wB * 0.70), h: 1.36, rotY: Math.PI,
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: xB, y: 1.82, z: zB - dB * 0.5, w: Math.min(1.85, wB * 0.64), h: 0.76, rotY: Math.PI,
+    x: xB, y: 1.62, z: zB - dB * 0.5, w: Math.min(1.85, wB * 0.64), h: 1.38, rotY: Math.PI,
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.40, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: xB + driveSide * wB * 0.5, y: 4.32, z: zB, w: Math.min(2.65, dB * 0.52), h: 0.74, rotY: driveSide * Math.PI * 0.5,
+    x: xB + driveSide * wB * 0.5, y: 4.18, z: zB, w: Math.min(2.65, dB * 0.52), h: 1.36, rotY: driveSide * Math.PI * 0.5,
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: xB + driveSide * wB * 0.5, y: 1.82, z: zB, w: Math.min(2.35, dB * 0.46), h: 0.76, rotY: driveSide * Math.PI * 0.5,
+    x: xB + driveSide * wB * 0.5, y: 1.62, z: zB, w: Math.min(2.35, dB * 0.46), h: 1.38, rotY: driveSide * Math.PI * 0.5,
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   lot.addBox(mats.woodWarm, 1.85, 2.75, 0.26, xB, 1.54, hz + d * 0.44 - 0.12);
@@ -2537,7 +2776,7 @@ export function buildYosemuneHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
 
   const lowerMat = mats.houseTileWalls[Math.floor(rnd() * mats.houseTileWalls.length)];
   const upperMat = mats.houseLightWalls[Math.floor(rnd() * mats.houseLightWalls.length)];
-  const roof = rnd() < 0.5 ? mats.slateRoof : mats.kawaraBrown;
+  const roof = pickJapaneseRoofMat(mats, rnd, { preferModern: false });
 
   addFoundationPlinth(lot, mats, { x: hx, z: hz, w, d, tier });
   lot.add(lowerMat, box(w, h1, d, 3.2, 2.95), hx, 0.24 + h1 * 0.5, hz);
@@ -2585,7 +2824,7 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const p = Math.floor(rnd() * wallList.length);
   const wall = wallList[p];
   const wallBlank = blankList[p];
-  const roof = rnd() < 0.5 ? mats.galvaCharcoal : mats.slateRoof;
+  const roof = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
 
   const w1 = w * 0.48;
   lot.add(wall, box(w1, h1, d, 3.0, 2.85), -driveSide * (w - w1) * 0.5, h1 * 0.5, hz);
@@ -2606,31 +2845,31 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const kySideW = Math.min(2.65, (d - 0.88 - kyPier) * 0.5);
   const kySideStep = kySideW + kyPier;
   const kySideZs = [-kySideStep * 0.5, kySideStep * 0.5];
-  // 1F back & non-garage side horizontal windows aligned directly under 2F & 3F columns!
+  // 1F back & non-garage side horizontal windows (height = 50% of storey)
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 1.68, z: zBack, w: Math.min(2.45, w - 0.84), h: 0.90, rotY: Math.PI,
+    x: 0, y: 1.56, z: zBack, w: Math.min(2.45, w - 0.84), h: 1.44, rotY: Math.PI,
     frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
   });
   for (const dz of kySideZs) {
     addWindowAssembly(lot, mats, rnd, {
-      x: -driveSide * w * 0.5, y: 1.68, z: hz + dz, w: kySideW, h: 0.88, rotY: -driveSide * Math.PI * 0.5,
+      x: -driveSide * w * 0.5, y: 1.56, z: hz + dz, w: kySideW, h: 1.44, rotY: -driveSide * Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
     });
   }
-  // Clean vertically-aligned horizontal windows on 2F & 3F with narrow single-wall pier
-  for (const wy of [h1 + 1.52, h1 + 4.42]) {
+  // Clean vertically-aligned horizontal windows on 2F & 3F (height = 50% of 2.9 m storey ≈ 1.45 m)
+  for (const wy of [h1 + 1.42, h1 + 4.32]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: 0, y: wy, z: zFront, w: Math.min(2.85, w - 0.84), h: 1.04,
+      x: 0, y: wy, z: zFront, w: Math.min(2.85, w - 0.84), h: 1.46,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.56, rich,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: 0, y: wy, z: zBack, w: Math.min(2.45, w - 0.84), h: 0.92, rotY: Math.PI,
+      x: 0, y: wy, z: zBack, w: Math.min(2.45, w - 0.84), h: 1.45, rotY: Math.PI,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
     });
     for (const sx of [-1, 1]) {
       for (const dz of kySideZs) {
         addWindowAssembly(lot, mats, rnd, {
-          x: sx * w * 0.5, y: wy, z: hz + dz, w: kySideW, h: 0.90, rotY: sx * Math.PI * 0.5,
+          x: sx * w * 0.5, y: wy, z: hz + dz, w: kySideW, h: 1.45, rotY: sx * Math.PI * 0.5,
           frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
         });
       }
@@ -2704,27 +2943,27 @@ export function buildMachiyaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
       lot.addBox(mats.woodWarm, 0.025, 1.9, 0.04, driveSide * (w * 0.24) + kx, 1.32, hz + d * 0.5 + 0.075);
     }
   }
-  // 2F authentic low-slung Kyoto/Osaka Machiya Koshido/Mushiko lattice windows (wide horizontal proportion)
+  // 2F authentic Kyoto/Osaka Machiya Koshido/Mushiko lattice windows (height = 50% of storey ≈ 1.34 m)
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 0.22 + h1 + 1.32, z: hz - 0.12 + (d - 0.5) * 0.5, w: Math.min(3.8, (w - 0.3) * 0.68), h: 0.92,
+    x: 0, y: 0.22 + h1 + 1.30, z: hz - 0.12 + (d - 0.5) * 0.5, w: Math.min(3.8, (w - 0.3) * 0.68), h: 1.34,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.54, rich,
   });
   // Rear & side windows on Machiya
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 1.64, z: hz - d * 0.5, w: Math.min(2.4, w * 0.48), h: 0.88, rotY: Math.PI,
+    x: 0, y: 1.58, z: hz - d * 0.5, w: Math.min(2.4, w * 0.48), h: 1.40, rotY: Math.PI,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 0.22 + h1 + 1.32, z: hz - 0.12 - (d - 0.5) * 0.5, w: Math.min(2.4, (w - 0.3) * 0.50), h: 0.84, rotY: Math.PI,
+    x: 0, y: 0.22 + h1 + 1.30, z: hz - 0.12 - (d - 0.5) * 0.5, w: Math.min(2.4, (w - 0.3) * 0.50), h: 1.34, rotY: Math.PI,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.44, rich,
   });
   for (const sx of [-1, 1]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * w * 0.5, y: 1.78, z: hz, w: Math.min(2.2, d * 0.42), h: 0.78, rotY: sx * Math.PI * 0.5,
+      x: sx * w * 0.5, y: 1.58, z: hz, w: Math.min(2.2, d * 0.42), h: 1.40, rotY: sx * Math.PI * 0.5,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.42, rich,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * (w - 0.3) * 0.5, y: 0.22 + h1 + 1.34, z: hz - 0.12, w: Math.min(2.2, (d - 0.5) * 0.44), h: 0.76, rotY: sx * Math.PI * 0.5,
+      x: sx * (w - 0.3) * 0.5, y: 0.22 + h1 + 1.30, z: hz - 0.12, w: Math.min(2.2, (d - 0.5) * 0.44), h: 1.34, rotY: sx * Math.PI * 0.5,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.44, rich,
     });
   }
@@ -2763,7 +3002,7 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const hz = -0.4;
 
   const wallMain = mats.houseSlitWalls[Math.floor(rnd() * mats.houseSlitWalls.length)];
-  const roof = rnd() < 0.5 ? mats.galvaCharcoal : mats.slateRoof;
+  const roof = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
 
   const backD = d * 0.54;
   const backZ = hz - d * 0.5 + backD * 0.5;
@@ -2800,25 +3039,25 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   });
   for (const dx of [-w * 0.25, w * 0.25]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: 4.46, z: backZ + backD * 0.5, w: Math.min(2.25, w * 0.34), h: 0.94,
+      x: dx, y: 4.50, z: backZ + backD * 0.5, w: Math.min(2.25, w * 0.34), h: 1.44,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.52, rich,
     });
   }
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 1.88, z: backZ - backD * 0.5, w: Math.min(2.8, w * 0.52), h: 0.78, rotY: Math.PI,
+    x: 0, y: 1.66, z: backZ - backD * 0.5, w: Math.min(2.8, w * 0.52), h: 1.44, rotY: Math.PI,
     frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: 4.52, z: backZ - backD * 0.5, w: Math.min(3.2, w * 0.58), h: 0.80, rotY: Math.PI,
+    x: 0, y: 4.50, z: backZ - backD * 0.5, w: Math.min(3.2, w * 0.58), h: 1.44, rotY: Math.PI,
     frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
   });
   for (const sx of [-1, 1]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * w * 0.5, y: 1.86, z: backZ, w: Math.min(2.1, backD * 0.56), h: 0.76, rotY: sx * Math.PI * 0.5,
+      x: sx * w * 0.5, y: 1.66, z: backZ, w: Math.min(2.1, backD * 0.56), h: 1.44, rotY: sx * Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: sx * w * 0.5, y: 4.54, z: backZ, w: Math.min(2.2, backD * 0.60), h: 0.74, rotY: sx * Math.PI * 0.5,
+      x: sx * w * 0.5, y: 4.50, z: backZ, w: Math.min(2.2, backD * 0.60), h: 1.44, rotY: sx * Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
     });
   }
@@ -2841,6 +3080,66 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   registerLotFloors(lot, mats, { x: legX, z: legZ, w: legW, d: legD, floorYs: [0.28], roofY: 0.24 + legH + 0.16 });
 }
 
+/**
+ * Contemporary Japanese Designer Atrium Monoslope House (`片流れ中庭ハウス`):
+ * Clean crisp white/pale mortar or warm cedar facade, aligned horizontal ribbon windows,
+ * and a bold single-slope roof (`片流れ屋根`) with a real carved-out warm-wood `天井` sky-well
+ * and courtyard tree peeking right out through the roof!
+ */
+export function buildAtriumShedHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
+  const driveSide = rnd() < 0.5 ? -1 : 1;
+  buildLotExterior(lot, mats, rnd, {
+    lotW, lotD, drivewaySide: driveSide,
+    hasCarport: tier >= 1 && rnd() < 0.42, hasCar: tier >= 1 && rnd() < 0.52,
+    wallStyle: rnd() < 0.65 ? 'block' : 'wood', tier,
+  });
+
+  const useLight = rnd() < 0.72;
+  const idx = Math.floor(rnd() * (useLight ? mats.houseLightWalls.length : mats.houseDarkWalls.length));
+  const wallMain = useLight ? mats.houseLightWalls[idx] : mats.houseDarkWalls[idx];
+  const wallBlank = useLight ? mats.houseLightBlanks[idx] : mats.houseDarkBlanks[idx];
+  const roofMat = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
+
+  const w = Math.min(lotW - 2.2, 6.8 + rnd() * 1.6);
+  const d = Math.min(lotD - 3.6, 6.8 + rnd() * 1.4);
+  const h = 5.65 + rnd() * 0.40;
+  const hx = -driveSide * 0.45;
+  const hz = -0.45;
+
+  addFoundationPlinth(lot, mats, { x: hx, z: hz, w, d, tier });
+  lot.add(wallMain, box(w, h, d, 3.2, 2.9), hx, 0.24 + h * 0.5, hz);
+  // Warm cedar accent entry recess band on 1F
+  if (tier >= 1) {
+    lot.addBox(mats.woodWarm, Math.min(2.6, w * 0.36), 2.55, 0.14, hx + driveSide * (w * 0.24), 1.52, hz + d * 0.5 + 0.04);
+  }
+
+  const highSides = ['-z', '+z', '-x', '+x'];
+  const highSide = highSides[Math.floor(rnd() * highSides.length)];
+  buildAtriumMonoslopeRoof(lot, mats, rnd, {
+    x: hx, y: 0.24 + h, z: hz, w, d,
+    rise: 1.85 + rnd() * 0.45,
+    overhang: 0.36,
+    highSide,
+    roofBucket: roofMat,
+    wallBlankBucket: wallBlank,
+    tier,
+  });
+
+  const gx = hx + driveSide * (w * 0.24);
+  addIkkodateWindows(lot, mats, rnd, { x: hx, z: hz, w, d, twoStorey: true, gx, tier });
+  addGenkanAndBalcony(lot, mats, {
+    gx,
+    gz: hz + d * 0.5,
+    balconyX: hx - driveSide * (w * 0.18),
+    balconyY: 3.18,
+    balconyW: w * 0.46,
+    balconyZ: hz + d * 0.5,
+    balconyStyle: 'wood',
+    tier,
+  });
+  registerLotFloors(lot, mats, { x: hx, z: hz, w, d, floorYs: [0.28, 3.18], roofY: 0.24 + h + 0.85 });
+}
+
 const IKKODATE_BUILDERS = [
   buildKirizumaHouse,
   buildKatanagareHouse,
@@ -2848,17 +3147,20 @@ const IKKODATE_BUILDERS = [
   buildKyoshoHouse,
   buildMachiyaHouse,
   buildCourtyardHouse,
+  buildAtriumShedHouse,
 ];
 
 export function buildRandomIkkodate(lot, mats, rnd, opts) {
   const roll = rnd();
   let idx = 0;
-  if (roll < 0.24) idx = 0;
-  else if (roll < 0.48) idx = 1;
-  else if (roll < 0.68) idx = 2;
-  else if (roll < 0.80) idx = 3;
-  else if (roll < 0.90) idx = 4;
-  else idx = 5;
+  // Classic pitched-roof Japanese 2F houses + artistic monoslope-atrium designer houses
+  if (roll < 0.24) idx = 0;       // Kirizuma gable 2F
+  else if (roll < 0.38) idx = 1;  // Katanagare monoslope 2F
+  else if (roll < 0.58) idx = 2;  // Yosemune hipped 2F
+  else if (roll < 0.65) idx = 3;  // Kyosho narrow 3F
+  else if (roll < 0.79) idx = 4;  // Traditional Machiya gable 2F
+  else if (roll < 0.85) idx = 5;  // Courtyard hipped 2F
+  else idx = 6;                   // Contemporary Atrium Monoslope (`片流れ中庭`) 2F
   IKKODATE_BUILDERS[idx](lot, mats, rnd, opts);
 }
 
@@ -3454,7 +3756,7 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
     addShop3DFacade(lot, mats, { w: sideW, h: bayH, x: -bw * 0.5 + 0.10, yBot: 0.12, z: sideZ, rotY: -Math.PI * 0.5, shopKind: 'konbini' });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: -bw * 0.5, y: 2.35, z: bz, w: Math.min(2.6, bd * 0.44), h: 0.92, rotY: -Math.PI * 0.5,
+      x: -bw * 0.5, y: 1.96, z: bz, w: Math.min(2.6, bd * 0.44), h: 1.56, rotY: -Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
     });
   }
@@ -3462,7 +3764,7 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
     addShop3DFacade(lot, mats, { w: sideW, h: bayH, x: bw * 0.5 - 0.10, yBot: 0.12, z: sideZ, rotY: Math.PI * 0.5, shopKind: 'konbini' });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: bw * 0.5, y: 2.35, z: bz, w: Math.min(2.6, bd * 0.44), h: 0.92, rotY: Math.PI * 0.5,
+      x: bw * 0.5, y: 1.96, z: bz, w: Math.min(2.6, bd * 0.44), h: 1.56, rotY: Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
     });
   }
@@ -3471,7 +3773,7 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
   } else {
     for (const bx of [-bw * 0.24, bw * 0.24]) {
       addWindowAssembly(lot, mats, rnd, {
-        x: bx, y: 2.35, z: backZ, w: Math.min(2.4, bw * 0.28), h: 0.88, rotY: Math.PI,
+        x: bx, y: 1.96, z: backZ, w: Math.min(2.4, bw * 0.28), h: 1.56, rotY: Math.PI,
         frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.65,
       });
     }
@@ -3502,25 +3804,35 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
     for (let c = 0; c < cols; c++) {
       const wx = -((cols - 1) * span) * 0.5 + c * span;
       addWindowAssembly(lot, mats, rnd, {
-        x: wx, y: h1 + 1.72, z: frontZ, w: winW, h: 1.12,
+        x: wx, y: h1 + 1.56, z: frontZ, w: winW, h: 1.62,
         frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.64,
       });
       addWindowAssembly(lot, mats, rnd, {
-        x: wx, y: h1 + 1.72, z: backZ, w: winW, h: 1.12, rotY: Math.PI,
+        x: wx, y: h1 + 1.56, z: backZ, w: winW, h: 1.62, rotY: Math.PI,
         frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.52,
       });
     }
     for (const sx of [-1, 1]) {
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * bw * 0.5, y: h1 + 1.72, z: bz, w: Math.min(2.55, bd * 0.48), h: 1.04, rotY: sx * Math.PI * 0.5,
+        x: sx * bw * 0.5, y: h1 + 1.56, z: bz, w: Math.min(2.55, bd * 0.48), h: 1.62, rotY: sx * Math.PI * 0.5,
         frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.54,
       });
     }
     topY += h2;
   }
 
-  lot.addBox(mats.roofConcrete, bw + 0.3, 0.28, bd + 0.3, 0, topY + 0.14, bz);
-  addAcWithDuct(lot, mats, { x: -bw * 0.25, y: topY + 0.28, z: bz - 0.8, ductH: 0.4, withVentHood: false });
+  // Zero flat roofs: sculptural monoslope roof with carved central sky-garden (or sleek monoslope)
+  if (rnd() < 0.70) {
+    buildAtriumMonoslopeRoof(lot, mats, rnd, {
+      x: 0, y: topY, z: bz, w: bw + 0.1, d: bd + 0.1, rise: 1.75, overhang: 0.34,
+      highSide: '-z', roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }), wallBlankBucket: mats.commUpperLight, tier: detail ? 2 : 1,
+    });
+  } else {
+    buildMonoslopeRoof(lot, mats, {
+      x: 0, y: topY, z: bz, w: bw + 0.1, d: bd + 0.1, rise: 1.35, overhang: 0.34,
+      highSide: '-z', roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }), wallBlankBucket: mats.commUpperLight, tier: detail ? 2 : 1,
+    });
+  }
 
   // Framed roadside Konbini pylon sign (ポール看板)
   const poleX = bw * 0.5 + 0.38;
@@ -3614,7 +3926,7 @@ export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = t
     });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: bw * 0.5, y: 2.02, z: bz, w: Math.min(2.2, bd * 0.34), h: 0.96, rotY: Math.PI * 0.5,
+      x: bw * 0.5, y: 1.92, z: bz, w: Math.min(2.2, bd * 0.34), h: 1.48, rotY: Math.PI * 0.5,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.56,
     });
   }
@@ -3626,29 +3938,29 @@ export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = t
     });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: 0, y: 2.02, z: backZ, w: Math.min(2.4, bw * 0.46), h: 0.94, rotY: Math.PI,
+      x: 0, y: 1.92, z: backZ, w: Math.min(2.4, bw * 0.46), h: 1.48, rotY: Math.PI,
       frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.48,
     });
   }
 
-  // 2F traditional Machiya plaster/timber facade + Koshido windows on ALL 4 elevations!
+  // 2F traditional Machiya plaster/timber facade + Koshido windows (height = 50% of 2.95 m storey ≈ 1.48 m)
   const wall2F = rnd() < 0.55 ? mats.washikiLower : mats.shikkuiWall;
   const w2 = bw - 0.2;
   const d2 = bd - 0.4;
   const z2 = bz - 0.15;
   lot.add(wall2F, box(w2, h2, d2, 3.0, 2.95), 0, h1 + h2 * 0.5, z2);
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: h1 + 1.54, z: z2 + d2 * 0.5, w: Math.min(bw - 1.0, bw * 0.74), h: 0.96,
+    x: 0, y: h1 + 1.46, z: z2 + d2 * 0.5, w: Math.min(bw - 1.0, bw * 0.74), h: 1.48,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.60,
   });
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: h1 + 1.54, z: z2 - d2 * 0.5, w: Math.min(2.6, w2 * 0.54), h: 0.92, rotY: Math.PI,
+    x: 0, y: h1 + 1.46, z: z2 - d2 * 0.5, w: Math.min(2.6, w2 * 0.54), h: 1.48, rotY: Math.PI,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.48,
   });
   for (const sx of [-1, 1]) {
     for (const dz of (d2 >= 7.2 ? [-d2 * 0.24, d2 * 0.24] : [0])) {
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * w2 * 0.5, y: h1 + 1.54, z: z2 + dz, w: Math.min(2.2, d2 * 0.30), h: 0.92, rotY: sx * Math.PI * 0.5,
+        x: sx * w2 * 0.5, y: h1 + 1.46, z: z2 + dz, w: Math.min(2.2, d2 * 0.30), h: 1.48, rotY: sx * Math.PI * 0.5,
         frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.52,
       });
     }
@@ -3800,9 +4112,9 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
     lot.addStrut(mats.darkMetal, [ax, 2.28, frontZ + 0.02], [ax, 2.68, frontZ + 1.08], 0.035);
   }
 
-  // Upper-storey Tokyo zakkyo-biru window composition on ALL 4 elevations (strictly aligned!)
+  // Upper-storey Tokyo zakkyo-biru window composition (window height = 50% of 3.15 m storey, centered slightly low)
   for (let f = 0; f < upperStoreys; f++) {
-    const wy = h1 + 1.64 + f * floorH;
+    const wy = h1 + (f + 0.48) * floorH;
     addZakkyoFloorWindows(lot, mats, rnd, {
       wallW: bw, cx: 0, cz: frontZ, rotY: 0, y: wy,
       floorIdx: f, pattern: zakkyoPattern, coreSide: zakkyoCoreSide,
@@ -3822,15 +4134,39 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
     }
   }
 
-  // Parapet coping + rooftop elevator/stair penthouse & HVAC
-  const pt = 0.24;
-  lot.addBox(mats.roofConcrete, bw + 0.16, 0.22, bd + 0.16, 0, totalH + 0.11, bz);
-  lot.addBox(mats.concrete, bw + pt, 0.58, pt, 0, totalH + 0.42, frontZ);
-  lot.addBox(mats.concrete, bw + pt, 0.48, pt, 0, totalH + 0.36, bz - bd * 0.5);
-  lot.addBox(mats.concrete, pt, 0.48, bd, -bw * 0.5, totalH + 0.36, bz);
-  lot.addBox(mats.concrete, pt, 0.48, bd, bw * 0.5, totalH + 0.36, bz);
-  // Metal coping rail on front parapet
-  lot.addBox(mats.silverMetal, bw + pt + 0.06, 0.06, pt + 0.08, 0, totalH + 0.73, frontZ);
+  // Zero flat roofs: 30% classic gable/hip, 55% sculptural monoslope + carved `天井` sky-garden, 15% sleek monoslope!
+  const roofStyleRoll = rnd();
+  const roofTier = detail ? 2 : 1;
+  const highSides = ['-z', '+z', '-x', '+x'];
+  if (storeys <= 3 && roofStyleRoll < 0.30) {
+    const roofMat = pickJapaneseRoofMat(mats, rnd, { preferModern: false });
+    if (rnd() < 0.58) {
+      buildGabledRoof(lot, mats, {
+        x: 0, y: totalH, z: bz, w: bw, d: bd, rise: 1.45 + rnd() * 0.45, overhang: 0.42,
+        ridgeAxis: bw >= bd ? 'x' : 'z',
+        roofBucket: roofMat, wallBlankBucket: upperMat, trimBucket: mats.darkMetal, isKawara: roofMat === mats.kawaraDark, tier: roofTier,
+      });
+    } else {
+      lot.add(roofMat, hippedRoofGeometry(bw + 0.72, 1.45 + rnd() * 0.35, bd + 0.72, 0.14), 0, totalH + 0.04, bz);
+      addEavesGutterAndDownspout(lot, mats, {
+        x: 0, yEave: totalH - 0.06, z: bz, w: bw, d: bd, overhang: 0.36, ridgeAxis: 'x', tier: roofTier,
+      });
+    }
+  } else if (roofStyleRoll < 0.85) {
+    const roofMat = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
+    buildAtriumMonoslopeRoof(lot, mats, rnd, {
+      x: 0, y: totalH, z: bz, w: bw, d: bd, rise: 1.95 + rnd() * 0.45, overhang: 0.34,
+      highSide: highSides[Math.floor(rnd() * highSides.length)],
+      roofBucket: roofMat, wallBlankBucket: upperMat, tier: roofTier,
+    });
+  } else {
+    const roofMat = pickJapaneseRoofMat(mats, rnd, { preferModern: true });
+    buildMonoslopeRoof(lot, mats, {
+      x: 0, y: totalH, z: bz, w: bw, d: bd, rise: 1.55 + rnd() * 0.45, overhang: 0.34,
+      highSide: highSides[Math.floor(rnd() * highSides.length)],
+      roofBucket: roofMat, wallBlankBucket: upperMat, tier: roofTier,
+    });
+  }
 
   const signSide = rnd() < 0.5 ? -1 : 1;
   addSleeveSign(lot, mats, signSeed, {
@@ -3880,12 +4216,6 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
     addAlleyMeterCluster(lot, mats, { x: signSide * bw * 0.5, y: 1.62, z: bz + bd * 0.12, side: signSide, count: Math.min(3, storeys) });
   }
 
-  if (storeys >= 3 && rnd() < 0.55) {
-    lot.add(upperMat, box(2.3, 2.2, 2.4, 3.0, 2.4), -bw * 0.22, totalH + 1.1, bz - bd * 0.2);
-    lot.addBox(mats.roofConcrete, 2.5, 0.16, 2.6, -bw * 0.22, totalH + 2.26, bz - bd * 0.2);
-  } else {
-    lot.addBox(mats.acUnit, 1.5, 0.85, 1.1, bw * 0.2, totalH + 0.62, bz - 0.6);
-  }
   registerLotFloors(lot, mats, {
     x: 0, z: bz, w: bw, d: bd,
     floorYs: [0.14, ...Array.from({ length: upperStoreys }, (_, f) => h1 + f * floorH)],
@@ -3929,7 +4259,7 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
     });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: -bw * 0.5, y: 2.04, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.04, rotY: -Math.PI * 0.5,
+      x: -bw * 0.5, y: 1.94, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.52, rotY: -Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.62,
     });
   }
@@ -3939,7 +4269,7 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
     });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: bw * 0.5, y: 2.04, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.04, rotY: Math.PI * 0.5,
+      x: bw * 0.5, y: 1.94, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.52, rotY: Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.62,
     });
   }
@@ -3950,14 +4280,14 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
     });
   } else {
     addWindowAssembly(lot, mats, rnd, {
-      x: 0, y: 2.04, z: backZ, w: Math.min(2.4, bw * 0.42), h: 1.02, rotY: Math.PI,
+      x: 0, y: 1.94, z: backZ, w: Math.min(2.4, bw * 0.42), h: 1.52, rotY: Math.PI,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.54,
     });
   }
 
   lot.addBox(awning, bw - 0.2, 0.08, 1.15, 0, 2.82, frontZ + 0.56, 0.25, 0, 0);
 
-  // 2F Kissaten horizontal windows separated by a tight single-wall pier (~0.42 m) on ALL 4 elevations!
+  // 2F Kissaten horizontal windows (height = 50% of 3.05 m storey ≈ 1.52 m) on ALL 4 elevations!
   lot.addBox(mats.concrete, bw + 0.1, 0.14, bd + 0.1, 0, h1 + 0.02, 0);
   const w2K = bw - 0.25;
   const d2K = bd - 0.25;
@@ -3967,11 +4297,11 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
   const kStepX = kw2 + kPier;
   for (const dx of [-kStepX * 0.5, kStepX * 0.5]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: h1 + 1.56, z: d2K * 0.5, w: kw2, h: 1.08,
+      x: dx, y: h1 + 1.48, z: d2K * 0.5, w: kw2, h: 1.52,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.66,
     });
     addWindowAssembly(lot, mats, rnd, {
-      x: dx, y: h1 + 1.56, z: -d2K * 0.5, w: kw2, h: 1.08, rotY: Math.PI,
+      x: dx, y: h1 + 1.48, z: -d2K * 0.5, w: kw2, h: 1.52, rotY: Math.PI,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.52,
     });
   }
@@ -3982,7 +4312,7 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
     for (let c = 0; c < kdCols; c++) {
       const dz = -((kdCols - 1) * kStepZ) * 0.5 + c * kStepZ;
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * w2K * 0.5, y: h1 + 1.56, z: dz, w: kdw2, h: 1.08, rotY: sx * Math.PI * 0.5,
+        x: sx * w2K * 0.5, y: h1 + 1.48, z: dz, w: kdw2, h: 1.52, rotY: sx * Math.PI * 0.5,
         frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.58,
       });
     }
@@ -4090,15 +4420,15 @@ export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, det
   const pharmSignW = Math.min(bw * 0.68, 6.0);
   lot.add(fasciaBucket, signBox(pharmSignW, pharmSignW / 6.0, 0.22), 0, h - 0.48, frontZ + 0.22);
   lot.add(headerMat, box(bw + 0.36, 0.22, 0.18, 4.0, 0.22), 0, h - 1.06, frontZ + 0.18);
-  lot.addBox(mats.roofConcrete, bw + 0.3, 0.25, bd + 0.3, 0, h + 0.12, bz);
+  buildAtriumMonoslopeRoof(lot, mats, rnd, {
+    x: 0, y: h, z: bz, w: bw + 0.1, d: bd + 0.1, rise: 2.05, overhang: 0.34,
+    highSide: '-z', roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }), wallBlankBucket: mats.roofWhite ?? mats.concrete, tier: detail ? 2 : 1,
+  });
 
   lot.addBox(mats.darkMetal, bw * 0.88, 0.14, 1.85, 0, 3.45, frontZ + 0.92);
   for (const cx of [-bw * 0.38, 0, bw * 0.38]) {
     lot.addProto(mats.darkMetal, PROTO_CYL8, cx, 1.72, frontZ + 1.7, 0.08, 3.45, 0.08);
   }
-
-  lot.addBox(mats.acUnit, 2.4, 1.05, 1.6, -bw * 0.22, h + 0.75, bz - 1.2);
-  lot.addBox(mats.acUnit, 1.8, 0.9, 1.3, bw * 0.24, h + 0.68, bz - 1.2);
 
   if (detail) {
     addBicycleCluster(lot, mats, -bw * 0.34, frontZ + 1.25, 4, 0.1);
@@ -5626,7 +5956,7 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
   const zakkyoCoreSide = (seq % 2 === 0) ? -1 : 1;
 
   for (let f = 0; f < upperStoreys; f++) {
-    const wy = h1 + (f + 0.54) * floorH;
+    const wy = h1 + (f + 0.48) * floorH;
     if (f >= upperWinStartFloor) {
       const fFrame = styleId === 0 ? mats.archGoldTrim : (styleId === 3 ? mats.silverMetal : mats.darkMetal);
       addZakkyoFloorWindows(lot, mats, rnd, {
@@ -5667,32 +5997,31 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
     }
   }
 
-  // 6. Varied Rooftop Termination (Pitched Tile Crown on Heritage/Timber vs Molded Parapet on Towers)
+  // 6. Sculptural Rooftop Termination (Zero ugly flat concrete roofs! Pitched tile or carved-atrium monoslope!)
+  const flagHighSides = ['-z', '+z', '-x', '+x'];
   if (styleId === 1 && storeys <= 4) {
-    // Molded classical cornice + low slate hipped roof on Taisho-Roman heritage buildings!
     const stoneTrim = mats.ivoryStone ?? mats.concrete;
     lot.add(stoneTrim, box(bw + 0.42, 0.36, bd + 0.42, 3.0, 0.36), 0, totalH + 0.12, bz);
-    lot.add(mats.slateRoof, hippedRoofGeometry(bw + 0.52, 1.15, bd + 0.52, 0.16), 0, totalH + 0.32, bz);
+    lot.add(pickJapaneseRoofMat(mats, rnd, { preferModern: false }), hippedRoofGeometry(bw + 0.52, 1.35, bd + 0.52, 0.16), 0, totalH + 0.32, bz);
   } else {
-    const pt = 0.26;
-    lot.addBox(mats.roofConcrete, bw + 0.20, 0.24, bd + 0.20, 0, totalH + 0.12, bz);
-    lot.addBox(mats.concrete, bw + pt, 0.68, pt, 0, totalH + 0.46, frontZ);
-    lot.addBox(mats.archGoldTrim, bw + pt + 0.10, 0.08, pt + 0.12, 0, totalH + 0.82, frontZ);
-    lot.addBox(mats.concrete, bw + pt, 0.48, pt, 0, totalH + 0.36, bz - bd * 0.5);
-    lot.addBox(mats.concrete, pt, 0.48, bd, -bw * 0.5, totalH + 0.36, bz);
-    lot.addBox(mats.concrete, pt, 0.48, bd, bw * 0.5, totalH + 0.36, bz);
+    const chosenHighSide = (withRooftopCrown && storeys >= 5) ? '+z' : flagHighSides[Math.floor(rnd() * flagHighSides.length)];
+    const flagRise = 2.05 + rnd() * 0.45;
+    buildAtriumMonoslopeRoof(lot, mats, rnd, {
+      x: 0, y: totalH, z: bz, w: bw, d: bd, rise: flagRise, overhang: 0.34,
+      highSide: chosenHighSide,
+      roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }),
+      wallBlankBucket: stoneMat,
+      tier: 2,
+    });
 
     if (withRooftopCrown && storeys >= 5) {
       const rw = Math.min(bw * 0.86, 7.6);
       addRooftopBillboard(lot, mats, seq, {
         w: rw,
         h: rw * 0.5,
-        yRoof: totalH + 0.84,
+        yRoof: totalH + flagRise + 0.18,
         zFront: frontZ,
       });
-    } else {
-      lot.add(stoneMat, box(2.5, 2.2, 2.5, 2.5, 2.2), -bw * 0.2, totalH + 1.1, bz - bd * 0.24);
-      lot.addBox(mats.roofConcrete, 2.7, 0.16, 2.7, -bw * 0.2, totalH + 2.28, bz - bd * 0.24);
     }
   }
 
@@ -6238,18 +6567,18 @@ export function buildJapaneseMansion(lot, mats, rnd, {
         x: bw * 0.42, y: 0, z: frontZ + 0.48, yaw: 0, count: 1, withBin: true, seed: signSeed + 2,
       });
     }
-    // 1F front residential windows above/beside bike shelter
+    // 1F front residential windows above/beside bike shelter (height = 50% of storey)
     addWindowAssembly(lot, mats, rnd, {
-      x: bw * 0.20, y: 2.35, z: frontZ, w: Math.min(2.6, bw * 0.22), h: 0.98,
+      x: bw * 0.20, y: 2.26, z: frontZ, w: Math.min(2.6, bw * 0.22), h: 1.54,
       frameMat: mats.darkMetal, style: 'sliding', litProb: 0.56,
     });
   }
-  // 1F horizontal windows on any non-shop rear/side wall so 1F has ZERO blank walls!
+  // 1F horizontal windows on any non-shop rear/side wall (height = 50% of storey)
   if (!shopBack) {
     for (let u = 0; u < unitsPerFloor; u++) {
       const ux = -((unitsPerFloor - 1) * unitW) * 0.5 + u * unitW;
       addWindowAssembly(lot, mats, rnd, {
-        x: ux, y: 1.98, z: backZ, w: Math.max(1.5, unitW - 0.44), h: 0.96, rotY: Math.PI,
+        x: ux, y: 1.92, z: backZ, w: Math.max(1.5, unitW - 0.44), h: 1.56, rotY: Math.PI,
         frameMat: mats.darkMetal, style: 'sliding', litProb: 0.48,
       });
     }
@@ -6270,7 +6599,7 @@ export function buildJapaneseMansion(lot, mats, rnd, {
     const w1 = isStairFace ? Math.min(2.35, mStairSpan - 0.16) : mSideW;
     for (const dz of zOffsets) {
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * bw * 0.5, y: 1.98, z: bz + dz, w: w1, h: 0.96, rotY: sx * Math.PI * 0.5,
+        x: sx * bw * 0.5, y: 1.92, z: bz + dz, w: w1, h: 1.56, rotY: sx * Math.PI * 0.5,
         frameMat: mats.darkMetal, style: 'sliding', litProb: 0.50,
       });
     }
@@ -6339,10 +6668,10 @@ export function buildJapaneseMansion(lot, mats, rnd, {
       const ux = -((unitsPerFloor - 1) * unitW) * 0.5 + u * unitW;
       addWindowAssembly(lot, mats, rnd, {
         x: ux,
-        y: fy + 1.66,
+        y: fy + 1.54,
         z: backZ,
         w: Math.max(1.5, unitW - 0.44),
-        h: 0.96,
+        h: 1.56,
         rotY: Math.PI,
         frameMat: mats.darkMetal,
         style: 'sliding',
@@ -6351,7 +6680,7 @@ export function buildJapaneseMansion(lot, mats, rnd, {
       });
     }
 
-    // Left & right side elevation aligned horizontal windows with narrow wall piers (~0.44 m)
+    // Left & right side elevation aligned horizontal windows (height = 50% of 3.15 m storey ≈ 1.56 m)
     for (const sx of [-1, 1]) {
       const isStairFace = sx === stairSide;
       const zOffsets = isStairFace ? mSideZsStair : mSideZsClean;
@@ -6359,10 +6688,10 @@ export function buildJapaneseMansion(lot, mats, rnd, {
       for (const dz of zOffsets) {
         addWindowAssembly(lot, mats, rnd, {
           x: sx * bw * 0.5,
-          y: fy + 1.56,
+          y: fy + 1.54,
           z: bz + dz,
           w: sideWinW,
-          h: 0.96,
+          h: 1.56,
           rotY: sx * Math.PI * 0.5,
           frameMat: mats.darkMetal,
           style: 'sliding',
@@ -6394,21 +6723,25 @@ export function buildJapaneseMansion(lot, mats, rnd, {
     }
   }
 
-  // 4. Rooftop parapet + elevator machine room + elevated Japanese FRP water tank (`高置水槽`)!
-  lot.addBox(mats.roofConcrete, bw + 0.20, 0.22, bd + 0.20, 0, totalH + 0.11, bz);
-  lot.addBox(mats.concrete, bw + 0.24, 0.62, 0.22, 0, totalH + 0.46, frontZ);
-  lot.addBox(mats.concrete, bw + 0.24, 0.52, 0.22, 0, totalH + 0.42, backZ);
-  lot.addBox(mats.concrete, 0.22, 0.52, bd, -bw * 0.5, totalH + 0.42, bz);
-  lot.addBox(mats.concrete, 0.22, 0.52, bd, bw * 0.5, totalH + 0.42, bz);
-
-  // Elevator penthouse + rooftop water tank on steel frame
-  lot.add(bodyMat, box(2.8, 2.45, 2.9, 3.0, 2.5), -bw * 0.24, totalH + 1.32, bz - 0.6);
-  lot.addBox(mats.roofConcrete, 3.05, 0.18, 3.15, -bw * 0.24, totalH + 2.62, bz - 0.6);
-  const wtX = bw * 0.24;
-  const wtZ = bz - 0.8;
-  lot.addBox(mats.silverMetal, 2.1, 0.95, 1.8, wtX, totalH + 0.68, wtZ);
-  lot.addBox(mats.acUnit, 2.25, 1.65, 1.95, wtX, totalH + 1.95, wtZ);
-  lot.addProto(mats.silverMetal, PROTO_CYL6, wtX + 1.18, totalH + 1.65, wtZ, 0.025, 2.35, 0.025);
+  // 4. Zero flat roofs: 75% sculptural monoslope + carved `天井` sky-garden, 25% sleek monoslope!
+  const mHighSides = ['-z', '+z', '-x', '+x'];
+  if (rnd() < 0.75) {
+    buildAtriumMonoslopeRoof(lot, mats, rnd, {
+      x: 0, y: totalH, z: bz, w: bw, d: bd, rise: 2.25, overhang: 0.34,
+      highSide: mHighSides[Math.floor(rnd() * mHighSides.length)],
+      roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }),
+      wallBlankBucket: bodyMat,
+      tier: 2,
+    });
+  } else {
+    buildMonoslopeRoof(lot, mats, {
+      x: 0, y: totalH, z: bz, w: bw, d: bd, rise: 1.95, overhang: 0.32,
+      highSide: mHighSides[Math.floor(rnd() * mHighSides.length)],
+      roofBucket: pickJapaneseRoofMat(mats, rnd, { preferModern: true }),
+      wallBlankBucket: bodyMat,
+      tier: 2,
+    });
+  }
   registerLotFloors(lot, mats, {
     x: 0, z: bz, w: bw, d: bd,
     floorYs: [0.18, ...Array.from({ length: upperFloors }, (_, f) => h1 + f * floorH)],
@@ -6417,9 +6750,10 @@ export function buildJapaneseMansion(lot, mats, rnd, {
 }
 
 /**
- * Authentic Japanese neighborhood monthly asphalt parking lot (`月極駐車場`):
- * Asphalt pad, crisp white numbered parking bays, concrete wheel-stop blocks (`車止め`),
- * perimeter galvanized pipe fence, `P 月極駐車場` signboard, corner vending machine, and 2–4 parked Kei-cars.
+ * Authentic Japanese neighborhood parking lot (`月極駐車場` monthly & `コインパーキング` coin parking):
+ * Asphalt pad, crisp white parking bays, concrete wheel-stop blocks (`車止め`), steel wheel-lock flaps
+ * & yellow payment kiosk (`精算機`) on coin-parking lots, galvanized pipe fence, `P` signboard,
+ * corner vending machine on wider lots, and parked Kei-cars.
  */
 export function buildMonthlyParkingLot(lot, mats, rnd, {
   w = 15.0,
@@ -6428,10 +6762,11 @@ export function buildMonthlyParkingLot(lot, mats, rnd, {
   surfaceY = 0.05,
   fillAll = false,
 } = {}) {
-  const pw = Math.max(9.0, w - 0.6);
-  const pd = Math.max(7.6, d - 0.8);
+  const pw = Math.max(7.2, w - 0.55);
+  const pd = Math.max(7.0, d - 0.7);
   const frontZ = pd * 0.5;
   const backZ = -pd * 0.5;
+  const isCoin = !fillAll && (Math.abs(Math.round(signSeed)) % 2 === 0);
 
   // Asphalt parking apron
   lot.addBox(mats.asphaltApron, pw, 0.10, pd, 0, surfaceY - 0.05, 0);
@@ -6455,51 +6790,70 @@ export function buildMonthlyParkingLot(lot, mats, rnd, {
     }
   };
   addPipeFence(-pw * 0.5 + 0.1, backZ + 0.1, pw * 0.5 - 0.1, backZ + 0.1);
-  addPipeFence(-pw * 0.5 + 0.1, backZ + 0.1, -pw * 0.5 + 0.1, frontZ - 0.8);
-  addPipeFence(pw * 0.5 - 0.1, backZ + 0.1, pw * 0.5 - 0.1, frontZ - 0.8);
+  addPipeFence(-pw * 0.5 + 0.1, backZ + 0.1, -pw * 0.5 + 0.1, frontZ - 0.75);
+  addPipeFence(pw * 0.5 - 0.1, backZ + 0.1, pw * 0.5 - 0.1, frontZ - 0.75);
 
-  // White stall lines + concrete wheel-stops + parked Kei-cars facing street (`+Z`)
-  const stallW = 2.65;
-  const usableW = pw - 1.8;
-  const stalls = Math.max(3, Math.min(5, Math.floor(usableW / stallW)));
+  // White stall lines + concrete wheel-stops + optional coin lock flaps + parked Kei-cars facing street (`+Z`)
+  const stallW = 2.60;
+  const usableW = Math.max(5.2, pw - 1.3);
+  const stalls = Math.max(2, Math.min(7, Math.floor(usableW / stallW)));
   const rowW = stalls * stallW;
   const startX = -rowW * 0.5;
-  const stallDepth = Math.min(4.75, pd - 2.6);
-  const stallCenterZ = backZ + 0.55 + stallDepth * 0.5;
+  const stallDepth = Math.min(4.75, pd - 2.2);
+  const stallCenterZ = backZ + 0.52 + stallDepth * 0.5;
 
+  let parkedCount = 0;
   for (let s = 0; s <= stalls; s++) {
     const lx = startX + s * stallW;
     lot.addBox(mats.roadPaint, 0.10, 0.016, stallDepth, lx, surfaceY + 0.008, stallCenterZ);
     if (s < stalls) {
       const cx = lx + stallW * 0.5;
       // Twin precast concrete wheel stops (`車止めブロック`)
-      lot.addBox(mats.concrete, 0.56, 0.11, 0.16, cx - 0.55, surfaceY + 0.055, backZ + 1.15);
-      lot.addBox(mats.concrete, 0.56, 0.11, 0.16, cx + 0.55, surfaceY + 0.055, backZ + 1.15);
+      lot.addBox(mats.concrete, 0.56, 0.11, 0.16, cx - 0.55, surfaceY + 0.055, backZ + 1.12);
+      lot.addBox(mats.concrete, 0.56, 0.11, 0.16, cx + 0.55, surfaceY + 0.055, backZ + 1.12);
       // Reflective yellow tape dot on wheel stops
-      lot.addBox(mats.tactileYellow, 0.16, 0.04, 0.17, cx - 0.55, surfaceY + 0.07, backZ + 1.15);
-      lot.addBox(mats.tactileYellow, 0.16, 0.04, 0.17, cx + 0.55, surfaceY + 0.07, backZ + 1.15);
+      lot.addBox(mats.tactileYellow, 0.16, 0.04, 0.17, cx - 0.55, surfaceY + 0.07, backZ + 1.12);
+      lot.addBox(mats.tactileYellow, 0.16, 0.04, 0.17, cx + 0.55, surfaceY + 0.07, backZ + 1.12);
+      // Coin-parking center wheel-lock flap plate (`フラップ板`)
+      if (isCoin) {
+        lot.addBox(mats.tactileYellow, 0.86, 0.035, 0.34, cx, surfaceY + 0.018, stallCenterZ + 0.35);
+      }
 
-      // Park a Kei-car or Kei-van in ~62% of stalls (or every stall when fillAll is set)
-      if (fillAll || rnd() < 0.64) {
-        const carSub = lot.subContext(cx, stallCenterZ + 0.12, (rnd() - 0.5) * 0.04, surfaceY);
+      // Park a Kei-car or Kei-van in ~58% of stalls (guarantee at least 1 car so lot reads clearly)
+      const forceLast = !fillAll && s === stalls - 1 && parkedCount === 0;
+      if (fillAll || forceLast || rnd() < 0.58) {
+        const carSub = lot.subContext(cx, stallCenterZ + 0.12, (rnd() - 0.5) * 0.05, surfaceY);
         const bodyMat = mats.carPalette[Math.floor(rnd() * mats.carPalette.length)];
         addKeiCar(carSub, mats, 0, 0, 0, bodyMat, rnd() < 0.35, true, false);
+        parkedCount++;
       }
     }
   }
 
-  // Street-front `P 月極駐車場` management signboard on twin steel posts + corner vending machine
-  const signX = -pw * 0.5 + 1.25;
-  lot.addProto(mats.silverMetal, PROTO_CYL8, signX - 0.62, surfaceY + 1.05, frontZ - 0.45, 0.032, 2.10, 0.032);
-  lot.addProto(mats.silverMetal, PROTO_CYL8, signX + 0.62, surfaceY + 1.05, frontZ - 0.45, 0.032, 2.10, 0.032);
+  // Street-front `P` signboard + coin-parking payment kiosk (`精算機`) or vending machine
+  const signX = -pw * 0.5 + Math.min(1.22, pw * 0.16);
+  lot.addProto(mats.silverMetal, PROTO_CYL8, signX - 0.54, surfaceY + 1.05, frontZ - 0.42, 0.032, 2.10, 0.032);
+  lot.addProto(mats.silverMetal, PROTO_CYL8, signX + 0.54, surfaceY + 1.05, frontZ - 0.42, 0.032, 2.10, 0.032);
   if (mats.parkingSignFace) {
-    lot.add(mats.parkingSignFace, signBox(1.48, 0.92, 0.06, 0.03, 0.03), signX, surfaceY + 1.62, frontZ - 0.45);
+    lot.add(mats.parkingSignFace, signBox(1.36, 0.86, 0.06, 0.03, 0.03), signX, surfaceY + 1.62, frontZ - 0.42);
   }
-  if (pw >= 12.0) {
+  if (isCoin) {
+    // Classic Japanese coin-parking yellow payment kiosk (`精算機`) + illuminated `P` pole lamp
+    const kx = pw * 0.5 - 0.65;
+    const kz = frontZ - 0.62;
+    lot.addBox(mats.tactileYellow, 0.58, 1.56, 0.44, kx, surfaceY + 0.78, kz);
+    lot.addBox(mats.darkMetal, 0.64, 0.12, 0.56, kx, surfaceY + 1.60, kz + 0.04);
+    if (mats.vendFace) {
+      lot.addBox(mats.vendFace, 0.38, 0.42, 0.04, kx, surfaceY + 1.12, kz + 0.22);
+    }
+    // Tall slender coin-parking entrance beacon pole with soft warm lamp cap
+    lot.addProto(mats.tactileYellow, PROTO_CYL8, signX - 0.54, surfaceY + 1.65, frontZ - 0.42, 0.045, 3.30, 0.045);
+    lot.addBox(mats.warmLamp, 0.24, 0.20, 0.24, signX - 0.54, surfaceY + 3.36, frontZ - 0.42);
+  } else if (pw >= 11.0) {
     addDetailedVendingCluster(lot, mats, {
-      x: pw * 0.5 - 0.95,
+      x: pw * 0.5 - 0.92,
       y: surfaceY,
-      z: frontZ - 0.72,
+      z: frontZ - 0.68,
       yaw: -Math.PI * 0.5,
       count: 1,
       withBin: true,

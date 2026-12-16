@@ -82,6 +82,7 @@ import {
   addSleeveSign,
   addChochinRow,
   addGardenTree,
+  addBigParkTree,
   addKeiCar,
   buildKeiCarInstances,
   addUtilityPole,
@@ -968,7 +969,10 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   const kawaraBrown = stdPbr('roof_kawara_brown', createRoofPBR({ baseHex: 0x614233, style: 'kawara' }), { metalness: 0.08 });
   const galvaCharcoal = stdPbr('roof_galva_charcoal', createRoofPBR({ baseHex: 0x2b2f35, style: 'galvalume' }), { metalness: 0.42 });
   const galvaNavy = stdPbr('roof_galva_navy', createRoofPBR({ baseHex: 0x253344, style: 'galvalume' }), { metalness: 0.38 });
+  const galvaWhite = stdPbr('roof_galva_white', createRoofPBR({ baseHex: 0xdce0e3, style: 'galvalume' }), { metalness: 0.24 });
+  const galvaSilver = stdPbr('roof_galva_silver', createRoofPBR({ baseHex: 0xb2bac2, style: 'galvalume' }), { metalness: 0.34 });
   const slateRoof = stdPbr('roof_slate', createRoofPBR({ baseHex: 0x484b50, style: 'slate' }));
+  const slateWarm = stdPbr('roof_slate_warm', createRoofPBR({ baseHex: 0x9b9488, style: 'slate' }));
   const solarRoof = stdPbr('roof_solar', createRoofPBR({ baseHex: 0x162842, style: 'solar' }), { metalness: 0.52 });
 
   const awningBurgundy = std('awning_burgundy', { color: 0x7d2622, roughness: 0.86 });
@@ -1649,7 +1653,10 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     kawaraBrown,
     galvaCharcoal,
     galvaNavy,
+    galvaWhite,
+    galvaSilver,
     slateRoof,
+    slateWarm,
     solarRoof,
     awningBurgundy,
     awningGreen,
@@ -1667,10 +1674,12 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     plazaBorder: std('plaza_border', { color: 0x7e7971, roughness: 0.82 }),
     lotPad: std('lot_pad', { map: createSimulatedGrassTexture(0x61c327, 2), roughness: 0.92 }),
     parkGrass: std('park_grass', { map: createSimulatedGrassTexture(0x52a91b, 2), roughness: 0.90 }),
+    parkGravel: std('park_gravel_ground', { color: 0xc2b59b, roughness: 0.94 }),
     roadPaint: std('road_paint', { color: 0xeae4d7, roughness: 0.68 }),
     tactileYellow: std('tactile_yellow', { color: 0xd9a826, roughness: 0.72 }),
     concrete: std('concrete', { color: 0xb2ada3, roughness: 0.88 }),
-    roofConcrete: std('roof_concrete', { color: 0x6e7073, roughness: 0.9 }),
+    roofConcrete: std('roof_concrete', { color: 0x8a8c8f, roughness: 0.88 }),
+    roofWhite: std('roof_white', { color: 0xe3e0d8, roughness: 0.80 }),
     balconyWall: std('balcony_wall', { color: 0xdad5ca, roughness: 0.82 }),
     frostedPanel: std('frosted_panel', { color: 0x9ab4c2, roughness: 0.24, metalness: 0.15 }),
     carportRoof: std('carport_roof', { color: 0x526472, roughness: 0.32, metalness: 0.25 }),
@@ -2453,19 +2462,19 @@ function populateCommercialStrip(mats, rnd, {
     } else if (allowSuper && distToNextCross >= 17.5 && rnd() < 0.16) {
       lotW = 16.8;
       builderType = 'super';
-    } else if (distToNextCross >= 14.5 && rnd() < 0.07) {
-      // Scattered 5–8F Japanese balcony apartment mansion with 1F street-facing shops (`1F 店舗付きマンション`)
+    } else if (distToNextCross >= 14.5 && rnd() < 0.017) {
+      // Sparse 4–6F Japanese balcony apartment mansion with 1F street-facing shops (`1F 店舗付きマンション`)
       lotW = Math.min(13.8 + rnd() * 2.4, distToNextCross);
       builderType = 'mansion';
     } else if (atCorner && distToNextCross >= 13.0 && rnd() < 0.55) {
       lotW = Math.min(13.6, distToNextCross);
-      builderType = rnd() < 0.62 ? 'konbini' : 'kissaten';
+      builderType = rnd() < 0.45 ? 'konbini' : 'kissaten';
     } else if (atCorner && distToNextCross >= 9.2 && rnd() < 0.6) {
       lotW = Math.min(9.6, distToNextCross);
       builderType = 'kissaten';
     } else {
       const roll = rnd();
-      if (roll < 0.38) {
+      if (roll < 0.52) {
         lotW = Math.min(6.8 + rnd() * 2.2, distToNextCross);
         builderType = 'machiya';
       } else {
@@ -2619,8 +2628,8 @@ function populateCommercialStrip(mats, rnd, {
         });
         stripSeq += 1;
       } else if (builderType === 'mansion') {
-        const rawMStoreys = 5 + Math.floor(rnd() * 4);
-        const mStoreys = storeyOffset !== 0 ? Math.max(4, Math.min(8, rawMStoreys + storeyOffset)) : rawMStoreys;
+        const rawMStoreys = 4 + Math.floor(rnd() * 3);
+        const mStoreys = storeyOffset !== 0 ? Math.max(4, Math.min(7, rawMStoreys + storeyOffset)) : rawMStoreys;
         buildJapaneseMansion(lot, mats, rnd, { w: lotW - 0.25, d: depth, storeys: mStoreys, signSeed, shopSides });
       } else if (builderType === 'konbini') {
         buildKonbini(lot, mats, rnd, { w: lotW - 0.3, d: depth, twoStorey: rnd() < 0.42, detail, shopSides });
@@ -2631,8 +2640,9 @@ function populateCommercialStrip(mats, rnd, {
       } else if (builderType === 'machiya') {
         buildMachiyaShop(lot, mats, rnd, { w: lotW - 0.25, d: depth - 0.5, detail, signSeed, shopSides });
       } else {
-        const rawStoreys = rnd() < 0.28 ? 2 : (rnd() < 0.72 ? 3 : 4);
-        const storeys = storeyOffset !== 0 ? Math.max(2, Math.min(6, rawStoreys + storeyOffset)) : rawStoreys;
+        const sRoll = rnd();
+        const rawStoreys = sRoll < 0.48 ? 2 : (sRoll < 0.88 ? 3 : 4);
+        const storeys = storeyOffset !== 0 ? Math.max(2, Math.min(5, rawStoreys + storeyOffset)) : rawStoreys;
         buildShotengaiBuilding(lot, mats, rnd, { w: lotW - 0.25, d: depth, storeys, detail, signSeed, shopSides });
       }
       if (mode === 'yokocho') {
@@ -2735,16 +2745,18 @@ function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
 }
 
 /**
- * Builds a Japanese neighborhood pocket green space (小绿地 / 児童公園) on a
- * hillside-terraced or lowland residential lot or leftover curved-road wedge.
+ * Builds a Japanese neighborhood mini pocket park (`微型迷你口袋公园 / 児童遊園 / ポケットパーク`)
+ * anchored by an iconic tall centerpiece tree (`大树`, 7.5–10.5 m), decomposed-granite courtyard,
+ * tree-planter seat ring, wooden benches, low steel park fence + U-bollards, warm globe lamp,
+ * and varied neighborhood touches (mini sandbox/slide, drinking fountain, or noticeboard).
  */
 function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSpots = null) {
   if (lotW < 3.2 || lotD < 3.5) return;
-  let baseY = 0;
+  let baseY = terrainHeightAt(cx, cz) + 0.04;
   let retainDepth = 0;
   let walkYL;
   let walkYR;
-  if (cz > HILL.toeZ) {
+  if (cz > HILL.toeZ || baseY > 0.25) {
     const hw = (lotW - 0.18) * 0.5;
     const hd = lotD * 0.5;
     const cosL = Math.cos(yaw);
@@ -2760,8 +2772,8 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     ];
     const minY = Math.min(...yCorners);
     const maxY = Math.max(...yCorners);
-    baseY = Math.max(walkYL + 0.24, walkYR + 0.24, maxY - 0.22);
-    retainDepth = Math.max(1.35, baseY - minY + 0.95);
+    baseY = Math.max(walkYL + 0.24, walkYR + 0.24, maxY - 0.25);
+    retainDepth = Math.max(1.45, baseY - minY + 1.15);
   }
 
   const lot = new LotContext(cx, cz, yaw, baseY);
@@ -2779,60 +2791,314 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
 
   const w = lotW - 0.28;
   const d = lotD - 0.28;
-  // Low stone curb + non-overlapping lush green lawn bed
-  lot.addBox(mats.concrete, w, 0.16, d, 0, 0.08, 0);
-  lot.addBox(mats.parkGrass, w - 0.36, 0.08, d - 0.36, 0, 0.21, 0);
+  const gravelMat = mats.parkGravel ?? mats.sidewalk;
 
-  // Clipped perimeter hedges along back & sides (street-facing +Z side stays open)
-  lot.addBox(mats.hedge, w - 0.55, 0.72, 0.46, 0, 0.52, -d * 0.5 + 0.38);
-  if (w >= 4.4) {
-    lot.addBox(mats.hedge, 0.42, 0.68, d * 0.62, -w * 0.5 + 0.34, 0.50, -d * 0.12);
-    lot.addBox(mats.hedge, 0.42, 0.68, d * 0.62, w * 0.5 - 0.34, 0.50, -d * 0.12);
+  // Compact curved-road wedge / micro-pocket green corner
+  if (w < 5.6 || d < 5.6) {
+    lot.addBox(mats.concrete, w, 0.16, d, 0, 0.08, 0);
+    lot.addBox(mats.parkGrass, w - 0.36, 0.08, d - 0.36, 0, 0.20, 0);
+    lot.addBox(mats.hedge, w - 0.55, 0.65, 0.44, 0, 0.48, -d * 0.5 + 0.38);
+    const flowerMat = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
+    lot.addBox(flowerMat, w - 0.85, 0.18, 0.46, 0, 0.28, d * 0.5 - 0.52);
+    const style = rnd() < 0.72 ? 'leafy' : (rnd() < 0.55 ? 'autumn' : 'pine');
+    addGardenTree(lot, mats, 0, -d * 0.08, 1.25 + rnd() * 0.35, style, true);
+    return;
   }
 
-  // Seasonal flowerbed strips along the sunny front edge
-  const flowerMat = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
-  const bedW = Math.min(w * 0.34, 2.8);
-  if (w >= 5.2) {
-    lot.addBox(mats.hedge, bedW, 0.30, 0.62, -w * 0.27, 0.34, d * 0.5 - 0.58);
-    lot.addBox(flowerMat, bedW - 0.22, 0.14, 0.46, -w * 0.27, 0.52, d * 0.5 - 0.58);
-    lot.addBox(mats.hedge, bedW, 0.30, 0.62, w * 0.27, 0.34, d * 0.5 - 0.58);
-    lot.addBox(flowerMat, bedW - 0.22, 0.14, 0.46, w * 0.27, 0.52, d * 0.5 - 0.58);
-  } else {
-    lot.addBox(flowerMat, w - 0.85, 0.18, 0.48, 0, 0.28, d * 0.5 - 0.52);
-  }
-
-  // Pocket park footpath, wooden bench & warm bollard lamp on fuller lots
-  if (w >= 6.8 && d >= 6.5) {
-    lot.addBox(mats.sidewalk, 1.55, 0.05, d * 0.66, 0, 0.21, d * 0.14);
-    // Park bench
-    lot.addBox(mats.woodWarm, 1.65, 0.07, 0.46, 1.45, 0.58, 0.35);
-    lot.addBox(mats.woodWarm, 1.65, 0.38, 0.06, 1.45, 0.82, 0.14);
-    lot.addBox(mats.darkMetal, 0.08, 0.42, 0.42, 0.78, 0.36, 0.35);
-    lot.addBox(mats.darkMetal, 0.08, 0.42, 0.42, 2.12, 0.36, 0.35);
-    // Low warm garden bollard lamp
-    lot.addBox(mats.darkMetal, 0.12, 0.92, 0.12, -1.15, 0.64, d * 0.22);
-    lot.addBox(mats.terraceLampGlow, 0.14, 0.20, 0.14, -1.15, 1.06, d * 0.22);
+  // Helper: low tubular steel perimeter park fence (`公園柵`) + wooden slatted bench
+  const addParkFence = (x0, z0, x1, z1) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.8) return;
+    const ang = Math.atan2(dx, dz);
+    const mx = (x0 + x1) * 0.5;
+    const mz = (z0 + z1) * 0.5;
+    lot.addBox(mats.darkMetal, 0.04, 0.04, len, mx, 0.96, mz, 0, ang, 0);
+    lot.addBox(mats.darkMetal, 0.03, 0.03, len, mx, 0.56, mz, 0, ang, 0);
+    const posts = Math.max(2, Math.round(len / 2.2));
+    for (let i = 0; i <= posts; i++) {
+      const t = i / posts;
+      lot.addBox(mats.darkMetal, 0.055, 0.86, 0.055, x0 + dx * t, 0.56, z0 + dz * t);
+    }
+  };
+  const addParkBench = (bx, bz, byaw) => {
+    const bSub = lot.subContext(bx, bz, byaw, 0.22);
+    bSub.addBox(mats.woodWarm, 1.85, 0.065, 0.46, 0, 0.42, 0);
+    bSub.addBox(mats.woodWarm, 1.85, 0.36, 0.055, 0, 0.67, -0.22, -0.14, 0, 0);
+    bSub.addBox(mats.darkMetal, 0.07, 0.42, 0.44, -0.74, 0.21, 0);
+    bSub.addBox(mats.darkMetal, 0.07, 0.42, 0.44, 0.74, 0.21, 0);
+  };
+  const addEntryBollards = (edgeZ, count = 3) => {
+    const span = count === 3 ? 2.4 : 1.44;
+    for (let i = 0; i < count; i++) {
+      const bx = count === 1 ? 0 : (-span * 0.5 + (span * i) / (count - 1));
+      lot.addBox(mats.silverMetal, 0.05, 0.68, 0.05, bx - 0.24, 0.52, edgeZ);
+      lot.addBox(mats.silverMetal, 0.05, 0.68, 0.05, bx + 0.24, 0.52, edgeZ);
+      lot.addBox(mats.silverMetal, 0.54, 0.05, 0.05, bx, 0.86, edgeZ);
+    }
+  };
+  const addParkLamp = (lampX, lampZ, h = 3.35) => {
+    lot.addBox(mats.darkMetal, 0.11, h, 0.11, lampX, 0.18 + h * 0.5, lampZ);
+    lot.addBox(mats.darkMetal, 0.28, 0.08, 0.28, lampX, 0.18 + h, lampZ);
+    lot.addBox(mats.warmLamp, 0.34, 0.34, 0.34, lampX, 0.36 + h, lampZ);
     if (lampSpots) {
       const cosL = Math.cos(yaw);
       const sinL = Math.sin(yaw);
-      const lx = -1.15;
-      const lz = d * 0.22;
-      const wx = cx + lx * cosL + lz * sinL;
-      const wz = cz - lx * sinL + lz * cosL;
-      lampSpots.push({ x: wx, y: baseY + 1.75, z: wz, groundY: baseY + 0.20, radius: 11 });
+      const wx = cx + lampX * cosL + lampZ * sinL;
+      const wz = cz - lampX * sinL + lampZ * cosL;
+      lampSpots.push({ x: wx, y: baseY + h + 0.40, z: wz, groundY: baseY + 0.22, radius: 17 });
     }
+  };
+
+  // Spacious 4× Neighborhood Pocket Park (`街区公園 / 児童公園`, ~22–28 m × ~19–25 m = ~450–680 m²,
+  // or extra-wide single-strip park `w >= 18 m`):
+  const isLargePark = (w >= 17.5 && d >= 16.0) || (w >= 20.0 && d >= 10.5);
+  if (isLargePark) {
+    const dualEntrance = d >= 16.0;
+    const fx = w * 0.5 - 0.24;
+    const fzBack = -d * 0.5 + 0.24;
+    const fzFront = d * 0.5 - 0.24;
+    const entryW = Math.min(4.8, w * 0.24);
+    const wingStart = entryW * 0.5 + 0.45;
+
+    // 1. Concrete curb + generous sunlit decomposed-granite open central plaza + wrapping lush green lawn zones
+    lot.addBox(mats.concrete, w, 0.18, d, 0, 0.09, 0);
+    lot.addBox(gravelMat, w - 0.44, 0.07, d - 0.44, 0, 0.205, 0);
+    // Lush lawn mounds flanking the west, east & tree corners while keeping a wide open sunlit center
+    const lawnSideW = Math.min(6.2, w * 0.28);
+    const lawnBackD = Math.min(6.4, d * 0.34);
+    lot.addBox(mats.parkGrass, lawnSideW, 0.07, d - 1.4, -w * 0.5 + 0.42 + lawnSideW * 0.5, 0.23, 0);
+    lot.addBox(mats.parkGrass, lawnSideW * 0.85, 0.07, lawnBackD, w * 0.5 - 0.42 - lawnSideW * 0.425, 0.23, fzBack + 0.4 + lawnBackD * 0.5);
+    lot.addBox(mats.parkGrass, w * 0.44, 0.07, Math.min(4.0, d * 0.22), -w * 0.14, 0.23, fzBack + 0.35 + Math.min(2.0, d * 0.11));
+
+    // Paved pedestrian walkway connecting south (and north when back-to-back) lane entrances
+    lot.addBox(mats.sidewalk, entryW * 0.72, 0.06, dualEntrance ? (d - 0.6) : (d * 0.55), 0, 0.225, dualEntrance ? 0 : d * 0.20);
+    // Small circular/square paved center gathering pad under the hero tree & benches
+    lot.addBox(mats.sidewalk, Math.min(8.5, w * 0.36), 0.055, Math.min(7.0, d * 0.34), -w * 0.12, 0.222, -d * 0.02);
+
+    // 2. Perimeter low park fence with open south (+Z) and north (-Z when dual) entrances + U-bollards
+    addParkFence(-fx, fzBack, -fx, fzFront);
+    addParkFence(fx, fzBack, fx, fzFront);
+    addParkFence(-fx, fzFront, -wingStart, fzFront);
+    addParkFence(wingStart, fzFront, fx, fzFront);
+    addEntryBollards(fzFront - 0.10, 3);
+    if (dualEntrance) {
+      addParkFence(-fx, fzBack, -wingStart, fzBack);
+      addParkFence(wingStart, fzBack, fx, fzBack);
+      addEntryBollards(fzBack + 0.10, 3);
+    } else {
+      addParkFence(-fx, fzBack, fx, fzBack);
+    }
+
+    // Perimeter low clipped hedges & vibrant seasonal flowerbeds framing the entrances
+    const flowerA = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
+    const flowerB = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
+    lot.addBox(mats.hedge, Math.min(5.2, fx - wingStart - 0.4), 0.58, 0.48, -fx + 0.4 + Math.min(2.6, (fx - wingStart - 0.4) * 0.5), 0.48, fzFront - 0.48);
+    lot.addBox(mats.hedge, Math.min(5.2, fx - wingStart - 0.4), 0.58, 0.48, fx - 0.4 - Math.min(2.6, (fx - wingStart - 0.4) * 0.5), 0.48, fzFront - 0.48);
+    lot.addBox(flowerA, 2.8, 0.18, 0.48, -wingStart - 1.6, 0.32, fzFront - 0.95);
+    lot.addBox(flowerB, 2.8, 0.18, 0.48, wingStart + 1.6, 0.32, fzFront - 0.95);
+    if (dualEntrance) {
+      lot.addBox(flowerB, 2.6, 0.18, 0.48, -wingStart - 1.6, 0.32, fzBack + 0.95);
+      lot.addBox(flowerA, 2.6, 0.18, 0.48, wingStart + 1.6, 0.32, fzBack + 0.95);
+    }
+
+    // 3. Hero BIG LANDMARK TREE (`シンボルツリー / 大树`, 10.5–13.0 m tall!) + spacious timber seat-ring planter
+    const heroSide = rnd() < 0.5 ? -1 : 1;
+    const heroX = heroSide * Math.min(w * 0.24, 5.6);
+    const heroZ = dualEntrance ? (-d * 0.12) : (-d * 0.16);
+    const heroStyleRoll = rnd();
+    const heroStyle = heroStyleRoll < 0.68 ? 'leafy' : (heroStyleRoll < 0.86 ? 'autumn' : 'pine');
+    const heroScale = 1.24 + rnd() * 0.26;
+    const ringR = 1.85;
+    lot.addBox(mats.concrete, ringR * 2, 0.40, ringR * 2, heroX, 0.40, heroZ);
+    lot.addBox(mats.parkGrass, ringR * 1.72, 0.09, ringR * 1.72, heroX, 0.62, heroZ);
+    for (const s of [-1, 1]) {
+      lot.addBox(mats.woodWarm, ringR * 2.08, 0.08, 0.40, heroX, 0.62, heroZ + s * (ringR - 0.12));
+      lot.addBox(mats.woodWarm, 0.40, 0.08, ringR * 1.56, heroX + s * (ringR - 0.12), 0.62, heroZ);
+    }
+    addBigParkTree(lot, mats, heroX, heroZ, heroScale, heroStyle);
+
+    // 2–3 Companion shade trees tucked into opposite lawn corners so the park reads as a lush green oasis
+    const compStyleA = heroStyle === 'leafy' ? (rnd() < 0.45 ? 'autumn' : 'leafy') : 'leafy';
+    const compStyleB = rnd() < 0.72 ? 'leafy' : 'pine';
+    addBigParkTree(lot, mats, -heroSide * Math.min(w * 0.34, 7.8), fzBack + 3.2, 0.86 + rnd() * 0.22, compStyleA);
+    if (dualEntrance) {
+      addBigParkTree(lot, mats, heroSide * Math.min(w * 0.34, 7.6), fzFront - 3.6, 0.80 + rnd() * 0.20, compStyleB);
+      addGardenTree(lot, mats, -heroSide * Math.min(w * 0.36, 8.2), fzFront - 3.2, 1.25 + rnd() * 0.30, 'leafy', true);
+    } else {
+      addGardenTree(lot, mats, -heroSide * Math.min(w * 0.36, 8.2), -d * 0.18, 1.35 + rnd() * 0.30, compStyleB, true);
+    }
+
+    // 4. Wooden shade pergola (`パーゴラ`) + 3–4 park benches around the sunlit courtyard
+    const pergX = heroSide * Math.min(w * 0.25, 5.4);
+    const pergZ = dualEntrance ? (d * 0.22) : (d * 0.18);
+    // 4 timber posts + overhead shade slats
+    for (const sx of [-1.85, 1.85]) {
+      for (const sz of [-1.25, 1.25]) {
+        lot.addBox(mats.woodDark, 0.14, 2.55, 0.14, pergX + sx, 1.48, pergZ + sz);
+      }
+      lot.addBox(mats.woodWarm, 0.14, 0.16, 2.95, pergX + sx, 2.74, pergZ);
+    }
+    for (let sl = -3; sl <= 3; sl++) {
+      lot.addBox(mats.woodWarm, 4.15, 0.08, 0.10, pergX, 2.86, pergZ + sl * 0.38);
+    }
+    addParkBench(pergX - 0.95, pergZ, 0);
+    addParkBench(pergX + 0.95, pergZ, 0);
+    addParkBench(-heroSide * 2.6, dualEntrance ? (d * 0.14) : (d * 0.20), heroSide > 0 ? Math.PI * 0.45 : -Math.PI * 0.45);
+    if (dualEntrance) {
+      addParkBench(heroSide * 2.8, -d * 0.30, Math.PI);
+    }
+
+    // 5. Two classic warm globe park lamps (`公園灯`, 3.55 m tall) lighting both halves of the park at night
+    addParkLamp(-entryW * 0.5 - 0.85, fzFront - 2.2, 3.55);
+    addParkLamp(entryW * 0.5 + 0.85, dualEntrance ? (fzBack + 2.4) : (-d * 0.15), 3.55);
+
+    // 6. Children's Play Corner on the opposite sunlit half (sandbox + mini slide + 2-seat swing set!)
+    const playX = -heroSide * Math.min(w * 0.24, 5.2);
+    const playZ = dualEntrance ? (d * 0.04) : (d * 0.06);
+    // Spacious timber-curbed children's sandbox (`砂場`, 4.0 × 3.0 m)
+    const sbW = 3.8;
+    const sbD = 2.8;
+    lot.addBox(mats.woodWarm, sbW + 0.28, 0.24, sbD + 0.28, playX, 0.32, playZ + (dualEntrance ? 2.4 : 0.4));
+    lot.addBox(gravelMat, sbW, 0.20, sbD, playX, 0.34, playZ + (dualEntrance ? 2.4 : 0.4));
+    // Classic Japanese playground slide (`すべり台`)
+    const slX = playX + (heroSide > 0 ? -0.4 : 0.4);
+    const slZ = playZ - (dualEntrance ? 1.8 : 2.2);
+    const accent = rnd() < 0.5 ? mats.accentRed : (mats.benchBlue ?? mats.vendBlue);
+    lot.addBox(accent, 0.85, 1.48, 0.82, slX - 0.85, 0.94, slZ);
+    lot.addBox(mats.silverMetal, 2.25, 0.08, 0.58, slX + 0.48, 0.88, slZ, 0, 0, -0.54);
+    lot.addBox(accent, 2.25, 0.16, 0.055, slX + 0.48, 0.96, slZ + 0.29, 0, 0, -0.54);
+    lot.addBox(accent, 2.25, 0.16, 0.055, slX + 0.48, 0.96, slZ - 0.29, 0, 0, -0.54);
+
+    // Classic 2-seat Japanese park swing frame (`ブランコ`) when park is deep enough
+    if (dualEntrance) {
+      const swX = playX;
+      const swZ = -d * 0.28;
+      const swAccent = mats.vendBlue ?? mats.darkMetal;
+      // Top beam + angled A-frame end legs
+      lot.addBox(swAccent, 3.25, 0.10, 0.10, swX, 2.55, swZ);
+      for (const sx of [-1.52, 1.52]) {
+        lot.addBox(swAccent, 0.08, 2.45, 0.08, swX + sx, 1.38, swZ - 0.55, 0.24, 0, 0);
+        lot.addBox(swAccent, 0.08, 2.45, 0.08, swX + sx, 1.38, swZ + 0.55, -0.24, 0, 0);
+      }
+      // Twin swing chains & wooden seats
+      for (const seatX of [-0.62, 0.62]) {
+        lot.addBox(mats.silverMetal, 0.025, 1.82, 0.025, swX + seatX - 0.22, 1.62, swZ);
+        lot.addBox(mats.silverMetal, 0.025, 1.82, 0.025, swX + seatX + 0.22, 1.62, swZ);
+        lot.addBox(mats.woodWarm, 0.52, 0.05, 0.24, swX + seatX, 0.72, swZ);
+      }
+    }
+
+    // 7. Drinking fountain (`水飲み場`) + Neighborhood noticeboard (`町内会掲示板`) by the south entrance
+    const dfX = heroSide * (entryW * 0.5 + 1.35);
+    const dfZ = fzFront - 1.55;
+    lot.addBox(mats.concrete, 0.44, 0.90, 0.44, dfX, 0.65, dfZ);
+    lot.addBox(mats.silverMetal, 0.36, 0.08, 0.36, dfX, 1.12, dfZ);
+    lot.addBox(mats.concrete, 0.48, 0.18, 0.34, dfX, 0.29, dfZ + 0.42);
+    if (mats.noticePoster) {
+      const nbSub = lot.subContext(-heroSide * (entryW * 0.5 + 1.45), fzFront - 0.65, 0, 0.20);
+      addCommunityNoticeboard(mats, nbSub.cx, nbSub.cz, nbSub.baseY, nbSub.yaw);
+    }
+    return;
   }
 
-  // 1–3 neighborhood trees (zelkova leafy, maple autumn, or pine)
-  const treeCount = w >= 8.5 ? 3 : (w >= 5.2 ? 2 : 1);
-  const styles = ['leafy', 'autumn', 'pine'];
-  for (let ti = 0; ti < treeCount; ti++) {
-    const tx = treeCount === 1 ? 0 : (-w * 0.28 + (w * 0.56 * ti) / (treeCount - 1));
-    const tz = -d * 0.16 + ((ti % 2) * 0.16 - 0.08) * d;
-    const scale = (w < 5.0 ? 0.72 : 0.88) + rnd() * 0.28;
-    const style = styles[Math.floor(rnd() * styles.length)];
-    addGardenTree(lot, mats, tx, tz, scale, style, true);
+  // Standard compact mini pocket park fallback (`5.6 m .. 17.4 m`):
+  lot.addBox(mats.concrete, w, 0.16, d, 0, 0.08, 0);
+  lot.addBox(gravelMat, w - 0.40, 0.07, d - 0.40, 0, 0.195, 0);
+  const rearLawnD = Math.min(3.4, d * 0.34);
+  lot.addBox(mats.parkGrass, w - 0.52, 0.06, rearLawnD, 0, 0.22, -d * 0.5 + 0.26 + rearLawnD * 0.5);
+  const entryW = Math.min(3.4, w * 0.36);
+  lot.addBox(mats.sidewalk, entryW, 0.06, 1.55, 0, 0.215, d * 0.5 - 0.92);
+
+  const fx = w * 0.5 - 0.22;
+  const fzBack = -d * 0.5 + 0.22;
+  const fzFront = d * 0.5 - 0.24;
+  addParkFence(-fx, fzBack, fx, fzBack);
+  addParkFence(-fx, fzBack, -fx, fzFront);
+  addParkFence(fx, fzBack, fx, fzFront);
+  if (w >= 7.6) {
+    const wingEnd = entryW * 0.5 + 0.45;
+    if (fx - wingEnd > 0.8) {
+      addParkFence(-fx, fzFront, -wingEnd, fzFront);
+      addParkFence(wingEnd, fzFront, fx, fzFront);
+    }
+  }
+  addEntryBollards(fzFront - 0.08, 2);
+
+  const flowerMat = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
+  const hedgeW = Math.min(w * 0.30, 3.0);
+  lot.addBox(mats.hedge, hedgeW, 0.56, 0.44, -fx + 0.28 + hedgeW * 0.5, 0.48, fzBack + 0.32);
+  lot.addBox(mats.hedge, hedgeW, 0.56, 0.44, fx - 0.28 - hedgeW * 0.5, 0.48, fzBack + 0.32);
+  lot.addBox(flowerMat, Math.min(2.2, w * 0.22), 0.16, 0.42, -fx + 0.52 + Math.min(1.1, w * 0.11), 0.30, fzFront - 0.56);
+  lot.addBox(flowerMat, Math.min(2.2, w * 0.22), 0.16, 0.42, fx - 0.52 - Math.min(1.1, w * 0.11), 0.30, fzFront - 0.56);
+
+  const treeSide = w >= 10.5 ? (rnd() < 0.5 ? -1 : 1) : 0;
+  const treeX = treeSide * Math.min(w * 0.17, 2.3);
+  const treeZ = -d * 0.14;
+  const treeStyleRoll = rnd();
+  const treeStyle = treeStyleRoll < 0.66 ? 'leafy' : (treeStyleRoll < 0.86 ? 'autumn' : 'pine');
+  const bigScale = (w >= 12.5 ? 1.04 : 0.90) + rnd() * 0.22;
+  const ringR = 1.25;
+  lot.addBox(mats.concrete, ringR * 2, 0.38, ringR * 2, treeX, 0.38, treeZ);
+  lot.addBox(mats.parkGrass, ringR * 1.66, 0.08, ringR * 1.66, treeX, 0.58, treeZ);
+  for (const s of [-1, 1]) {
+    lot.addBox(mats.woodWarm, ringR * 2.08, 0.07, 0.34, treeX, 0.58, treeZ + s * (ringR - 0.10));
+    lot.addBox(mats.woodWarm, 0.34, 0.07, ringR * 1.56, treeX + s * (ringR - 0.10), 0.58, treeZ);
+  }
+  addBigParkTree(lot, mats, treeX, treeZ, bigScale, treeStyle);
+
+  const benchSide = treeSide === 0 ? 1 : -treeSide;
+  addParkBench(benchSide * Math.min(w * 0.28, 3.2), d * 0.16, benchSide > 0 ? -Math.PI * 0.42 : Math.PI * 0.42);
+  addParkLamp(-benchSide * Math.min(w * 0.24, 2.2), d * 0.26, 3.15);
+}
+
+/**
+ * Authentic Japanese residential vacant/open clearing (`空地 / 小空地`):
+ * Sunlit pale gravel & patchy grass clearing bounded by low wooden/steel stakes and rails,
+ * with occasional nostalgic stacked concrete pipes (`土管`) or a lone corner sapling.
+ */
+function placeVacantOpenLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
+  if (lotW < 5.5 || lotD < 5.5) return;
+  if (insidePcgExclusionZone(cx, cz, Math.max(lotW, lotD) * 0.5 + 1.5)) return;
+  const lot = buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ);
+  const w = lotW - 0.34;
+  const d = lotD - 0.34;
+  const gravelMat = mats.parkGravel ?? mats.sidewalk;
+
+  // Gravel clearing surface + 2 irregular patchy wild grass islands
+  lot.addBox(gravelMat, w, 0.09, d, 0, 0.145, 0);
+  lot.addBox(mats.parkGrass, w * 0.46, 0.05, d * 0.36, -w * 0.20, 0.195, -d * 0.22);
+  lot.addBox(mats.parkGrass, w * 0.34, 0.05, d * 0.28, w * 0.24, 0.195, d * 0.14);
+
+  // Low pipe-and-rail boundary markers along sides & front edge (with wide open center gap)
+  const fx = w * 0.5 - 0.18;
+  const fzFront = d * 0.5 - 0.20;
+  const fzBack = -d * 0.5 + 0.18;
+  lot.addBox(mats.concrete, w, 0.24, 0.16, 0, 0.24, fzBack);
+  for (const sx of [-1, 1]) {
+    lot.addBox(mats.concrete, 0.16, 0.22, d - 0.5, sx * fx, 0.23, 0);
+    // Corner stakes & front boundary rails
+    lot.addBox(mats.silverMetal, 0.06, 0.85, 0.06, sx * fx, 0.56, fzFront);
+    lot.addBox(mats.silverMetal, 0.06, 0.85, 0.06, sx * (fx * 0.42), 0.56, fzFront);
+    lot.addBox(mats.tactileYellow, fx * 0.58, 0.06, 0.04, sx * (fx * 0.71), 0.74, fzFront);
+  }
+
+  // Occasional nostalgic stacked concrete pipes (`土管`, classic Japanese vacant lot) or lone corner sapling
+  const detailRoll = rnd();
+  if (detailRoll < 0.34 && w >= 8.0) {
+    const px = (rnd() < 0.5 ? -1 : 1) * (w * 0.14);
+    const pz = -d * 0.10;
+    // 2 bottom pipes + 1 stacked top pipe
+    lot.addBox(mats.concrete, 0.76, 0.72, 1.95, px - 0.42, 0.54, pz);
+    lot.addBox(mats.concrete, 0.76, 0.72, 1.95, px + 0.42, 0.54, pz);
+    lot.addBox(mats.concrete, 0.76, 0.72, 1.95, px, 1.18, pz);
+    lot.addBox(mats.darkMetal, 0.52, 0.50, 1.99, px - 0.42, 0.54, pz);
+    lot.addBox(mats.darkMetal, 0.52, 0.50, 1.99, px + 0.42, 0.54, pz);
+    lot.addBox(mats.darkMetal, 0.52, 0.50, 1.99, px, 1.18, pz);
+  } else if (detailRoll < 0.74) {
+    const sx = rnd() < 0.5 ? -1 : 1;
+    addGardenTree(lot, mats, sx * (w * 0.28), -d * 0.24, 1.15 + rnd() * 0.35, rnd() < 0.75 ? 'leafy' : 'autumn', true);
   }
 }
 
@@ -3012,8 +3278,8 @@ function populateIkkodateBlock(mats, rnd, {
   if (x1 - x0 < 10 || z1 - z0 < 12) return;
 
   const lanePitch = resCfg?.lanePitch ?? 28.5;
-  const parkProbDouble = resCfg?.pocketParkProb ?? 0.14;
-  const parkProbSingle = parkProbDouble === 0.14 ? 0.22 : Math.min(0.85, parkProbDouble * (0.22 / 0.14));
+  const parkProbDouble = resCfg?.pocketParkProb ?? 0.165;
+  const parkProbSingle = Math.min(0.85, Math.max(0.20, parkProbDouble * 1.25));
   const lotWMin = resCfg?.lotWidthMin ?? 9.6;
   const lotWSpan = resCfg?.lotWidthSpan ?? 3.0;
   const lotWMinSingle = lotWMin === 9.6 ? 9.8 : lotWMin + 0.2;
@@ -3027,15 +3293,16 @@ function populateIkkodateBlock(mats, rnd, {
   // to the actual curved road edge instead of leaving bare grey gaps.
   const searchX0 = x0 - 30;
   const searchX1 = x1 + 30;
+
+  // Precompute all E-W strip curves so we can carve spacious 4× back-to-back neighborhood pocket parks
+  // (`~22–28 m × 20–24 m` = ~500–650 m²) spanning between adjacent residential lanes with ZERO road cuts!
+  const stripInfos = [];
   for (let s = 0; s < strips; s++) {
     const sz0 = z0 + s * stripDepth;
     const sz1 = sz0 + stripDepth;
     const laneBaseZ = (sz0 + sz1) * 0.5;
     const frac = (s + 0.5) / strips;
     const [sx0, sx1] = clampResidentialSpanAtZ(searchX0, searchX1, laneBaseZ, nsAvenueXs);
-    if (sx1 - sx0 < 10) continue;
-
-    // Inherit the sweeping S-curve of bounding E-W avenues + crisp local S-bend inside the block
     const spanX = Math.max(1, sx1 - sx0);
     const sSign = ((s + Math.round((x0 + x1) * 0.01)) % 2 === 0) ? 1 : -1;
     const localAmp = Math.min(4.6, Math.max(1.8, (stripDepth - 18) * 0.42));
@@ -3050,6 +3317,62 @@ function populateIkkodateBlock(mats, rnd, {
       const env = Math.sin(u * Math.PI);
       return laneBaseZ + off + sSign * env * localAmp * Math.sin(u * Math.PI * 2.0);
     };
+    stripInfos.push({ sz0, sz1, laneBaseZ, sx0, sx1, laneZFn, reservedNorth: [], reservedSouth: [] });
+  }
+
+  // Reserve 4× back-to-back neighborhood pocket parks on interior seams between strip `s` south & strip `s+1` north
+  if (stripDepth >= 22 && strips >= 2 && parkProbDouble > 0.005) {
+    for (let s = 0; s < strips - 1; s++) {
+      const A = stripInfos[s];
+      const B = stripInfos[s + 1];
+      if (A.sx1 - A.sx0 < 36 || B.sx1 - B.sx0 < 36) continue;
+      const seamX0 = Math.max(A.sx0, B.sx0) + 12;
+      const seamX1 = Math.min(A.sx1, B.sx1) - 12;
+      if (seamX1 - seamX0 < 28) continue;
+
+      let cursorX = seamX0 + 10 + rnd() * 34;
+      while (cursorX + 24 < seamX1) {
+        const parkW = Math.min(22.0 + rnd() * 6.0, seamX1 - cursorX);
+        const halfW = parkW * 0.5;
+        const midX = cursorX + halfW;
+        const zNMax = Math.max(A.laneZFn(midX - halfW), A.laneZFn(midX), A.laneZFn(midX + halfW)) + 2.75;
+        const zSMin = Math.min(B.laneZFn(midX - halfW), B.laneZFn(midX), B.laneZFn(midX + halfW)) - 2.75;
+        const availD = zSMin - zNMax;
+        if (availD >= 17.5) {
+          const parkD = Math.min(24.5, availD);
+          const parkCz = (zNMax + zSMin) * 0.5;
+          const [rx0N, rx1N] = clampResidentialSpanAtZ(searchX0, searchX1, zNMax + 1.0, nsAvenueXs);
+          const [rx0S, rx1S] = clampResidentialSpanAtZ(searchX0, searchX1, zSMin - 1.0, nsAvenueXs);
+          const rx0 = Math.max(rx0N, rx0S);
+          const rx1 = Math.min(rx1N, rx1S);
+          if (
+            midX - halfW >= rx0 + 0.8 &&
+            midX + halfW <= rx1 - 0.8 &&
+            !insideAnyPlotPlaza(midX, parkCz, Math.max(parkW, parkD) * 0.5 + 3.0) &&
+            !insidePcgExclusionZone(midX, parkCz, Math.max(parkW, parkD) * 0.5 + 2.0)
+          ) {
+            const cA = sampleCurveEW(A.laneZFn, midX);
+            const cB = sampleCurveEW(B.laneZFn, midX);
+            const parkYaw = -((cA.angle + cB.angle) * 0.5);
+            placePocketGreenSpace(mats, rnd, midX, parkCz, parkYaw, parkW, parkD, zSMin, lampSpots);
+            const pad = 0.7;
+            A.reservedSouth.push({ x0: midX - halfW - pad, x1: midX + halfW + pad });
+            B.reservedNorth.push({ x0: midX - halfW - pad, x1: midX + halfW + pad });
+            cursorX += parkW + 58 + rnd() * 48;
+            continue;
+          }
+        }
+        cursorX += 24 + rnd() * 20;
+      }
+      A.reservedSouth.sort((u, v) => u.x0 - v.x0);
+      B.reservedNorth.sort((u, v) => u.x0 - v.x0);
+    }
+  }
+
+  for (let s = 0; s < strips; s++) {
+    const info = stripInfos[s];
+    const { sx0, sx1, laneZFn } = info;
+    if (sx1 - sx0 < 10) continue;
 
     if (stripDepth >= 22) {
       if (!insideAnyPlotPlaza((sx0 + sx1) * 0.5, laneZFn((sx0 + sx1) * 0.5), 2)) {
@@ -3126,12 +3449,37 @@ function populateIkkodateBlock(mats, rnd, {
 
       for (const row of rowDefs) {
         const offAbs = 2.75 + lotD * 0.5;
+        const rowReserved = row.sideSign > 0 ? info.reservedSouth : info.reservedNorth;
         let lx = sx0 + 0.8;
         let lastWasSpecial = false;
         while (lx < sx1 - 3.6) {
-          const rem = sx1 - 0.8 - lx;
+          // Skip intervals occupied by a 4× back-to-back neighborhood pocket park
+          let nextRes = null;
+          let jumpedPark = false;
+          for (let ri = 0; ri < rowReserved.length; ri++) {
+            const rv = rowReserved[ri];
+            if (lx >= rv.x0 - 0.5 && lx < rv.x1) {
+              lx = rv.x1 + 0.35;
+              lastWasSpecial = true;
+              jumpedPark = true;
+              break;
+            }
+            if (rv.x0 > lx) {
+              nextRes = rv;
+              break;
+            }
+          }
+          if (jumpedPark) continue;
+
+          const limitX = nextRes ? Math.min(sx1 - 0.8, nextRes.x0 - 0.35) : (sx1 - 0.8);
+          const rem = limitX - lx;
           if (rem < 8.0) {
-            // Turn leftover curved-road end wedge into a pocket green space (小绿地)
+            if (nextRes) {
+              lx = nextRes.x1 + 0.35;
+              lastWasSpecial = true;
+              continue;
+            }
+            // Turn leftover curved-road end wedge into a pocket green corner
             if (rem >= 3.6) {
               const midX = lx + rem * 0.5;
               const c = sampleCurveEW(laneZFn, midX);
@@ -3146,15 +3494,23 @@ function populateIkkodateBlock(mats, rnd, {
             break;
           }
 
-          // Mix 4–8F mid-rise Mansions (`中層マンション` with cantilevered balconies), `月極駐車場`, pocket parks, and terraced Ikkodate
-          const mansionProb = isInnerShotengaiFrame ? 0.085 : 0.055;
+          // Mix restrained 4–7F mid-rise Mansions (`中層マンション`, halved count),
+          // neighborhood parking lots (`コインパーキング / 月極駐車場`), wide pocket parks on 1-strip blocks,
+          // scattered open vacant clearings (`空地`), and terraced Ikkodate
+          const mansionProb = isInnerShotengaiFrame ? 0.020 : 0.013;
           const wantMansion = !lastWasSpecial && rem >= 13.8 && lotD >= 8.4 && rnd() < mansionProb;
-          const wantParking = !wantMansion && !lastWasSpecial && rem >= 13.6 && lotD >= 8.4 && rnd() < 0.08;
+          const wantParking = !wantMansion && !lastWasSpecial && rem >= 9.0 && lotD >= 7.6 && rnd() < 0.115;
+          const wantWidePark = strips === 1 && !wantMansion && !wantParking && !lastWasSpecial && rem >= 22.0 && rnd() < 0.075;
+          const wantVacant = !wantMansion && !wantParking && !wantWidePark && !lastWasSpecial && rem >= 8.6 && rnd() < 0.055;
           const lotW = wantMansion
             ? Math.min(14.0 + rnd() * 3.4, rem)
             : wantParking
-              ? Math.min(13.6 + rnd() * 2.2, rem)
-              : Math.min(lotWMin + rnd() * lotWSpan, rem);
+              ? Math.min((rem >= 14.5 && rnd() < 0.38 ? (14.2 + rnd() * 3.8) : (9.2 + rnd() * 4.0)), rem)
+              : wantWidePark
+                ? Math.min(22.0 + rnd() * 5.5, rem)
+                : wantVacant
+                  ? Math.min(8.8 + rnd() * 3.6, rem)
+                  : Math.min(lotWMin + rnd() * lotWSpan, rem);
 
           const midX = lx + lotW * 0.5;
           const c = sampleCurveEW(laneZFn, midX);
@@ -3163,7 +3519,7 @@ function populateIkkodateBlock(mats, rnd, {
           const [rx0, rx1] = clampResidentialSpanAtZ(searchX0, searchX1, cz, nsAvenueXs);
           if (cx - lotW * 0.5 >= rx0 + 0.4 && cx + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(cx, cz, wantMansion ? 12 : 5)) {
             if (wantMansion) {
-              const storeys = 4 + Math.floor(rnd() * 5);
+              const storeys = rnd() < 0.38 ? 4 : (5 + Math.floor(rnd() * 3));
               if (lazyCollector) {
                 const ix = Math.floor(cx / 96);
                 const iz = Math.floor(cz / 96);
@@ -3193,8 +3549,11 @@ function populateIkkodateBlock(mats, rnd, {
             } else if (wantParking) {
               placeTerracedParkingLot(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, _resSpecialSeed++);
               lastWasSpecial = true;
-            } else if (!lastWasSpecial && rnd() < parkProbDouble) {
+            } else if (wantWidePark) {
               placePocketGreenSpace(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, lampSpots);
+              lastWasSpecial = true;
+            } else if (wantVacant) {
+              placeVacantOpenLot(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z);
               lastWasSpecial = true;
             } else {
               if (lazyCollector) {
@@ -3259,13 +3618,26 @@ function populateIkkodateBlock(mats, rnd, {
           }
           break;
         }
-        const lotW = Math.min(lotWMinSingle + rnd() * lotWSpanSingle, rem);
+        const wantParkingSingle = !lastWasPark && rem >= 9.2 && lotD >= 7.6 && rnd() < 0.11;
+        const wantParkSingle = !wantParkingSingle && !lastWasPark && rem >= 21.5 && rnd() < 0.08;
+        const wantVacantSingle = !wantParkingSingle && !wantParkSingle && !lastWasPark && rem >= 8.6 && rnd() < 0.05;
+        const lotW = wantParkingSingle
+          ? Math.min((rem >= 14.2 && rnd() < 0.35 ? (13.8 + rnd() * 3.6) : (9.2 + rnd() * 3.8)), rem)
+          : wantParkSingle
+            ? Math.min(21.5 + rnd() * 5.5, rem)
+            : Math.min(lotWMinSingle + rnd() * lotWSpanSingle, rem);
         const midX = lx + lotW * 0.5;
         const c = sampleCurveEW(laneZFn, midX);
         const [rx0, rx1] = clampResidentialSpanAtZ(searchX0, searchX1, c.z, nsAvenueXs);
         if (midX - lotW * 0.5 >= rx0 + 0.4 && midX + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(midX, c.z, 5)) {
-          if (!lastWasPark && rnd() < parkProbSingle) {
+          if (wantParkingSingle) {
+            placeTerracedParkingLot(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z, _resSpecialSeed++);
+            lastWasPark = true;
+          } else if (wantParkSingle) {
             placePocketGreenSpace(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z, lampSpots);
+            lastWasPark = true;
+          } else if (wantVacantSingle) {
+            placeVacantOpenLot(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z);
             lastWasPark = true;
           } else {
             if (lazyCollector) {
@@ -3554,6 +3926,8 @@ function buildLazyDetailChunk(baseMats, entry) {
       placeTerracedParkingLot(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.seed ?? i);
     } else if (h.kind === 'park') {
       placePocketGreenSpace(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, null);
+    } else if (h.kind === 'vacant') {
+      placeVacantOpenLot(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ);
     } else if (h.kind === 'lamp') {
       placeLazyAvenueLamp(tempMats, h);
     } else {
@@ -3567,13 +3941,19 @@ function buildLazyDetailChunk(baseMats, entry) {
     const isTransparent = Boolean(b.material?.transparent);
     b.build(detailGroup, { castShadow: false, receiveShadow: !isTransparent });
   }
+  // Materialize parked Kei-cars recorded by lazy parking lots (`buildMonthlyParkingLot`)
+  if (tempMats.carPlacements && tempMats.carPlacements.length > 0) {
+    buildKeiCarInstances(detailGroup, tempMats, { mode: 'gltfNodes', maxTier: 2 });
+  }
   return detailGroup;
 }
 
 function disposeLazyDetailGroup(detailGroup) {
   if (!detailGroup) return;
+  const disposedGeos = new Set();
   detailGroup.traverse((obj) => {
-    if (obj.isMesh && !obj.isInstancedMesh && obj.geometry) {
+    if (obj.isMesh && !obj.isInstancedMesh && obj.geometry && !disposedGeos.has(obj.geometry)) {
+      disposedGeos.add(obj.geometry);
       obj.geometry.dispose();
     }
   });
@@ -4856,7 +5236,7 @@ export function buildStreet(scene, {
   };
 
   const skipKeys = new Set([
-    'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder', 'lotPad', 'parkGrass',
+    'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder', 'lotPad', 'parkGrass', 'parkGravel',
     'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
     'shopGlass', 'carGlass', 'carClearLens', 'terraceHalo',
     'houseLightBlanks', 'houseDarkBlanks', 'shikkuiBlank',
@@ -4871,7 +5251,7 @@ export function buildStreet(scene, {
   const flushAllBuckets = () => {
     for (const key of [
       'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder',
-      'lotPad', 'parkGrass', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
+      'lotPad', 'parkGrass', 'parkGravel', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
     ]) {
       buildAll(mats[key], { castShadow: false, receiveShadow: true });
     }
@@ -5225,14 +5605,14 @@ function buildLowPolyTownExpansion(
     new THREE.Color(0x6e757e), // cool medium charcoal (`鈍色`)
   ];
   const roofPalette = [
-    new THREE.Color(0x24272d), // deep sumi black tile
-    new THREE.Color(0x3b4048), // charcoal kawara
-    new THREE.Color(0x7c838c), // matte galvalume silver-grey
-    new THREE.Color(0x5d473a), // warm umber tile
-    new THREE.Color(0x2a3b4e), // deep indigo metal
-    new THREE.Color(0x6e4334), // muted terracotta tile
-    new THREE.Color(0x3a4c44), // moss-bamboo dark green
-    new THREE.Color(0xdcd8ce), // minimalist pale stone/white roof
+    new THREE.Color(0xe5e2da), // crisp architectural white roof (`白屋根`)
+    new THREE.Color(0xc4cbd2), // pale silver-zinc galvalume (`銀白ガルバ`)
+    new THREE.Color(0xd2cabd), // warm pale limestone-white (`生成り屋根`)
+    new THREE.Color(0x9a9387), // warm stone greige slate (`砂灰スレート`)
+    new THREE.Color(0x3b4048), // charcoal kawara (`燻瓦`)
+    new THREE.Color(0x6e4a38), // warm brown-terracotta tile (`茶瓦`)
+    new THREE.Color(0x2e3c4c), // muted slate indigo metal (`藍鉄`)
+    new THREE.Color(0x4b5c52), // muted sage-slate (`苔灰`)
   ];
 
   const dummy = new THREE.Object3D();
@@ -5279,44 +5659,21 @@ function buildLowPolyTownExpansion(
     const cos = Math.cos(rotY);
     const sin = Math.sin(rotY);
 
-    // 1. Expressive Japanese architectural roof variety:
-    //    gable triangles (gentle & steep), pointed pyramids, hip roofs, single-slope sheds, and flat cubes
+    // 1. Zero flat roofs: sculptural monoslope sheds, gables, hips & pyramids across the entire skyline!
     if (isMidRise) {
       const mPick = r();
-      if (mPick < 0.80) {
-        rec.roofs.push({
-          x: cx, y: baseY + h + 0.28, z: cz,
-          sx: w + 0.35, sy: 0.56, sz: d + 0.35, ry: rotY, color: roofCol,
-        });
-        if (r() < 0.55 && w > 10 && d > 9) {
-          const phW = w * (0.26 + r() * 0.16);
-          const phD = d * (0.26 + r() * 0.16);
-          const phH = 2.2 + r() * 1.5;
-          const plx = (r() - 0.5) * (w - phW - 2.2);
-          const plz = (r() - 0.5) * (d - phD - 2.2);
-          const pwx = cx + plx * cos + plz * sin;
-          const pwz = cz - plx * sin + plz * cos;
-          rec.bodies.push({
-            x: pwx, y: baseY + h + 0.56 + phH * 0.5, z: pwz,
-            sx: phW, sy: phH, sz: phD, ry: rotY, color: bodyCol,
-          });
-          rec.roofs.push({
-            x: pwx, y: baseY + h + 0.56 + phH + 0.16, z: pwz,
-            sx: phW + 0.24, sy: 0.32, sz: phD + 0.24, ry: rotY, color: roofCol,
-          });
-        }
-      } else if (mPick < 0.92) {
-        // Modern slanted shed crown on boutique mid-rise
+      if (mPick < 0.82) {
+        // Contemporary architectural monoslope crown (`片流れ屋根`)
         rec.shedRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
-          sx: w + 0.35, sy: 2.0 + r() * 1.6, sz: d + 0.35,
+          sx: w + 0.38, sy: 2.1 + r() * 1.4, sz: d + 0.38,
           ry: rotY + (r() < 0.5 ? 0 : Math.PI), color: roofCol,
         });
       } else {
         // Sculptural pyramidal crown
         rec.pyramidRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
-          sx: w + 0.40, sy: 2.6 + r() * 1.8, sz: d + 0.40, ry: rotY, color: roofCol,
+          sx: w + 0.42, sy: 2.4 + r() * 1.4, sz: d + 0.42, ry: rotY, color: roofCol,
         });
       }
     } else {
@@ -5325,43 +5682,37 @@ function buildLowPolyTownExpansion(
       const roofRy = swapRidge ? (rotY + Math.PI * 0.5) : rotY;
       const rw = swapRidge ? d : w;
       const rd = swapRidge ? w : d;
-      if (rPick < 0.30) {
-        // Triangular gable roof (`切妻`): mix of calm slopes and artistic steep A-frame triangles
-        const steep = r() < 0.32;
+      if (rPick < 0.36) {
+        // Triangular gable roof (`切妻`)
+        const steep = r() < 0.28;
         const rh = steep
-          ? Math.min(4.2, Math.max(2.4, rd * (0.36 + r() * 0.12)))
-          : Math.min(2.8, Math.max(1.4, rd * (0.20 + r() * 0.08)));
+          ? Math.min(4.0, Math.max(2.3, rd * (0.34 + r() * 0.12)))
+          : Math.min(2.7, Math.max(1.4, rd * (0.20 + r() * 0.08)));
         rec.gableRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: rw + 0.60, sy: rh, sz: rd + 0.75, ry: roofRy, color: roofCol,
         });
-      } else if (rPick < 0.48) {
-        // Pointed 4-sided pyramid roof (`宝形屋根`)
-        const rh = Math.min(3.8, Math.max(1.7, Math.min(w, d) * (0.26 + r() * 0.14)));
-        rec.pyramidRoofs.push({
+      } else if (rPick < 0.74) {
+        // Contemporary single-slope architectural shed roof (`片流れ屋根`)
+        const rh = Math.min(2.8, Math.max(1.35, rd * (0.20 + r() * 0.10)));
+        const shedRy = roofRy + (r() < 0.5 ? 0 : Math.PI);
+        rec.shedRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
-          sx: w + 0.65, sy: rh, sz: d + 0.65, ry: rotY, color: roofCol,
+          sx: rw + 0.48, sy: rh, sz: rd + 0.52, ry: shedRy, color: roofCol,
         });
-      } else if (rPick < 0.64) {
+      } else if (rPick < 0.94) {
         // Classic Japanese hipped roof (`寄棟屋根`)
         const rh = Math.min(2.6, Math.max(1.4, Math.min(rw, rd) * (0.20 + r() * 0.07)));
         rec.hipRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: rw + 0.72, sy: rh, sz: rd + 0.72, ry: roofRy, color: roofCol,
         });
-      } else if (rPick < 0.84) {
-        // Contemporary single-slope shed roof (`片流れ屋根`)
-        const rh = Math.min(2.6, Math.max(1.1, rd * (0.16 + r() * 0.10)));
-        const shedRy = roofRy + (r() < 0.5 ? 0 : Math.PI);
-        rec.shedRoofs.push({
-          x: cx, y: baseY + h - 0.04, z: cz,
-          sx: rw + 0.48, sy: rh, sz: rd + 0.52, ry: shedRy, color: roofCol,
-        });
       } else {
-        // Minimalist flat cube house (`キューブ住宅`)
-        rec.roofs.push({
-          x: cx, y: baseY + h + 0.20, z: cz,
-          sx: w + 0.22, sy: 0.40, sz: d + 0.22, ry: rotY, color: roofCol,
+        // Pointed 4-sided pyramid roof (`宝形屋根`)
+        const rh = Math.min(3.5, Math.max(1.6, Math.min(w, d) * (0.24 + r() * 0.12)));
+        rec.pyramidRoofs.push({
+          x: cx, y: baseY + h - 0.04, z: cz,
+          sx: w + 0.65, sy: rh, sz: d + 0.65, ry: rotY, color: roofCol,
         });
       }
     }
@@ -5396,45 +5747,40 @@ function buildLowPolyTownExpansion(
         // Intentional blank storeys (especially on side walls & modern houses) for crisp negative space
         const skipProb = isSide ? 0.52 : (isMidRise ? 0.22 : (floors > 1 ? 0.32 : 0.12));
         if (placedAny && r() < skipProb) continue;
-        const wy = baseY + 0.50 + (f + 0.54) * floorH;
+        const wy = baseY + 0.35 + (f + 0.48) * floorH;
         const litChance = isMidRise ? 0.46 : 0.40;
+        const winH = Math.max(1.30, Math.min(floorH * 0.56, floorH * 0.50));
         const styleRoll = (motif * 0.5 + r() * 0.5);
 
         if (styleRoll < 0.50) {
-          // Sleek narrow horizontal ribbon window (`横長スリット窓`)
-          const winH = isMidRise ? (0.85 + r() * 0.25) : (0.72 + r() * 0.24);
-          const winW = Math.max(1.8, Math.min(faceSpan - 1.2, faceSpan * (0.40 + r() * 0.36)));
+          // Generous horizontal ribbon window (height = 50% of storey height!)
+          const winW = Math.max(1.8, Math.min(faceSpan - 1.2, faceSpan * (0.42 + r() * 0.34)));
           const maxShift = Math.max(0, (faceSpan - winW - 1.2) * 0.5);
           const lx = (r() - 0.5) * 2 * maxShift;
           pushWin(faceDepth, faceYaw, lx, wy, winW, winH, litChance);
           placedAny = true;
-        } else if (styleRoll < 0.74) {
-          // Large expressive picture / living-room window (`大開口`) — offset asymmetrically
-          const winH = Math.min(floorH * 0.68, isMidRise ? (1.45 + r() * 0.35) : (1.50 + r() * 0.45));
-          const winW = Math.max(1.8, Math.min(faceSpan - 1.6, faceSpan * (0.28 + r() * 0.24)));
+        } else if (styleRoll < 0.78) {
+          // Wide living/tenant window (height = 50% of storey height!)
+          const winW = Math.max(1.8, Math.min(faceSpan - 1.4, faceSpan * (0.30 + r() * 0.24)));
           const maxShift = Math.max(0, (faceSpan - winW - 1.4) * 0.5);
           const lx = (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.65) * maxShift;
           pushWin(faceDepth, faceYaw, lx, wy, winW, winH, litChance + 0.08);
-          // Optionally pair with one tiny accent window on the opposite side for asymmetry
           if (faceSpan > 7.5 && r() < 0.45) {
-            const smallW = 0.85 + r() * 0.45;
-            const smallH = 0.85 + r() * 0.45;
+            const smallW = 1.05 + r() * 0.45;
             const oppX = -Math.sign(lx || 1) * (faceSpan * 0.5 - smallW * 0.5 - 1.0);
             if (Math.abs(oppX - lx) > (winW + smallW) * 0.5 + 0.8) {
-              pushWin(faceDepth, faceYaw, oppX, wy + (r() - 0.5) * 0.25, smallW, smallH, litChance);
+              pushWin(faceDepth, faceYaw, oppX, wy, smallW, winH, litChance);
             }
           }
           placedAny = true;
         } else {
-          // Small poetic accent window(s): 1-2 off-center small square or narrow vertical slit windows
-          const count = (faceSpan > 8.5 && r() < 0.55) ? 2 : 1;
-          const isSlit = r() < 0.42;
+          // Paired half-storey-height windows
+          const count = (faceSpan > 6.5) ? 2 : 1;
           for (let k = 0; k < count; k++) {
-            const winW = isSlit ? (0.65 + r() * 0.25) : (0.95 + r() * 0.55);
-            const winH = isSlit ? Math.min(floorH * 0.72, 1.45 + r() * 0.45) : (0.90 + r() * 0.45);
+            const winW = Math.max(1.4, Math.min(2.6, (faceSpan - 1.8) / count));
             const anchor = count === 2
-              ? ((k === 0 ? -0.26 : 0.26) + (r() - 0.5) * 0.14) * faceSpan
-              : ((r() - 0.5) * 0.62) * Math.max(0, faceSpan - winW - 1.4);
+              ? ((k === 0 ? -0.25 : 0.25)) * faceSpan
+              : 0;
             pushWin(faceDepth, faceYaw, anchor, wy, winW, winH, litChance);
           }
           placedAny = true;
@@ -5608,12 +5954,143 @@ function buildLowPolyTownExpansion(
   const dynamicLodSectors = [];
   const spawnedLazyKeys = new Set();
 
+  const PROXY_PARK_GRASS = new THREE.Color(0x4b8734);
+  const PROXY_PARK_GRAVEL = new THREE.Color(0xb9ad94);
+  const PROXY_TRUNK_COL = new THREE.Color(0x523b2a);
+  const PROXY_TREE_LEAFY = new THREE.Color(0x3a732d);
+  const PROXY_TREE_AUTUMN = new THREE.Color(0xb85e2a);
+  const PROXY_TREE_PINE = new THREE.Color(0x285432);
+  const PROXY_PARKING_ASPHALT = new THREE.Color(0x4a4d53);
+  const PROXY_CAR_COLS = [
+    new THREE.Color(0xe4e2dc),
+    new THREE.Color(0xb8bcc2),
+    new THREE.Color(0x3f4e63),
+    new THREE.Color(0x2a2d32),
+    new THREE.Color(0xd9c27a),
+  ];
+
   const appendSubProxiesToRec = (rec, sub, { skipCollision = false } = {}) => {
     const subRnd = mulberry32((sub.seed ^ 0x5f3759df) >>> 0);
     for (let i = 0; i < sub.proxies.length; i++) {
       const b = sub.proxies[i];
       if (b.kind === 'lamp') {
         rec.lamps.push({ x: b.x, y: b.y, z: b.z, sx: b.sx, sy: b.sy, sz: b.sz, ry: 0 });
+        continue;
+      }
+      if (b.kind === 'park') {
+        const baseY = terrainHeightAt(b.cx, b.cz);
+        const pw = Math.max(5.5, b.lotW - 0.5);
+        const pd = Math.max(5.5, b.lotD - 0.5);
+        const cos = Math.cos(b.yaw);
+        const sin = Math.sin(b.yaw);
+        const isLarge = pw >= 17.0 || pd >= 16.0;
+        // Sand-gravel courtyard + green lawn zones + iconic big landmark tree(s)
+        rec.bodies.push({ x: b.cx, y: baseY + 0.15, z: b.cz, sx: pw, sy: 0.26, sz: pd, ry: b.yaw, color: PROXY_PARK_GRAVEL });
+        const pushProxyTree = (lx, lz, crownR, hScale, col) => {
+          const tx = b.cx + lx * cos + lz * sin;
+          const tz = b.cz - lx * sin + lz * cos;
+          rec.bodies.push({ x: tx, y: baseY + 2.2 * hScale, z: tz, sx: 0.68 * hScale, sy: 4.2 * hScale, sz: 0.68 * hScale, ry: b.yaw, color: PROXY_TRUNK_COL });
+          rec.bodies.push({ x: tx, y: baseY + 5.6 * hScale, z: tz, sx: crownR, sy: 3.8 * hScale, sz: crownR, ry: b.yaw + 0.35, color: col });
+          rec.bodies.push({ x: tx, y: baseY + 7.8 * hScale, z: tz, sx: crownR * 0.68, sy: 2.2 * hScale, sz: crownR * 0.68, ry: b.yaw + 0.8, color: col });
+        };
+        const treeRoll = subRnd();
+        const heroCol = treeRoll < 0.68 ? PROXY_TREE_LEAFY : (treeRoll < 0.86 ? PROXY_TREE_AUTUMN : PROXY_TREE_PINE);
+        if (isLarge) {
+          const sideLawnW = Math.min(6.0, pw * 0.28);
+          const lxLawn = -pw * 0.5 + sideLawnW * 0.5 + 0.3;
+          rec.bodies.push({
+            x: b.cx + lxLawn * cos,
+            y: baseY + 0.23,
+            z: b.cz - lxLawn * sin,
+            sx: sideLawnW,
+            sy: 0.18,
+            sz: pd * 0.90,
+            ry: b.yaw,
+            color: PROXY_PARK_GRASS,
+          });
+          rec.bodies.push({
+            x: b.cx + (-pd * 0.30) * sin,
+            y: baseY + 0.23,
+            z: b.cz + (-pd * 0.30) * cos,
+            sx: pw * 0.88,
+            sy: 0.16,
+            sz: pd * 0.32,
+            ry: b.yaw,
+            color: PROXY_PARK_GRASS,
+          });
+          const sgn = subRnd() < 0.5 ? -1 : 1;
+          pushProxyTree(sgn * pw * 0.22, -pd * 0.10, 7.6, 1.32, heroCol);
+          pushProxyTree(-sgn * pw * 0.32, -pd * 0.30, 5.2, 0.96, heroCol === PROXY_TREE_LEAFY ? PROXY_TREE_AUTUMN : PROXY_TREE_LEAFY);
+          pushProxyTree(sgn * pw * 0.30, pd * 0.28, 4.8, 0.90, PROXY_TREE_LEAFY);
+          for (const lz of [-pd * 0.34, pd * 0.34]) {
+            rec.lamps.push({
+              x: b.cx + lz * sin,
+              y: baseY + 3.65,
+              z: b.cz + lz * cos,
+              sx: 0.38,
+              sy: 0.26,
+              sz: 0.38,
+              ry: 0,
+            });
+          }
+        } else {
+          const rearOff = -pd * 0.26;
+          rec.bodies.push({
+            x: b.cx + rearOff * sin,
+            y: baseY + 0.22,
+            z: b.cz + rearOff * cos,
+            sx: pw * 0.90,
+            sy: 0.16,
+            sz: pd * 0.40,
+            ry: b.yaw,
+            color: PROXY_PARK_GRASS,
+          });
+          const crownR = Math.min(6.4, Math.max(4.4, Math.min(pw, pd) * 0.52));
+          pushProxyTree(0, -pd * 0.12, crownR, 1.0, heroCol);
+          rec.lamps.push({
+            x: b.cx + (pd * 0.24) * sin,
+            y: baseY + 3.35,
+            z: b.cz + (pd * 0.24) * cos,
+            sx: 0.34,
+            sy: 0.24,
+            sz: 0.34,
+            ry: 0,
+          });
+        }
+        continue;
+      }
+      if (b.kind === 'parking') {
+        const baseY = terrainHeightAt(b.cx, b.cz);
+        const pw = Math.max(7.0, b.lotW - 0.5);
+        const pd = Math.max(6.8, b.lotD - 0.6);
+        rec.bodies.push({ x: b.cx, y: baseY + 0.12, z: b.cz, sx: pw, sy: 0.18, sz: pd, ry: b.yaw, color: PROXY_PARKING_ASPHALT });
+        const cos = Math.cos(b.yaw);
+        const sin = Math.sin(b.yaw);
+        const stalls = Math.max(2, Math.min(6, Math.floor((pw - 1.2) / 2.6)));
+        for (let s = 0; s < stalls; s++) {
+          if (subRnd() > 0.60) continue;
+          const lx = (s - (stalls - 1) * 0.5) * 2.6;
+          const lz = -pd * 0.14;
+          const col = PROXY_CAR_COLS[Math.floor(subRnd() * PROXY_CAR_COLS.length)];
+          rec.bodies.push({
+            x: b.cx + lx * cos + lz * sin,
+            y: baseY + 0.90,
+            z: b.cz - lx * sin + lz * cos,
+            sx: 1.50,
+            sy: 1.48,
+            sz: 3.35,
+            ry: b.yaw,
+            color: col,
+          });
+        }
+        continue;
+      }
+      if (b.kind === 'vacant') {
+        const baseY = terrainHeightAt(b.cx, b.cz);
+        const pw = Math.max(5.5, b.lotW - 0.4);
+        const pd = Math.max(5.5, b.lotD - 0.4);
+        rec.bodies.push({ x: b.cx, y: baseY + 0.13, z: b.cz, sx: pw, sy: 0.18, sz: pd, ry: b.yaw, color: PROXY_PARK_GRAVEL });
+        rec.bodies.push({ x: b.cx, y: baseY + 0.19, z: b.cz, sx: pw * 0.52, sy: 0.12, sz: pd * 0.42, ry: b.yaw + 0.2, color: PROXY_PARK_GRASS });
         continue;
       }
       if (b.emitPad !== false) {
@@ -5753,22 +6230,23 @@ function buildLowPolyTownExpansion(
   let _outerSignSeq = 100;
   const pickOuterCommercialSpec = (rGen, lotW, lotD, isCorner) => {
     const roll = rGen();
-    if (isCorner && lotW >= 11.2 && roll < 0.34) {
+    if (isCorner && lotW >= 11.2 && roll < 0.24) {
       const twoStorey = rGen() < 0.42;
       return { kind: 'konbini', twoStorey, h: twoStorey ? 7.4 : 4.3, isMidRise: false };
     }
     if (isCorner && roll < 0.58) {
       return { kind: 'kissaten', h: 7.0, isMidRise: false };
     }
-    if (lotW >= 13.4 && lotD >= 8.4 && roll < 0.14) {
-      const storeys = 5 + Math.floor(rGen() * 4);
+    if (lotW >= 13.4 && lotD >= 8.4 && roll < 0.032) {
+      const storeys = 4 + Math.floor(rGen() * 3);
       return { kind: 'mansion', storeys, h: storeys * 3.15, isMidRise: true };
     }
-    if (roll < 0.46) {
+    if (roll < 0.54) {
       return { kind: 'machiya', h: 6.9, isMidRise: false, yokocho: rGen() < 0.28 };
     }
-    const storeys = rGen() < 0.28 ? 2 : (rGen() < 0.72 ? 3 : 4);
-    return { kind: 'shotengai', storeys, h: 3.4 + (storeys - 1) * 3.15, isMidRise: storeys >= 3, yokocho: rGen() < 0.22 };
+    const sRoll = rGen();
+    const storeys = sRoll < 0.48 ? 2 : (sRoll < 0.88 ? 3 : 4);
+    return { kind: 'shotengai', storeys, h: 3.4 + (storeys - 1) * 3.15, isMidRise: storeys >= 4, yokocho: rGen() < 0.22 };
   };
 
   // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot,
@@ -5851,6 +6329,51 @@ function buildLowPolyTownExpansion(
         // Exact same 28.5 m E-W residential lane + double-row terraced lot layout as populateIkkodateBlock
         const strips = Math.max(1, Math.round(subSpanZ / 28.5));
         const stripDepth = subSpanZ / strips;
+        const hasDoubleRowAll = stripDepth >= 20.0;
+        const plotReserved = Array.from({ length: strips }, () => ({ north: [], south: [] }));
+        // Carve 4× back-to-back neighborhood pocket parks (`~22–26 m × ~22–24 m`) on interior seams
+        if (hasDoubleRowAll && strips >= 2 && subSpanX >= 48) {
+          const seamX0 = subX0 + (bxIdx > 0 ? 15.0 : 4.0);
+          const seamX1 = subX1 - (bxIdx < subBandsX.length - 1 ? 15.0 : 4.0);
+          if (seamX1 - seamX0 >= 23.0) {
+            for (let s = 0; s < strips - 1; s++) {
+              const laneA = subZ0 + (s + 0.5) * stripDepth;
+              const laneB = subZ0 + (s + 1.5) * stripDepth;
+              const parkD = Math.min(24.5, (laneB - laneA) - 5.4);
+              if (parkD < 17.5 || rnd() > 0.68) continue;
+              const parkW = Math.min(22.0 + rnd() * 5.0, seamX1 - seamX0);
+              const px0 = seamX0 + rnd() * Math.max(0, (seamX1 - seamX0) - parkW);
+              const pcx = px0 + parkW * 0.5;
+              const pcz = (laneA + laneB) * 0.5;
+              const psub = getPlotSub(pcx, pcz);
+              if (enableDynamicLod) {
+                psub.items.push({
+                  kind: 'park',
+                  cx: pcx,
+                  cz: pcz,
+                  yaw: 0,
+                  lotW: parkW,
+                  lotD: parkD,
+                  baseZ: laneB,
+                  seed: _outerSignSeq++,
+                });
+              }
+              psub.proxies.push({
+                kind: 'park',
+                cx: pcx,
+                cz: pcz,
+                lotW: parkW,
+                lotD: parkD,
+                w: parkW,
+                d: parkD,
+                h: 12.5,
+                yaw: 0,
+              });
+              plotReserved[s].south.push({ x0: px0 - 0.6, x1: px0 + parkW + 0.6 });
+              plotReserved[s + 1].north.push({ x0: px0 - 0.6, x1: px0 + parkW + 0.6 });
+            }
+          }
+        }
         for (let s = 0; s < strips; s++) {
           const laneZ = subZ0 + (s + 0.5) * stripDepth;
           const hasDoubleRow = stripDepth >= 20.0;
@@ -5873,27 +6396,56 @@ function buildLowPolyTownExpansion(
             const baseYaw = facesCenterEw
               ? (bzIdx === 0 ? 0 : Math.PI)
               : (sideSign > 0 ? Math.PI : 0);
+            const rowRes = sideSign > 0 ? plotReserved[s].south : (sideSign < 0 ? plotReserved[s].north : []);
             let lx = subX0 + 0.6;
             let lastWasSpecial = false;
             let lotIdx = 0;
             while (lx < subX1 - 6.4) {
-              const rem = (subX1 - 0.6) - lx;
+              let nextRes = null;
+              let jumped = false;
+              for (let ri = 0; ri < rowRes.length; ri++) {
+                const rv = rowRes[ri];
+                if (lx >= rv.x0 - 0.4 && lx < rv.x1) {
+                  lx = rv.x1 + 0.35;
+                  lastWasSpecial = true;
+                  jumped = true;
+                  break;
+                }
+                if (rv.x0 > lx) {
+                  nextRes = rv;
+                  break;
+                }
+              }
+              if (jumped) continue;
+              const limitX = nextRes ? Math.min(subX1 - 0.6, nextRes.x0 - 0.35) : (subX1 - 0.6);
+              const rem = limitX - lx;
+              if (rem < 6.4) {
+                if (nextRes) {
+                  lx = nextRes.x1 + 0.35;
+                  lastWasSpecial = true;
+                  continue;
+                }
+                break;
+              }
               const isFirst = lotIdx === 0;
-              const wantMansion = !facesCenterEw && !lastWasSpecial && rem >= 15.0 && lotD >= 8.6 && rnd() < 0.07;
-              const wantOpen = !facesCenterEw && !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.12;
+              const isEstLast = lx + 12.6 >= subX1 - 6.4;
+              const isEdgeNs = (isFirst && bxIdx > 0) || (isEstLast && bxIdx < subBandsX.length - 1);
+              const wantMansion = !facesCenterEw && !isEdgeNs && !lastWasSpecial && rem >= 15.0 && lotD >= 8.6 && rnd() < 0.016;
+              const wantOpen = !facesCenterEw && !isEdgeNs && !wantMansion && !lastWasSpecial && rem >= 9.2 && rnd() < 0.16;
+              const openKind = rnd() < 0.72 ? 'parking' : 'vacant';
               const lotW = wantMansion
                 ? Math.min(15.2 + rnd() * 2.6, rem)
                 : wantOpen
-                  ? Math.min(10.2 + rnd() * 3.2, rem)
+                  ? Math.min((openKind === 'parking' && rem >= 14.0 && rnd() < 0.36 ? (13.4 + rnd() * 3.8) : (9.4 + rnd() * 3.8)), rem)
                   : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
               const isLast = lx + lotW + 0.35 >= subX1 - 6.4;
               const cx = lx + lotW * 0.5;
               const sub = getPlotSub(cx, cz);
 
-              if (wantOpen) {
+              if (wantOpen && !(isLast && bxIdx < subBandsX.length - 1)) {
                 if (enableDynamicLod) {
                   sub.items.push({
-                    kind: rnd() < 0.45 ? 'parking' : 'park',
+                    kind: openKind,
                     cx,
                     cz,
                     yaw: baseYaw,
@@ -5903,6 +6455,17 @@ function buildLowPolyTownExpansion(
                     seed: _outerSignSeq++,
                   });
                 }
+                sub.proxies.push({
+                  kind: openKind,
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: lotW,
+                  d: lotD,
+                  h: 2.0,
+                  yaw: baseYaw,
+                });
                 lastWasSpecial = true;
                 lx += lotW + 0.35;
                 lotIdx += 1;
@@ -6388,6 +6951,69 @@ function buildLowPolyTownExpansion(
       const strips = Math.max(1, Math.round(availZ / 28.5));
       const stripDepth = availZ / strips;
       const winLod = distNorm < 0.72 ? 2 : 1;
+      const sprawlReserved = Array.from({ length: strips }, () => ({ north: [], south: [] }));
+
+      // Reserve 4× back-to-back neighborhood pocket parks (`~22–28 m × ~20–24 m`) on interior seams
+      // between strip `s` south row & strip `s + 1` north row (keeping all 4 arterial commercial edges intact!)
+      if (stripDepth >= 19.5 && strips >= 2) {
+        const parkD = Math.min(24.5, stripDepth - 5.4);
+        if (parkD >= 17.0) {
+          for (let s = 0; s < strips - 1; s++) {
+            const vSeam = padV + ((s + 1) / strips) * (1 - 2 * padV);
+            const sW = bilerp(p00, p10, p11, p01, padU, vSeam);
+            const sE = bilerp(p00, p10, p11, p01, 1.0 - padU, vSeam);
+            const sDx = sE[0] - sW[0];
+            const sDz = sE[1] - sW[1];
+            const seamLen = Math.hypot(sDx, sDz);
+            if (seamLen < 58) continue;
+            const seamAngle = Math.atan2(sDz, sDx);
+            let cur = 18 + rnd() * 34;
+            while (cur + 24 < seamLen - 18) {
+              if (rnd() > 0.62) {
+                cur += 42 + rnd() * 28;
+                continue;
+              }
+              const parkW = Math.min(22.0 + rnd() * 6.0, seamLen - 18 - cur);
+              const tMid = (cur + parkW * 0.5) / seamLen;
+              const pcx = sW[0] + sDx * tMid;
+              const pcz = sW[1] + sDz * tMid;
+              if (!hitsRailCorridor(pcz, Math.max(parkW, parkD) * 0.55)) {
+                const psub = getSprawlSub(pcx, pcz);
+                if (enableDynamicLod) {
+                  psub.items.push({
+                    kind: 'park',
+                    cx: pcx,
+                    cz: pcz,
+                    yaw: -seamAngle,
+                    lotW: parkW,
+                    lotD: parkD,
+                    baseZ: pcz,
+                    seed: _outerSignSeq++,
+                  });
+                }
+                psub.proxies.push({
+                  kind: 'park',
+                  cx: pcx,
+                  cz: pcz,
+                  lotW: parkW,
+                  lotD: parkD,
+                  w: parkW,
+                  d: parkD,
+                  h: 12.5,
+                  yaw: -seamAngle,
+                });
+                const t0 = Math.max(0, (cur - 0.7) / seamLen);
+                const t1 = Math.min(1, (cur + parkW + 0.7) / seamLen);
+                sprawlReserved[s].south.push({ t0, t1 });
+                sprawlReserved[s + 1].north.push({ t0, t1 });
+                cur += parkW + 62 + rnd() * 48;
+                continue;
+              }
+              cur += 28;
+            }
+          }
+        }
+      }
 
       for (let s = 0; s < strips; s++) {
         const vLane = padV + ((s + 0.5) / strips) * (1 - 2 * padV);
@@ -6423,18 +7049,48 @@ function buildLowPolyTownExpansion(
               ? (-rowAngle)
               : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
 
+          const rowRes = sideSign > 0 ? sprawlReserved[s].south : (sideSign < 0 ? sprawlReserved[s].north : []);
           let lx = 0;
           let lastWasSpecial = false;
           let lotIdx = 0;
           while (lx < rowLen - 6.4) {
-            const rem = rowLen - lx;
+            let nextResX = rowLen;
+            let nextResEnd = -1;
+            let jumped = false;
+            for (let ri = 0; ri < rowRes.length; ri++) {
+              const rx0 = rowRes[ri].t0 * rowLen;
+              const rx1 = rowRes[ri].t1 * rowLen;
+              if (lx >= rx0 - 0.4 && lx < rx1) {
+                lx = rx1 + 0.35;
+                lastWasSpecial = true;
+                jumped = true;
+                break;
+              }
+              if (rx0 > lx) {
+                nextResX = rx0 - 0.35;
+                nextResEnd = rx1;
+                break;
+              }
+            }
+            if (jumped) continue;
+            const rem = nextResX - lx;
+            if (rem < 6.4) {
+              if (nextResEnd > 0) {
+                lx = nextResEnd + 0.35;
+                lastWasSpecial = true;
+                continue;
+              }
+              break;
+            }
             const isFirst = lotIdx === 0;
-            const wantMansion = !isEwArterialRow && !lastWasSpecial && rem >= 14.5 && lotD >= 8.6 && rnd() < 0.06;
-            const wantOpen = !isEwArterialRow && !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.13;
+            const isEstLast = lx + 12.6 >= rowLen - 6.4;
+            const wantMansion = !isEwArterialRow && !isFirst && !isEstLast && !lastWasSpecial && rem >= 14.5 && lotD >= 8.6 && rnd() < 0.014;
+            const wantOpen = !isEwArterialRow && !isFirst && !isEstLast && !wantMansion && !lastWasSpecial && rem >= 9.2 && rnd() < 0.16;
+            const openKind = rnd() < 0.72 ? 'parking' : 'vacant';
             const lotW = wantMansion
               ? Math.min(15.2 + rnd() * 2.8, rem)
               : wantOpen
-                ? Math.min(10.2 + rnd() * 3.6, rem)
+                ? Math.min((openKind === 'parking' && rem >= 14.0 && rnd() < 0.36 ? (13.4 + rnd() * 3.8) : (9.4 + rnd() * 3.8)), rem)
                 : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
             const isLast = lx + lotW + 0.35 >= rowLen - 6.4;
             const t = (lx + lotW * 0.5) / rowLen;
@@ -6443,10 +7099,10 @@ function buildLowPolyTownExpansion(
 
             if (!hitsRailCorridor(cz, Math.max(lotW, lotD) * 0.5)) {
               const sub = getSprawlSub(cx, cz);
-              if (wantOpen) {
+              if (wantOpen && !isLast) {
                 if (enableDynamicLod) {
                   sub.items.push({
-                    kind: rnd() < 0.45 ? 'parking' : 'park',
+                    kind: openKind,
                     cx,
                     cz,
                     yaw: baseYaw,
@@ -6456,6 +7112,17 @@ function buildLowPolyTownExpansion(
                     seed: _outerSignSeq++,
                   });
                 }
+                sub.proxies.push({
+                  kind: openKind,
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: lotW,
+                  d: lotD,
+                  h: 2.0,
+                  yaw: baseYaw,
+                });
                 lastWasSpecial = true;
                 lx += lotW + 0.35;
                 lotIdx += 1;
@@ -6510,7 +7177,7 @@ function buildLowPolyTownExpansion(
                 });
                 lastWasSpecial = spec.kind === 'mansion';
               } else if (wantMansion) {
-                const storeys = 4 + Math.floor(rnd() * 5);
+                const storeys = rnd() < 0.38 ? 4 : (5 + Math.floor(rnd() * 3));
                 const yaw = baseYaw + (rnd() - 0.5) * 0.035;
                 if (enableDynamicLod) {
                   sub.items.push({

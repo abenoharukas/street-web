@@ -203,20 +203,6 @@ const animeGouachePigment = Fn(([cIn, satBoost]) => {
   return clamp(sat.mul(0.94).add(vec3(0.012, 0.013, 0.020)), vec3(0.0), vec3(1.2));
 });
 
-// Iconic 80s anime glass reflection: twin parallel diagonal highlight bands (one wide + one thin),
-// automatically band-limited by screen-space derivative so distant facades never moiré-shimmer.
-const animeGlassBands = Fn(([x, fw]) => {
-  const fade = float(1.0).sub(smoothstep(0.14, 0.36, fw));
-  const f = fract(x);
-  const w = clamp(fw.mul(1.25), 0.006, 0.10);
-  const b1 = smoothstep(float(0.18).sub(w), float(0.18).add(w), f)
-    .mul(float(1.0).sub(smoothstep(float(0.40).sub(w), float(0.40).add(w), f)))
-    .mul(float(1.0).sub(smoothstep(float(1.0).sub(w), 1.0, f)));
-  const b2 = smoothstep(float(0.49).sub(w), float(0.49).add(w), f)
-    .mul(float(1.0).sub(smoothstep(float(0.56).sub(w), float(0.56).add(w), f)));
-  return max(b1, b2).mul(fade);
-});
-
 // Quantizes continuous 3D point/street light pools into 3 painted airbrush + gouache bands.
 const animePosterizeLightPool = Fn(([localLit, brushJitter]) => {
   const lum = max(localLit.r, max(localLit.g, localLit.b));
@@ -321,19 +307,13 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   const isLantern =
     (nl.includes('lantern') || nl.includes('chochin') || nl.includes('fugu_glow')) &&
     !nl.includes('chochin_core');
-  const isGlassSurface =
-    nl.includes('glass') ||
-    nl.includes('clear_lens') ||
-    nl.includes('frosted_panel') ||
-    nl.startsWith('window_') ||
-    nl.startsWith('distant_win_');
 
   material.userData.animeHooked = true;
   material.userData.animeKind = kind;
   material.userData.animeWetGround = isWetGround;
   material.userData.animeFlatOverlay = isFlatOverlayMaterialName(nl);
 
-  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}|${isGlassSurface ? 1 : 0}`;
+  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}`;
   const shared = getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
     isCel,
     isFoliage,
@@ -341,7 +321,6 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     isLuminous,
     isWetGround,
     isLantern,
-    isGlassSurface,
   });
 
   if (material.receivedShadowNode) {
@@ -370,7 +349,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   isLuminous,
   isWetGround,
   isLantern,
-  isGlassSurface,
 }) {
   let byUniforms = _animeVariantCache.get(u);
   if (!byUniforms) {
@@ -401,8 +379,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
     const toKeyTop = normalize(u.uKeyDir);
     const ndlProbe = dot(geomN, toKeyTop);
     const fwHint = fwidth(ndlProbe);
-    const gCoord = positionWorld.x.add(positionWorld.z).add(positionWorld.y.mul(1.15)).mul(0.16);
-    const gFw = fwidth(gCoord);
     const uvCoord = isLantern ? uv() : vec2(0.0);
 
     const finalOut = vec4(output).toVar();
@@ -612,12 +588,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
           .add(rawBase.mul(vec3(1.08, 0.96, 0.80)).mul(celBulb.mul(2.35)))
           .mul(u.uGlowFactor);
         lit.assign(surfaceRgb.mul(0.72).add(paintedLocal.mul(0.5)).add(lanternGlow).add(warmEm.mul(0.35)));
-      }
-
-      // Special Craft B: 80s Anime twin diagonal glass highlight bands on shopfronts, car glass & windows
-      if (isGlassSurface) {
-        const bands = animeGlassBands(gCoord, gFw);
-        lit.addAssign(vec3(0.75, 0.86, 1.04).mul(bands.mul(mix(0.34, 0.14, nightT))));
       }
 
       // Special Craft C: 80s Anime world-anchored water-wave ribbon reflections on rain-drenched streets
