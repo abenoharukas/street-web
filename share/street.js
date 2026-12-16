@@ -663,6 +663,24 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
       createWallCladdingPBR({ baseHex: p.baseHex, style: 'concrete', seed: 1009 + i * 97 }),
     ),
   );
+  // Varied Japanese apartment mansion concrete/mortar palette: warm beige (米色), deep brown (深棕色),
+  // matte charcoal-black (深灰黑), and architectural off-white/grey (白色/浅灰) — zero small tiles!
+  const mansionPalette = [
+    0xdccdb8, // warm beige (米色)
+    0x564133, // deep warm brown (深棕色)
+    0x33373d, // matte charcoal-black (深灰黑)
+    0xe6e2da, // clean architectural off-white (白色)
+    0xcabaa2, // muted sand-beige (暖米灰)
+    0x46352a, // espresso dark brown (深咖棕)
+    0x2a2e34, // dark slate black (炭黑)
+    0xb7b4ad, // architectural concrete grey (水泥灰)
+  ];
+  const mansionWalls = mansionPalette.map((hex, i) =>
+    stdPbr(
+      `mansion_wall_${i}`,
+      createWallCladdingPBR({ baseHex: hex, style: 'concrete', seed: 1409 + i * 83 }),
+    ),
+  );
 
   // 3. True 3D Recessed Window Panes (Single-quad 3D Parallax Interior Mapping)
   const windowUnlit = std('window_unlit', {
@@ -1568,6 +1586,7 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     shikkuiWall,
     shikkuiBlank: shikkuiWall,
     commUppers,
+    mansionWalls,
     commUpperLight: commUppers[0],
     windowUnlit,
     windowUnlitBlinds,
@@ -2431,9 +2450,13 @@ function populateCommercialStrip(mats, rnd, {
         lotW = Math.min(6.8 + rnd() * 2.4, distToNextCross);
         builderType = 'shotengai';
       }
-    } else if (allowSuper && distToNextCross >= 17.5 && rnd() < 0.18) {
+    } else if (allowSuper && distToNextCross >= 17.5 && rnd() < 0.16) {
       lotW = 16.8;
       builderType = 'super';
+    } else if (distToNextCross >= 14.5 && rnd() < 0.07) {
+      // Scattered 5–8F Japanese balcony apartment mansion with 1F street-facing shops (`1F 店舗付きマンション`)
+      lotW = Math.min(13.8 + rnd() * 2.4, distToNextCross);
+      builderType = 'mansion';
     } else if (atCorner && distToNextCross >= 13.0 && rnd() < 0.55) {
       lotW = Math.min(13.6, distToNextCross);
       builderType = rnd() < 0.62 ? 'konbini' : 'kissaten';
@@ -2595,6 +2618,10 @@ function populateCommercialStrip(mats, rnd, {
           shopSides,
         });
         stripSeq += 1;
+      } else if (builderType === 'mansion') {
+        const rawMStoreys = 5 + Math.floor(rnd() * 4);
+        const mStoreys = storeyOffset !== 0 ? Math.max(4, Math.min(8, rawMStoreys + storeyOffset)) : rawMStoreys;
+        buildJapaneseMansion(lot, mats, rnd, { w: lotW - 0.25, d: depth, storeys: mStoreys, signSeed, shopSides });
       } else if (builderType === 'konbini') {
         buildKonbini(lot, mats, rnd, { w: lotW - 0.3, d: depth, twoStorey: rnd() < 0.42, detail, shopSides });
       } else if (builderType === 'super') {
@@ -2943,7 +2970,7 @@ function populateIkkodateBlock(mats, rnd, {
         // house lots start at 2.75 m. Place lamp posts & utility poles on the
         // outer verge (2.54 m) strictly off the asphalt and side ditch.
         let lampIdx = 0;
-        for (let lx = sx0 + 14; lx < sx1 - 12; lx += 28) {
+        for (let lx = sx0 + 11; lx < sx1 - 10; lx += 22) {
           const c = sampleCurveEW(laneZFn, lx);
           if (insideAnyPlotPlaza(c.x, c.z, 4)) continue;
           const side = (lampIdx++ % 2 === 0) ? 1 : -1;
@@ -3021,14 +3048,14 @@ function populateIkkodateBlock(mats, rnd, {
             break;
           }
 
-          // Mix 5–7F mid-rise Mansions (`中層マンション`), `月極駐車場`, pocket parks, and terraced Ikkodate
-          const mansionProb = isInnerShotengaiFrame ? 0.16 : 0.08;
-          const wantMansion = !lastWasSpecial && rem >= 16.5 && lotD >= 10.2 && rnd() < mansionProb;
-          const wantParking = !wantMansion && !lastWasSpecial && rem >= 14.2 && lotD >= 9.6 && rnd() < 0.09;
+          // Mix 4–8F mid-rise Mansions (`中層マンション` with cantilevered balconies), `月極駐車場`, pocket parks, and terraced Ikkodate
+          const mansionProb = isInnerShotengaiFrame ? 0.085 : 0.055;
+          const wantMansion = !lastWasSpecial && rem >= 13.8 && lotD >= 8.4 && rnd() < mansionProb;
+          const wantParking = !wantMansion && !lastWasSpecial && rem >= 13.6 && lotD >= 8.4 && rnd() < 0.08;
           const lotW = wantMansion
-            ? Math.min(16.0 + rnd() * 2.8, rem)
+            ? Math.min(14.0 + rnd() * 3.4, rem)
             : wantParking
-              ? Math.min(13.8 + rnd() * 2.2, rem)
+              ? Math.min(13.6 + rnd() * 2.2, rem)
               : Math.min(lotWMin + rnd() * lotWSpan, rem);
 
           const midX = lx + lotW * 0.5;
@@ -3038,7 +3065,7 @@ function populateIkkodateBlock(mats, rnd, {
           const [rx0, rx1] = clampResidentialSpanAtZ(searchX0, searchX1, cz, nsAvenueXs);
           if (cx - lotW * 0.5 >= rx0 + 0.4 && cx + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(cx, cz, wantMansion ? 12 : 5)) {
             if (wantMansion) {
-              const storeys = 5 + Math.floor(rnd() * 3);
+              const storeys = 4 + Math.floor(rnd() * 5);
               if (lazyCollector && (Math.abs(cx) > 200 || cz < 100)) {
                 const ix = Math.floor(cx / 96);
                 const iz = Math.floor(cz / 96);
@@ -4016,52 +4043,64 @@ export function buildStreet(scene, {
     return false;
   };
 
-  // Streetlamps & 3D light spots along major hillside & lowland avenues:
+  // Uniformly distributed streetlamps & 3D light spots along BOTH sidewalks of EVERY major
+  // N-S and E-W avenue (staggered 22 m per side = 11 m alternating boulevard cadence).
   // Poles stand firmly on the outer half of the sidewalk (N-S: 4.4 + 1.50 = 5.90 m,
-  // clear of curb & tactile strip; E-W: 4.2 + 1.35 = 5.55 m), with bracket arms
-  // projecting the luminaire out over the road edge.
+  // E-W: 4.2 + 1.35 = 5.55 m), strictly off carriageways, crosswalks, plazas & viaduct piers.
+  const addAvenueLampPost = (lx, lz, yaw, armLocalX, armLocalZ, gy) => {
+    const lLot = new LotContext(lx, lz, yaw, gy);
+    lLot.addBox(mats.darkMetal, 0.20, 0.42, 0.20, 0, 0.21, 0);
+    lLot.addBox(mats.darkMetal, 0.11, 5.55, 0.11, 0, 2.78, 0);
+    const armLenX = Math.abs(armLocalX) > 0.01 ? 1.05 : 0.08;
+    const armLenZ = Math.abs(armLocalZ) > 0.01 ? 1.05 : 0.08;
+    lLot.addBox(mats.darkMetal, armLenX, 0.08, armLenZ, armLocalX * 0.50, 5.42, armLocalZ * 0.50);
+    // Top luminaire hood + glowing warm diffuser lens
+    const hoodX = Math.abs(armLocalX) > 0.01 ? 0.52 : 0.34;
+    const hoodZ = Math.abs(armLocalZ) > 0.01 ? 0.52 : 0.34;
+    lLot.addBox(mats.darkMetal, hoodX, 0.06, hoodZ, armLocalX * 0.92, 5.43, armLocalZ * 0.92);
+    lLot.addBox(mats.warmLamp, hoodX - 0.08, 0.14, hoodZ - 0.08, armLocalX * 0.92, 5.34, armLocalZ * 0.92);
+  };
+
   for (const ax of nsAvenueXs) {
     const sampleSec = (z) => sampleSecondaryAvenueCenter(ax, z);
     const secCrossZs = allCrossZs.map((cz) => intersectNSWithEW(sampleSec, cz));
-    for (let z = -690; z <= 580; z += 34) {
-      if (secCrossZs.some((cz) => Math.abs(z - cz) < 9.5)) continue;
-      const c = sampleSec(z);
-      if (insideAnyPlotPlaza(c.x, z, 6)) continue;
-      const side = (Math.floor(z / 34) % 2 === 0) ? 1 : -1;
-      const sideOff = 4.4 + 1.50;
-      const lx = c.x + side * sideOff * c.tz;
-      const lz = c.z - side * sideOff * c.tx;
-      if (insideAnyPlotPlaza(lx, lz, 4) || hitsAnyMajorRoadway(lx, lz, { ignoreNsAx: ax, pad: 2.4 })) continue;
-      const gy = terrainHeightAt(lx, lz);
-      const lLot = new LotContext(lx, lz, c.yaw, gy);
-      lLot.addBox(mats.darkMetal, 0.11, 5.4, 0.11, 0, 2.50, 0);
-      lLot.addBox(mats.darkMetal, 0.90, 0.08, 0.08, -side * 0.42, 4.98, 0);
-      lLot.addBox(mats.warmLamp, 0.34, 0.16, 0.44, -side * 0.78, 4.90, 0);
-      const poolX = lx - side * 0.85 * c.tz;
-      const poolZ = lz + side * 0.85 * c.tx;
-      lampSpots.push({ x: poolX, y: gy + 4.9, z: poolZ, groundY: terrainHeightAt(poolX, poolZ) + 0.12, radius: 24 });
+    const sideOff = 4.4 + 1.50;
+    for (const side of [-1, 1]) {
+      const zStart = side < 0 ? -696 : -685;
+      for (let z = zStart; z <= 584; z += 22) {
+        if (secCrossZs.some((cz) => Math.abs(z - cz) < 10.0)) continue;
+        const c = sampleSec(z);
+        const lx = c.x + side * sideOff * c.tz;
+        const lz = c.z - side * sideOff * c.tx;
+        if (insideAnyPlotPlaza(lx, lz, 1.5) || hitsAnyMajorRoadway(lx, lz, { ignoreNsAx: ax, pad: 2.4 })) continue;
+        const gy = terrainHeightAt(lx, lz);
+        addAvenueLampPost(lx, lz, c.yaw, -side * 0.92, 0, gy);
+        const poolX = lx - side * 0.92 * c.tz;
+        const poolZ = lz + side * 0.92 * c.tx;
+        lampSpots.push({ x: poolX, y: gy + 5.25, z: poolZ, groundY: terrainHeightAt(poolX, poolZ) + 0.12, radius: 24 });
+      }
     }
   }
   for (const az of [...ewCrossZs, ...northEwZs]) {
-    for (let x = -580; x <= 580; x += 36) {
-      const c = sampleEWAvenueCenter(az, x);
-      const promX = c.z > HILL.toeZ ? promenadeCenterX(c.z) : 0;
-      if (nsAvenueXs.some((ax) => Math.abs(x - secondaryAvenueX(ax, c.z)) < 10.5) || Math.abs(x - promX) < 12.0 || insideAnyPlotPlaza(x, c.z, 6)) continue;
-      const side = (Math.floor(x / 36) % 2 === 0) ? 1 : -1;
-      const nx = -c.tz;
-      const nz = c.tx;
-      const sideOff = 4.2 + 1.35;
-      const lx = c.x + side * sideOff * nx;
-      const lz = c.z + side * sideOff * nz;
-      if (insideAnyPlotPlaza(lx, lz, 4) || hitsAnyMajorRoadway(lx, lz, { ignoreEwAz: az, pad: 2.4 })) continue;
-      const gy = terrainHeightAt(lx, lz);
-      const lLot = new LotContext(lx, lz, -c.angle, gy);
-      lLot.addBox(mats.darkMetal, 0.11, 5.4, 0.11, 0, 2.50, 0);
-      lLot.addBox(mats.darkMetal, 0.08, 0.08, 0.90, 0, 4.98, -side * 0.42);
-      lLot.addBox(mats.warmLamp, 0.44, 0.16, 0.34, 0, 4.90, -side * 0.78);
-      const poolX = lx - side * 0.85 * nx;
-      const poolZ = lz - side * 0.85 * nz;
-      lampSpots.push({ x: poolX, y: gy + 4.9, z: poolZ, groundY: terrainHeightAt(poolX, poolZ) + 0.10, radius: 24 });
+    const sideOff = 4.2 + 1.35;
+    for (const side of [-1, 1]) {
+      const xStart = side < 0 ? -588 : -577;
+      for (let x = xStart; x <= 588; x += 22) {
+        const c = sampleEWAvenueCenter(az, x);
+        const promX = c.z > HILL.toeZ ? promenadeCenterX(c.z) : 0;
+        if (nsAvenueXs.some((ax) => Math.abs(x - secondaryAvenueX(ax, c.z)) < 10.5)) continue;
+        if (c.z >= STREET.from - 6 && c.z <= STREET.to + 10 && Math.abs(x - promX) < 12.0) continue;
+        const nx = -c.tz;
+        const nz = c.tx;
+        const lx = c.x + side * sideOff * nx;
+        const lz = c.z + side * sideOff * nz;
+        if (insideAnyPlotPlaza(lx, lz, 1.5) || hitsAnyMajorRoadway(lx, lz, { ignoreEwAz: az, pad: 2.4 })) continue;
+        const gy = terrainHeightAt(lx, lz);
+        addAvenueLampPost(lx, lz, -c.angle, 0, -side * 0.92, gy);
+        const poolX = lx - side * 0.92 * nx;
+        const poolZ = lz - side * 0.92 * nz;
+        lampSpots.push({ x: poolX, y: gy + 5.25, z: poolZ, groundY: terrainHeightAt(poolX, poolZ) + 0.10, radius: 24 });
+      }
     }
   }
 
@@ -4174,9 +4213,10 @@ export function buildStreet(scene, {
   const treePlanterZs = [168, 198, 258, 294, 458, 488, 574].filter(
     (z) => z >= STREET.from + 8 && z <= STREET.to - 8 && !nearPromenadeOverpass(z, 6.5),
   );
-  const lampZs = [162, 184, 218, 244, 276, 312, 336, 379, 424, 448, 474, 506, 546, 566, 586].filter(
-    (z) => z >= STREET.from + 8 && z <= STREET.to - 4 && !nearPromenadeOverpass(z, 6.5),
-  );
+  const lampZs = [];
+  for (let lz = STREET.from + 12; lz <= STREET.to - 4; lz += 22) {
+    if (!nearPromenadeOverpass(lz, 6.5)) lampZs.push(lz);
+  }
   for (const side of [-1, 1]) {
     const curbOff = side * (STREET.road + 0.48);
     for (const [gz0, gz1] of garlandSegments) {
