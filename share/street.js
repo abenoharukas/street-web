@@ -2876,10 +2876,10 @@ function buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ) {
   return lot;
 }
 
-function placeTerracedMansion(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, storeys = 6, signSeed = 0) {
+function placeTerracedMansion(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, storeys = 6, signSeed = 0, shopSidesOverride = null) {
   if (insidePcgExclusionZone(cx, cz, Math.max(lotW, lotD) * 0.5 + 1.5)) return;
   const lot = buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ);
-  const shopSides = detectStreetFacingSides(cx, cz, yaw, lotW, lotD, { pad: 7.5 });
+  const shopSides = shopSidesOverride ?? detectStreetFacingSides(cx, cz, yaw, lotW, lotD, { pad: 7.5 });
   // Every mansion fronts its local street/lane (`+Z`) — host a cozy 1F neighborhood shopfront
   // whenever any elevation faces a major street/avenue (or on the street-facing front of corner/avenue lots).
   buildJapaneseMansion(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, storeys, signSeed, shopSides });
@@ -2889,6 +2889,104 @@ function placeTerracedParkingLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, sign
   if (insidePcgExclusionZone(cx, cz, Math.max(lotW, lotD) * 0.5 + 1.5)) return;
   const lot = buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ);
   buildMonthlyParkingLot(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, signSeed, surfaceY: 0.12 });
+}
+
+function placeLazyCommercialBuilding(mats, rnd, h) {
+  if (insidePcgExclusionZone(h.cx, h.cz, Math.max(h.lotW, h.lotD) * 0.5 + 1.5)) return;
+  const lotW = h.lotW;
+  const depth = h.lotD;
+  const hw = (lotW - 0.22) * 0.5;
+  const hd = depth * 0.5;
+  const cosL = Math.cos(h.yaw);
+  const sinL = Math.sin(h.yaw);
+  let lotBaseY = terrainHeightAt(h.cx, h.cz) + 0.08;
+  let retainDepth = 0;
+  let walkYL = null;
+  let walkYR = null;
+  if (lotBaseY > 0.25 || h.cz > HILL.toeZ - 4) {
+    const zToe = hd + 0.20 + 0.90;
+    walkYL = terrainHeightAt(h.cx - hw * cosL + zToe * sinL, h.cz + hw * sinL + zToe * cosL) + 0.16;
+    walkYR = terrainHeightAt(h.cx + hw * cosL + zToe * sinL, h.cz - hw * sinL + zToe * cosL) + 0.16;
+    const yCorners = [
+      terrainHeightAt(h.cx - hw, h.cz - hd),
+      terrainHeightAt(h.cx + hw, h.cz - hd),
+      terrainHeightAt(h.cx - hw, h.cz + hd),
+      terrainHeightAt(h.cx + hw, h.cz + hd),
+    ];
+    const minY = Math.min(...yCorners);
+    const maxY = Math.max(...yCorners);
+    lotBaseY = Math.max(walkYL + 0.22, walkYR + 0.22, maxY - 0.25);
+    retainDepth = Math.max(1.5, lotBaseY - minY + 1.1);
+  }
+  const lot = new LotContext(h.cx, h.cz, h.yaw, lotBaseY);
+  if (retainDepth > 0) {
+    addHillsideRetainingBase(lot, mats, {
+      w: lotW - 0.20,
+      d: depth,
+      depthDown: retainDepth,
+      style: 'commercial',
+      bz: -0.10,
+      walkYL,
+      walkYR,
+      rampDepth: 0.90,
+    });
+  } else {
+    // Paved concrete sidewalk apron bridging the shopfront directly to the road curb
+    lot.addBox(mats.sidewalk, lotW + 0.45, 0.14, 1.85, 0, 0.05, depth * 0.5 + 0.85);
+  }
+  const signSeed = h.seed ?? 0;
+  const shopSides = h.shopSides ?? { front: true };
+  if (h.kind === 'konbini') {
+    buildKonbini(lot, mats, rnd, { w: lotW - 0.3, d: depth, twoStorey: Boolean(h.twoStorey), detail: true, shopSides });
+  } else if (h.kind === 'super') {
+    buildNeighborhoodSuper(lot, mats, rnd, { w: lotW - 0.4, d: depth, detail: true, shopSides });
+  } else if (h.kind === 'kissaten') {
+    buildKissatenCorner(lot, mats, rnd, { w: lotW - 0.3, d: Math.max(5.8, depth - 0.4), detail: true, shopSides });
+  } else if (h.kind === 'machiya') {
+    buildMachiyaShop(lot, mats, rnd, { w: lotW - 0.25, d: Math.max(5.8, depth - 0.4), detail: true, signSeed, shopSides });
+  } else {
+    buildShotengaiBuilding(lot, mats, rnd, {
+      w: lotW - 0.25,
+      d: depth,
+      storeys: h.storeys ?? 3,
+      detail: true,
+      signSeed,
+      shopSides,
+    });
+  }
+  if (h.yokocho) {
+    const frontZ = depth * 0.5 + 0.32;
+    addChochinRow(lot, mats, {
+      x0: -lotW * 0.34,
+      x1: lotW * 0.34,
+      y: 2.96,
+      z: frontZ,
+      count: Math.max(2, Math.round(lotW / 2.6)),
+      red: rnd() < 0.58,
+      rich: true,
+      seed: signSeed + 1,
+      tall: true,
+    });
+    if (rnd() < 0.60) {
+      addSleeveSign(lot, mats, signSeed % mats.sleeveSigns.length, { x: lotW * 0.38, y: 4.45, z: frontZ - 0.1 });
+    }
+  }
+}
+
+function placeLazyAvenueLamp(mats, h) {
+  const gy = h.y ?? terrainHeightAt(h.x, h.z);
+  const lLot = new LotContext(h.x, h.z, h.yaw || 0, gy);
+  lLot.addBox(mats.darkMetal, 0.20, 0.42, 0.20, 0, 0.21, 0);
+  lLot.addBox(mats.darkMetal, 0.11, 5.55, 0.11, 0, 2.78, 0);
+  const armX = h.armX ?? 0;
+  const armZ = h.armZ ?? 0.92;
+  const armLenX = Math.abs(armX) > 0.01 ? 1.05 : 0.08;
+  const armLenZ = Math.abs(armZ) > 0.01 ? 1.05 : 0.08;
+  lLot.addBox(mats.darkMetal, armLenX, 0.08, armLenZ, armX * 0.50, 5.42, armZ * 0.50);
+  const hoodX = Math.abs(armX) > 0.01 ? 0.52 : 0.34;
+  const hoodZ = Math.abs(armZ) > 0.01 ? 0.52 : 0.34;
+  lLot.addBox(mats.darkMetal, hoodX, 0.06, hoodZ, armX * 0.92, 5.43, armZ * 0.92);
+  lLot.addBox(mats.warmLamp, hoodX - 0.08, 0.14, hoodZ - 0.08, armX * 0.92, 5.34, armZ * 0.92);
 }
 
 let _resSpecialSeed = 1;
@@ -2961,7 +3059,7 @@ function populateIkkodateBlock(mats, rnd, {
           const mc = sampleCurveEW(laneZFn, endX);
           const mx = mc.x - mc.tz * 2.35;
           const mz = mc.z + mc.tx * 2.35;
-          if (Math.hypot(mx, mz - 300) < 380 && !insideAnyPlotPlaza(mx, mz, 5)) {
+          if (!insideAnyPlotPlaza(mx, mz, 5)) {
             addConvexCurveMirror(mats, mx, mz, terrainHeightAt(mx, mz) + 0.06, (dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) - mc.angle, 0.38 * dirSign);
           }
         }
@@ -3007,7 +3105,7 @@ function populateIkkodateBlock(mats, rnd, {
         const c = sampleCurveEW(laneZFn, px);
         const pz = c.z + 2.54 * c.tx;
         const ppx = c.x - 2.54 * c.tz;
-        if (Math.hypot(ppx, pz - 300) < 340 && !insideAnyPlotPlaza(ppx, pz, 4)
+        if (!insideAnyPlotPlaza(ppx, pz, 4)
           && !nsAvenueXs.some((ax) => Math.abs(ppx - secondaryAvenueX(ax, pz)) * Math.cos(secondaryAvenueYaw(ax, pz)) < 6.4)) {
           const py = terrainHeightAt(ppx, pz);
           const pYaw = Math.PI * 0.5 - c.angle;
@@ -3066,17 +3164,17 @@ function populateIkkodateBlock(mats, rnd, {
           if (cx - lotW * 0.5 >= rx0 + 0.4 && cx + lotW * 0.5 <= rx1 - 0.4 && !insideAnyPlotPlaza(cx, cz, wantMansion ? 12 : 5)) {
             if (wantMansion) {
               const storeys = 4 + Math.floor(rnd() * 5);
-              if (lazyCollector && (Math.abs(cx) > 200 || cz < 100)) {
+              if (lazyCollector) {
                 const ix = Math.floor(cx / 96);
                 const iz = Math.floor(cz / 96);
                 const key = `${ix},${iz}`;
                 let rec = lazyCollector.get(key);
                 if (!rec) {
-                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, items: [], proxies: [] };
                   lazyCollector.set(key, rec);
                 }
                 const yaw = row.baseYaw - c.angle;
-                rec.houses.push({ kind: 'mansion', cx, cz, yaw, lotW, lotD, baseZ: c.z, storeys, seed: _resSpecialSeed++ });
+                rec.items.push({ kind: 'mansion', cx, cz, yaw, lotW, lotD, baseZ: c.z, storeys, seed: _resSpecialSeed++ });
                 rec.proxies.push({
                   cx,
                   cz,
@@ -3099,17 +3197,17 @@ function populateIkkodateBlock(mats, rnd, {
               placePocketGreenSpace(mats, rnd, cx, cz, row.baseYaw - c.angle, lotW, lotD, c.z, lampSpots);
               lastWasSpecial = true;
             } else {
-              if (lazyCollector && (Math.abs(cx) > 200 || cz < 100)) {
+              if (lazyCollector) {
                 const ix = Math.floor(cx / 96);
                 const iz = Math.floor(cz / 96);
                 const key = `${ix},${iz}`;
                 let rec = lazyCollector.get(key);
                 if (!rec) {
-                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                  rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, items: [], proxies: [] };
                   lazyCollector.set(key, rec);
                 }
                 const yaw = row.baseYaw - c.angle;
-                rec.houses.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: c.z });
+                rec.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: c.z });
                 rec.proxies.push({
                   cx,
                   cz,
@@ -3170,17 +3268,17 @@ function populateIkkodateBlock(mats, rnd, {
             placePocketGreenSpace(mats, rnd, midX, c.z, -c.angle, lotW, lotD, c.z, lampSpots);
             lastWasPark = true;
           } else {
-            if (lazyCollector && (Math.abs(midX) > 200 || c.z < 100)) {
+            if (lazyCollector) {
               const ix = Math.floor(midX / 96);
               const iz = Math.floor(c.z / 96);
               const key = `${ix},${iz}`;
               let rec = lazyCollector.get(key);
               if (!rec) {
-                rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, houses: [], proxies: [] };
+                rec = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663)) >>> 0, items: [], proxies: [] };
                 lazyCollector.set(key, rec);
               }
               const yaw = -c.angle;
-              rec.houses.push({ kind: 'ikkodate', cx: midX, cz: c.z, yaw, lotW, lotD, baseZ: c.z });
+              rec.items.push({ kind: 'ikkodate', cx: midX, cz: c.z, yaw, lotW, lotD, baseZ: c.z });
               rec.proxies.push({
                 cx: midX,
                 cz: c.z,
@@ -3380,40 +3478,108 @@ function isOccludedByHeroBoxes(ex, ey, ez, box3, chunkDistSq, occluderBoxes) {
   return false;
 }
 
-function buildLazyResidentialChunk(baseMats, entry) {
-  const tempMats = {};
+function cloneMatsForLazyChunk(baseMats, chunkSeed = 1337) {
+  const bucketMap = new Map();
   const buckets = [];
-  for (const [key, val] of Object.entries(baseMats)) {
-    if (val instanceof Bucket) {
-      const nb = new Bucket(val.material);
-      tempMats[key] = nb;
+  const cloneBucket = (b) => {
+    if (!(b instanceof Bucket)) return b;
+    let nb = bucketMap.get(b);
+    if (!nb) {
+      nb = new Bucket(b.material);
+      bucketMap.set(b, nb);
       buckets.push(nb);
+    }
+    return nb;
+  };
+  const tempMats = {};
+  for (const [key, val] of Object.entries(baseMats)) {
+    if (key === 'carPlacements' || key === 'walkSurfaces') {
+      tempMats[key] = [];
+    } else if (key === 'shopRetails' && Array.isArray(val)) {
+      tempMats[key] = val.map((entry) => ({
+        ...entry,
+        fascias: Array.isArray(entry.fascias) ? entry.fascias.map(cloneBucket) : entry.fascias,
+      }));
+    } else if (key === 'norenSets' && Array.isArray(val)) {
+      tempMats[key] = val.map((set) => (Array.isArray(set) ? set.map(cloneBucket) : cloneBucket(set)));
+    } else if (val instanceof Bucket) {
+      tempMats[key] = cloneBucket(val);
     } else if (Array.isArray(val) && val.length > 0 && val[0] instanceof Bucket) {
-      const arr = val.map((b) => {
-        const nb = new Bucket(b.material);
-        buckets.push(nb);
-        return nb;
-      });
-      tempMats[key] = arr;
+      tempMats[key] = val.map(cloneBucket);
     } else {
       tempMats[key] = val;
     }
   }
-  const chunkRnd = mulberry32(entry.seed || 1337);
-  for (let i = 0; i < entry.houses.length; i++) {
-    const h = entry.houses[i];
+  const poolSeq = new WeakMap();
+  const seedOff = Math.abs(chunkSeed | 0);
+  tempMats.pickFascia = (pool) => {
+    if (!Array.isArray(pool) || pool.length === 0) return null;
+    const cur = poolSeq.get(pool) ?? seedOff;
+    poolSeq.set(pool, cur + 1);
+    return pool[cur % pool.length];
+  };
+  return { tempMats, buckets };
+}
+
+function buildLazyDetailChunk(baseMats, entry) {
+  const seed = entry.seed || 1337;
+  const { tempMats, buckets } = cloneMatsForLazyChunk(baseMats, seed);
+  const chunkRnd = mulberry32(seed);
+  const items = entry.items || entry.houses || [];
+  for (let i = 0; i < items.length; i++) {
+    const h = items[i];
     if (h.kind === 'mansion') {
-      placeTerracedMansion(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.storeys, h.seed);
+      placeTerracedMansion(
+        tempMats,
+        chunkRnd,
+        h.cx,
+        h.cz,
+        h.yaw,
+        h.lotW,
+        h.lotD,
+        h.baseZ,
+        h.storeys,
+        h.seed,
+        h.shopSides ?? null,
+      );
+    } else if (
+      h.kind === 'shotengai' ||
+      h.kind === 'machiya' ||
+      h.kind === 'konbini' ||
+      h.kind === 'kissaten' ||
+      h.kind === 'super'
+    ) {
+      placeLazyCommercialBuilding(tempMats, chunkRnd, h);
+    } else if (h.kind === 'parking') {
+      placeTerracedParkingLot(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.seed ?? i);
+    } else if (h.kind === 'park') {
+      placePocketGreenSpace(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, null);
+    } else if (h.kind === 'lamp') {
+      placeLazyAvenueLamp(tempMats, h);
     } else {
       placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ);
     }
   }
   const detailGroup = new THREE.Group();
-  detailGroup.name = `lazy_res_detail_${entry.chunkKey}`;
+  detailGroup.name = `lazy_detail_${entry.chunkKey}`;
   for (let i = 0; i < buckets.length; i++) {
-    buckets[i].build(detailGroup, { castShadow: false, receiveShadow: true });
+    const b = buckets[i];
+    const isTransparent = Boolean(b.material?.transparent);
+    b.build(detailGroup, { castShadow: false, receiveShadow: !isTransparent });
   }
   return detailGroup;
+}
+
+function disposeLazyDetailGroup(detailGroup) {
+  if (!detailGroup) return;
+  detailGroup.traverse((obj) => {
+    if (obj.isMesh && !obj.isInstancedMesh && obj.geometry) {
+      obj.geometry.dispose();
+    }
+  });
+  if (detailGroup.parent) {
+    detailGroup.parent.remove(detailGroup);
+  }
 }
 
 /**
@@ -3529,48 +3695,176 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
     }
   }
 
-  const lazyResChunks = streetGroup.userData?.lazyResChunks;
-  if (lazyResChunks && lazyResChunks.length) {
-    const detailDistSq = 155.0 * 155.0;
-    const gbufProxyDistSq = 230.0 * 230.0;
-    let builtOneThisFrame = false;
+  let builtLazyCount = 0;
+  let pendingLazyBuilds = 0;
+  let activeDetailChunks = 0;
+  const dynamicLodSectors = streetGroup.userData?.dynamicLodSectors;
+  if (dynamicLodSectors && dynamicLodSectors.length) {
+    const DETAIL_ENTER_SQ = 175.0 * 175.0;
+    const DETAIL_EXIT_SQ = 195.0 * 195.0;
+    const SECTOR_EXPAND_SQ = 205.0 * 205.0;
+    const SECTOR_COLLAPSE_SQ = 225.0 * 225.0;
+    const GBUF_PROXY_SQ = 240.0 * 240.0;
+    const MAX_LIVE_DETAIL_CHUNKS = 44;
+    const MAX_BUILDS_PER_FRAME = 3;
+    const BUILD_BUDGET_MS = 10.0;
+
+    const lodFrame = (streetGroup.userData._lodFrame = (streetGroup.userData._lodFrame || 0) + 1);
+    let liveDetailSet = streetGroup.userData._liveDetailChunks;
+    if (!liveDetailSet) {
+      liveDetailSet = new Set();
+      streetGroup.userData._liveDetailChunks = liveDetailSet;
+    }
     const baseMats = streetGroup.userData?.mats;
-    for (let i = 0; i < lazyResChunks.length; i++) {
-      const entry = lazyResChunks[i];
-      if (!_cullFrustum.intersectsBox(entry.box3)) {
-        if (entry.detailGroup) entry.detailGroup.visible = false;
-        if (entry.proxyGroup) entry.proxyGroup.visible = false;
+    const buildQueue = [];
+
+    const hideSectorSubChunks = (sector) => {
+      const subs = sector.subChunks;
+      for (let j = 0; j < subs.length; j++) {
+        const sub = subs[j];
+        if (sub.detailGroup) sub.detailGroup.visible = false;
+        if (sub.proxyGroup) sub.proxyGroup.visible = false;
+        sub.showingDetail = false;
+      }
+    };
+
+    for (let i = 0; i < dynamicLodSectors.length; i++) {
+      const sector = dynamicLodSectors[i];
+      if (sector.parentGroup && !sector.parentGroup.visible) {
+        if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
+        if (sector.expanded) {
+          hideSectorSubChunks(sector);
+          sector.expanded = false;
+        }
         continue;
       }
-      const distSq = pointToBoxDistSq(ex, ey, ez, entry.box3);
+
+      if (!_cullFrustum.intersectsBox(sector.box3)) {
+        if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
+        if (sector.expanded) hideSectorSubChunks(sector);
+        continue;
+      }
+
+      const secDistSq = pointToBoxDistSq(ex, ey, ez, sector.box3);
       if (
-        distSq > 75.0 * 75.0 &&
-        (isOccludedByTerrainRidge(ex, ey, ez, entry.box3) ||
-          isOccludedByHeroBoxes(ex, ey, ez, entry.box3, distSq, occluderBoxes))
+        secDistSq > 75.0 * 75.0 &&
+        (isOccludedByTerrainRidge(ex, ey, ez, sector.box3) ||
+          isOccludedByHeroBoxes(ex, ey, ez, sector.box3, secDistSq, occluderBoxes))
       ) {
-        if (entry.detailGroup) entry.detailGroup.visible = false;
-        if (entry.proxyGroup) entry.proxyGroup.visible = false;
+        if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
+        if (sector.expanded) hideSectorSubChunks(sector);
         continue;
       }
-      if (distSq <= detailDistSq) {
-        if (!entry.detailGroup && !builtOneThisFrame && baseMats) {
-          builtOneThisFrame = true;
-          entry.detailGroup = buildLazyResidentialChunk(baseMats, entry);
-          streetGroup.add(entry.detailGroup);
+
+      const wantExpanded = sector.expanded
+        ? (secDistSq <= SECTOR_COLLAPSE_SQ)
+        : (secDistSq <= SECTOR_EXPAND_SQ);
+
+      if (!wantExpanded) {
+        if (sector.expanded) {
+          hideSectorSubChunks(sector);
+          sector.expanded = false;
         }
-        if (entry.detailGroup) {
-          entry.detailGroup.visible = true;
-          if (entry.proxyGroup) entry.proxyGroup.visible = false;
-        } else if (entry.proxyGroup) {
-          entry.proxyGroup.visible = true;
-          entry.proxyGroup.userData.skipAnimeGBuf = false;
+        if (sector.coarseProxyGroup) {
+          sector.coarseProxyGroup.visible = true;
+          sector.coarseProxyGroup.userData.skipAnimeGBuf = secDistSq > GBUF_PROXY_SQ;
         }
-      } else {
-        if (entry.detailGroup) entry.detailGroup.visible = false;
-        if (entry.proxyGroup) {
-          entry.proxyGroup.visible = true;
-          entry.proxyGroup.userData.skipAnimeGBuf = distSq > gbufProxyDistSq;
+        continue;
+      }
+
+      sector.expanded = true;
+      if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
+      if (!sector.subProxiesBuilt && typeof sector.materializeSubProxies === 'function') {
+        sector.materializeSubProxies();
+        sector.subProxiesBuilt = true;
+      }
+
+      const subs = sector.subChunks;
+      for (let j = 0; j < subs.length; j++) {
+        const sub = subs[j];
+        if (!_cullFrustum.intersectsBox(sub.box3)) {
+          if (sub.detailGroup) sub.detailGroup.visible = false;
+          if (sub.proxyGroup) sub.proxyGroup.visible = false;
+          continue;
         }
+        const subDistSq = pointToBoxDistSq(ex, ey, ez, sub.box3);
+        if (
+          subDistSq > 75.0 * 75.0 &&
+          (isOccludedByTerrainRidge(ex, ey, ez, sub.box3) ||
+            isOccludedByHeroBoxes(ex, ey, ez, sub.box3, subDistSq, occluderBoxes))
+        ) {
+          if (sub.detailGroup) sub.detailGroup.visible = false;
+          if (sub.proxyGroup) sub.proxyGroup.visible = false;
+          continue;
+        }
+
+        const wantDetail = sub.showingDetail
+          ? (subDistSq <= DETAIL_EXIT_SQ)
+          : (subDistSq <= DETAIL_ENTER_SQ);
+
+        if (wantDetail) {
+          sub.lastUsedFrame = lodFrame;
+          if (sub.detailGroup) {
+            sub.detailGroup.visible = true;
+            sub.showingDetail = true;
+            if (sub.proxyGroup) sub.proxyGroup.visible = false;
+            activeDetailChunks += 1;
+          } else {
+            buildQueue.push({ sub, sector, distSq: subDistSq });
+            if (sub.proxyGroup) {
+              sub.proxyGroup.visible = true;
+              sub.proxyGroup.userData.skipAnimeGBuf = false;
+            }
+          }
+        } else {
+          sub.showingDetail = false;
+          if (sub.detailGroup) sub.detailGroup.visible = false;
+          if (sub.proxyGroup) {
+            sub.proxyGroup.visible = true;
+            sub.proxyGroup.userData.skipAnimeGBuf = subDistSq > GBUF_PROXY_SQ;
+          }
+        }
+      }
+    }
+
+    if (buildQueue.length > 0 && baseMats) {
+      buildQueue.sort((a, b) => a.distSq - b.distSq);
+      const tStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      for (let k = 0; k < buildQueue.length; k++) {
+        if (builtLazyCount >= MAX_BUILDS_PER_FRAME) break;
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (builtLazyCount > 0 && now - tStart >= BUILD_BUDGET_MS) break;
+        const { sub, sector } = buildQueue[k];
+        if (sub.detailGroup) continue;
+        sub.detailGroup = buildLazyDetailChunk(baseMats, sub);
+        (sector.parentGroup || streetGroup).add(sub.detailGroup);
+        sub.detailGroup.visible = true;
+        sub.showingDetail = true;
+        sub.lastUsedFrame = lodFrame;
+        if (sub.proxyGroup) sub.proxyGroup.visible = false;
+        liveDetailSet.add(sub);
+        builtLazyCount += 1;
+        activeDetailChunks += 1;
+      }
+      pendingLazyBuilds = Math.max(0, buildQueue.length - builtLazyCount);
+    }
+
+    if (liveDetailSet.size > MAX_LIVE_DETAIL_CHUNKS) {
+      const evictCandidates = [];
+      for (const sub of liveDetailSet) {
+        if (!sub.detailGroup || !sub.detailGroup.visible) {
+          evictCandidates.push(sub);
+        }
+      }
+      evictCandidates.sort((a, b) => (a.lastUsedFrame || 0) - (b.lastUsedFrame || 0));
+      let excess = liveDetailSet.size - MAX_LIVE_DETAIL_CHUNKS;
+      for (let k = 0; k < evictCandidates.length && excess > 0; k++) {
+        const sub = evictCandidates[k];
+        disposeLazyDetailGroup(sub.detailGroup);
+        sub.detailGroup = null;
+        sub.showingDetail = false;
+        liveDetailSet.delete(sub);
+        excess -= 1;
       }
     }
   }
@@ -3581,7 +3875,16 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
     keepAll: false,
   });
 
-  const stats = { totalChunks: chunks.length, visibleChunks, occludedChunks, tier1Active, tier2Active };
+  const stats = {
+    totalChunks: chunks.length,
+    visibleChunks,
+    occludedChunks,
+    tier1Active,
+    tier2Active,
+    builtLazyCount,
+    pendingLazyBuilds,
+    activeDetailChunks,
+  };
   streetGroup.userData.cullStats = stats;
   return stats;
 }
@@ -3916,12 +4219,12 @@ export function buildStreet(scene, {
         const sW3 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-600, z), -600);
         const sE3 = intersectEWWithNS(cz, (z) => secondaryAvenueX(600, z), 600);
         const spans = [
-          { from: sW3 + 20.5, to: sW2 - 20.5, det: false },
-          { from: sW2 + 20.5, to: sW1 - 20.5, det: cz !== 594 },
-          { from: sW1 + 20.5, to: pc - 23.5, det: cz !== 594 },
-          { from: pc + 23.5, to: sE1 - 20.5, det: cz !== 594 },
-          { from: sE1 + 20.5, to: sE2 - 20.5, det: cz !== 594 },
-          { from: sE2 + 20.5, to: sE3 - 20.5, det: false },
+          { from: sW3 + 20.5, to: sW2 - 20.5, det: true },
+          { from: sW2 + 20.5, to: sW1 - 20.5, det: true },
+          { from: sW1 + 20.5, to: pc - 23.5, det: true },
+          { from: pc + 23.5, to: sE1 - 20.5, det: true },
+          { from: sE1 + 20.5, to: sE2 - 20.5, det: true },
+          { from: sE2 + 20.5, to: sE3 - 20.5, det: true },
         ];
         for (const sp of spans) {
           if (sp.to - sp.from < 10) continue;
@@ -3980,11 +4283,11 @@ export function buildStreet(scene, {
         if (!nsAvenueXs.includes(ax)) continue;
         populateCommercialStrip(mats, rGen, {
           axis: 'z', fixedCoord: ax - 13.05, from: -350, to: 586, yaw: Math.PI * 0.5,
-          crossCoords: allCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
+          crossCoords: allCrossZs, detail: true, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
         populateCommercialStrip(mats, rGen, {
           axis: 'z', fixedCoord: ax + 13.05, from: -350, to: 586, yaw: -Math.PI * 0.5,
-          crossCoords: allCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
+          crossCoords: allCrossZs, detail: true, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
       }
 
@@ -3993,7 +4296,7 @@ export function buildStreet(scene, {
         const innerSide = ax < 0 ? 1 : -1;
         populateCommercialStrip(mats, rGen, {
           axis: 'z', fixedCoord: ax + innerSide * 13.05, from: 150, to: 586, yaw: innerSide > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
-          crossCoords: ewCrossZs, detail: false, allowSuper: false, mode: 'retail', baseAvenueX: ax, storeyOffset,
+          crossCoords: ewCrossZs, detail: true, allowSuper: false, mode: 'retail', baseAvenueX: ax, storeyOffset,
         });
       }
 
@@ -4002,12 +4305,12 @@ export function buildStreet(scene, {
         for (const [xStart, xEnd] of [[-448, -196], [-168, 168], [196, 448]]) {
           populateCommercialStrip(mats, rGen, {
             axis: 'x', fixedCoord: nz - 11.8, from: xStart, to: xEnd, yaw: 0,
-            crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
+            crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
           });
           if (bothSides) {
             populateCommercialStrip(mats, rGen, {
               axis: 'x', fixedCoord: nz + 11.8, from: xStart, to: xEnd, yaw: Math.PI,
-              crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
+              crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
             });
           }
         }
@@ -4640,10 +4943,10 @@ export function buildStreet(scene, {
   }
   syncChunkGroups({ pruneEmpty: !useDeferred });
 
-  // 8. Low-poly town expansion: dynamic fillers for empty plots (PLOTS[1..8]) + massive distant urban sprawl with connected grey road network & full-map railway extension
+  // 8. Camera-driven hierarchical LOD expansion: dynamic fillers for empty plots (PLOTS[1..8]) + full-map urban sprawl
   markStep('合并 96m 空间分块几何体');
   let plotFillers = null;
-  let lazyResChunks = null;
+  let dynamicLodSectors = null;
   let materializeLazyProxies = null;
   const rndSprawl = mulberry32((activeSpec.seed ^ 0x27d4eb2f) >>> 0);
   if (isWebMode && activeSpec.baseMode !== 'terrain_only' && !useDeferred) {
@@ -4654,9 +4957,10 @@ export function buildStreet(scene, {
       activeSpec.roads,
       activeSpec.pcgLayers,
       lazyResCollector,
+      dynamicResidentialLod,
     );
     plotFillers = res.plotFillers;
-    lazyResChunks = res.lazyResChunks;
+    dynamicLodSectors = res.dynamicLodSectors;
     materializeLazyProxies = res.materializeLazyProxies;
   }
 
@@ -4672,12 +4976,13 @@ export function buildStreet(scene, {
           activeSpec.roads,
           activeSpec.pcgLayers,
           null,
+          dynamicResidentialLod,
         );
         plotFillers = res.plotFillers;
-        lazyResChunks = res.lazyResChunks;
+        dynamicLodSectors = res.dynamicLodSectors;
         materializeLazyProxies = res.materializeLazyProxies;
         group.userData.plotFillers = plotFillers;
-        group.userData.lazyResChunks = lazyResChunks;
+        group.userData.dynamicLodSectors = dynamicLodSectors;
         group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
         return { extendedMaterials: true };
       },
@@ -4722,7 +5027,7 @@ export function buildStreet(scene, {
   group.userData.chunks = chunks;
   group.userData.wideTierGroups = wideTierGroups;
   group.userData.plotFillers = plotFillers;
-  group.userData.lazyResChunks = lazyResChunks;
+  group.userData.dynamicLodSectors = dynamicLodSectors;
   group.userData.deferredBatches = deferredBatches;
   group.userData.surfaceIndex = createWalkSurfaceIndex(mats.walkSurfaces);
   if (!useDeferred) {
@@ -4733,7 +5038,15 @@ export function buildStreet(scene, {
 
 // ------------------------------------------------------------------ ultra-low-poly town expansion & empty-plot fillers
 
-function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgLayers = null, lazyResCollector = null) {
+function buildLowPolyTownExpansion(
+  parentGroup,
+  mats,
+  rnd,
+  roadsCfg = null,
+  pcgLayers = null,
+  lazyResCollector = null,
+  enableDynamicLod = true,
+) {
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const unitWindowQuad = new THREE.PlaneGeometry(1, 1);
   const makeSlopedRoofGeo = (verts, tris) => {
@@ -4805,14 +5118,14 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     winWarm: new THREE.MeshStandardMaterial({
       name: 'distant_win_warm',
       color: 0x262e3a,
-      emissive: 0xffc66d,
+      emissive: 0xffc472,
       emissiveIntensity: 0,
       roughness: 0.24,
     }),
     winCool: new THREE.MeshStandardMaterial({
       name: 'distant_win_cool',
       color: 0x262e3a,
-      emissive: 0xd8ecff,
+      emissive: 0xc2d8ee,
       emissiveIntensity: 0,
       roughness: 0.24,
     }),
@@ -4938,34 +5251,49 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     roads: [],
   });
 
-  const pushBuilding = (rec, cx, cz, w, d, h, rotY, isMidRise, farRing = false, plotIdx = -1, windowLod = 2) => {
+  const pushBuilding = (
+    rec,
+    cx,
+    cz,
+    w,
+    d,
+    h,
+    rotY,
+    isMidRise,
+    farRing = false,
+    plotIdx = -1,
+    windowLod = 2,
+    rng = rnd,
+    skipCollision = false,
+  ) => {
+    const r = rng;
     const baseY = terrainHeightAt(cx, cz);
     const skirt = baseY > 0.25 ? 2.8 : 0.4;
     const totalH = h + skirt;
-    const bodyCol = bodyPalette[Math.floor(rnd() * bodyPalette.length)];
+    const bodyCol = bodyPalette[Math.floor(r() * bodyPalette.length)];
     rec.bodies.push({
       x: cx, y: baseY + (h - skirt) * 0.5, z: cz,
       sx: w, sy: totalH, sz: d, ry: rotY, color: bodyCol,
     });
-    const roofCol = roofPalette[Math.floor(rnd() * roofPalette.length)];
+    const roofCol = roofPalette[Math.floor(r() * roofPalette.length)];
     const cos = Math.cos(rotY);
     const sin = Math.sin(rotY);
 
     // 1. Expressive Japanese architectural roof variety:
     //    gable triangles (gentle & steep), pointed pyramids, hip roofs, single-slope sheds, and flat cubes
     if (isMidRise) {
-      const mPick = rnd();
+      const mPick = r();
       if (mPick < 0.80) {
         rec.roofs.push({
           x: cx, y: baseY + h + 0.28, z: cz,
           sx: w + 0.35, sy: 0.56, sz: d + 0.35, ry: rotY, color: roofCol,
         });
-        if (rnd() < 0.55 && w > 10 && d > 9) {
-          const phW = w * (0.26 + rnd() * 0.16);
-          const phD = d * (0.26 + rnd() * 0.16);
-          const phH = 2.2 + rnd() * 1.5;
-          const plx = (rnd() - 0.5) * (w - phW - 2.2);
-          const plz = (rnd() - 0.5) * (d - phD - 2.2);
+        if (r() < 0.55 && w > 10 && d > 9) {
+          const phW = w * (0.26 + r() * 0.16);
+          const phD = d * (0.26 + r() * 0.16);
+          const phH = 2.2 + r() * 1.5;
+          const plx = (r() - 0.5) * (w - phW - 2.2);
+          const plz = (r() - 0.5) * (d - phD - 2.2);
           const pwx = cx + plx * cos + plz * sin;
           const pwz = cz - plx * sin + plz * cos;
           rec.bodies.push({
@@ -4981,50 +5309,50 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
         // Modern slanted shed crown on boutique mid-rise
         rec.shedRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
-          sx: w + 0.35, sy: 2.0 + rnd() * 1.6, sz: d + 0.35,
-          ry: rotY + (rnd() < 0.5 ? 0 : Math.PI), color: roofCol,
+          sx: w + 0.35, sy: 2.0 + r() * 1.6, sz: d + 0.35,
+          ry: rotY + (r() < 0.5 ? 0 : Math.PI), color: roofCol,
         });
       } else {
         // Sculptural pyramidal crown
         rec.pyramidRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
-          sx: w + 0.40, sy: 2.6 + rnd() * 1.8, sz: d + 0.40, ry: rotY, color: roofCol,
+          sx: w + 0.40, sy: 2.6 + r() * 1.8, sz: d + 0.40, ry: rotY, color: roofCol,
         });
       }
     } else {
-      const rPick = rnd();
-      const swapRidge = d > w * 1.08 || (Math.abs(w - d) <= w * 0.12 && rnd() < 0.5);
+      const rPick = r();
+      const swapRidge = d > w * 1.08 || (Math.abs(w - d) <= w * 0.12 && r() < 0.5);
       const roofRy = swapRidge ? (rotY + Math.PI * 0.5) : rotY;
       const rw = swapRidge ? d : w;
       const rd = swapRidge ? w : d;
       if (rPick < 0.30) {
         // Triangular gable roof (`切妻`): mix of calm slopes and artistic steep A-frame triangles
-        const steep = rnd() < 0.32;
+        const steep = r() < 0.32;
         const rh = steep
-          ? Math.min(4.2, Math.max(2.4, rd * (0.36 + rnd() * 0.12)))
-          : Math.min(2.8, Math.max(1.4, rd * (0.20 + rnd() * 0.08)));
+          ? Math.min(4.2, Math.max(2.4, rd * (0.36 + r() * 0.12)))
+          : Math.min(2.8, Math.max(1.4, rd * (0.20 + r() * 0.08)));
         rec.gableRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: rw + 0.60, sy: rh, sz: rd + 0.75, ry: roofRy, color: roofCol,
         });
       } else if (rPick < 0.48) {
         // Pointed 4-sided pyramid roof (`宝形屋根`)
-        const rh = Math.min(3.8, Math.max(1.7, Math.min(w, d) * (0.26 + rnd() * 0.14)));
+        const rh = Math.min(3.8, Math.max(1.7, Math.min(w, d) * (0.26 + r() * 0.14)));
         rec.pyramidRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: w + 0.65, sy: rh, sz: d + 0.65, ry: rotY, color: roofCol,
         });
       } else if (rPick < 0.64) {
         // Classic Japanese hipped roof (`寄棟屋根`)
-        const rh = Math.min(2.6, Math.max(1.4, Math.min(rw, rd) * (0.20 + rnd() * 0.07)));
+        const rh = Math.min(2.6, Math.max(1.4, Math.min(rw, rd) * (0.20 + r() * 0.07)));
         rec.hipRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: rw + 0.72, sy: rh, sz: rd + 0.72, ry: roofRy, color: roofCol,
         });
       } else if (rPick < 0.84) {
         // Contemporary single-slope shed roof (`片流れ屋根`)
-        const rh = Math.min(2.6, Math.max(1.1, rd * (0.16 + rnd() * 0.10)));
-        const shedRy = roofRy + (rnd() < 0.5 ? 0 : Math.PI);
+        const rh = Math.min(2.6, Math.max(1.1, rd * (0.16 + r() * 0.10)));
+        const shedRy = roofRy + (r() < 0.5 ? 0 : Math.PI);
         rec.shedRoofs.push({
           x: cx, y: baseY + h - 0.04, z: cz,
           sx: rw + 0.48, sy: rh, sz: rd + 0.52, ry: shedRy, color: roofCol,
@@ -5053,8 +5381,8 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
       const lz = faceDepth * 0.5 + 0.06;
       const wx = cx + lx * fCos + lz * fSin;
       const wz = cz - lx * fSin + lz * fCos;
-      const target = rnd() < litChance
-        ? (rnd() < 0.72 ? rec.warmWins : rec.coolWins)
+      const target = r() < litChance
+        ? (r() < 0.72 ? rec.warmWins : rec.coolWins)
         : rec.darkWins;
       target.push({ x: wx, y: wy, z: wz, sx: winW, sy: winH, sz: 1, ry: faceYaw });
     };
@@ -5062,51 +5390,51 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     const addArtisticFace = (faceSpan, faceDepth, faceYaw, isSide) => {
       if (faceSpan < 4.2) return;
       // Pick an architectural window motif per facade so each building has personality
-      const motif = rnd();
+      const motif = r();
       let placedAny = false;
       for (let f = 0; f < floors; f++) {
         // Intentional blank storeys (especially on side walls & modern houses) for crisp negative space
         const skipProb = isSide ? 0.52 : (isMidRise ? 0.22 : (floors > 1 ? 0.32 : 0.12));
-        if (placedAny && rnd() < skipProb) continue;
+        if (placedAny && r() < skipProb) continue;
         const wy = baseY + 0.50 + (f + 0.54) * floorH;
         const litChance = isMidRise ? 0.46 : 0.40;
-        const styleRoll = (motif * 0.5 + rnd() * 0.5);
+        const styleRoll = (motif * 0.5 + r() * 0.5);
 
         if (styleRoll < 0.50) {
           // Sleek narrow horizontal ribbon window (`横長スリット窓`)
-          const winH = isMidRise ? (0.85 + rnd() * 0.25) : (0.72 + rnd() * 0.24);
-          const winW = Math.max(1.8, Math.min(faceSpan - 1.2, faceSpan * (0.40 + rnd() * 0.36)));
+          const winH = isMidRise ? (0.85 + r() * 0.25) : (0.72 + r() * 0.24);
+          const winW = Math.max(1.8, Math.min(faceSpan - 1.2, faceSpan * (0.40 + r() * 0.36)));
           const maxShift = Math.max(0, (faceSpan - winW - 1.2) * 0.5);
-          const lx = (rnd() - 0.5) * 2 * maxShift;
+          const lx = (r() - 0.5) * 2 * maxShift;
           pushWin(faceDepth, faceYaw, lx, wy, winW, winH, litChance);
           placedAny = true;
         } else if (styleRoll < 0.74) {
           // Large expressive picture / living-room window (`大開口`) — offset asymmetrically
-          const winH = Math.min(floorH * 0.68, isMidRise ? (1.45 + rnd() * 0.35) : (1.50 + rnd() * 0.45));
-          const winW = Math.max(1.8, Math.min(faceSpan - 1.6, faceSpan * (0.28 + rnd() * 0.24)));
+          const winH = Math.min(floorH * 0.68, isMidRise ? (1.45 + r() * 0.35) : (1.50 + r() * 0.45));
+          const winW = Math.max(1.8, Math.min(faceSpan - 1.6, faceSpan * (0.28 + r() * 0.24)));
           const maxShift = Math.max(0, (faceSpan - winW - 1.4) * 0.5);
-          const lx = (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.65) * maxShift;
+          const lx = (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.65) * maxShift;
           pushWin(faceDepth, faceYaw, lx, wy, winW, winH, litChance + 0.08);
           // Optionally pair with one tiny accent window on the opposite side for asymmetry
-          if (faceSpan > 7.5 && rnd() < 0.45) {
-            const smallW = 0.85 + rnd() * 0.45;
-            const smallH = 0.85 + rnd() * 0.45;
+          if (faceSpan > 7.5 && r() < 0.45) {
+            const smallW = 0.85 + r() * 0.45;
+            const smallH = 0.85 + r() * 0.45;
             const oppX = -Math.sign(lx || 1) * (faceSpan * 0.5 - smallW * 0.5 - 1.0);
             if (Math.abs(oppX - lx) > (winW + smallW) * 0.5 + 0.8) {
-              pushWin(faceDepth, faceYaw, oppX, wy + (rnd() - 0.5) * 0.25, smallW, smallH, litChance);
+              pushWin(faceDepth, faceYaw, oppX, wy + (r() - 0.5) * 0.25, smallW, smallH, litChance);
             }
           }
           placedAny = true;
         } else {
           // Small poetic accent window(s): 1-2 off-center small square or narrow vertical slit windows
-          const count = (faceSpan > 8.5 && rnd() < 0.55) ? 2 : 1;
-          const isSlit = rnd() < 0.42;
+          const count = (faceSpan > 8.5 && r() < 0.55) ? 2 : 1;
+          const isSlit = r() < 0.42;
           for (let k = 0; k < count; k++) {
-            const winW = isSlit ? (0.65 + rnd() * 0.25) : (0.95 + rnd() * 0.55);
-            const winH = isSlit ? Math.min(floorH * 0.72, 1.45 + rnd() * 0.45) : (0.90 + rnd() * 0.45);
+            const winW = isSlit ? (0.65 + r() * 0.25) : (0.95 + r() * 0.55);
+            const winH = isSlit ? Math.min(floorH * 0.72, 1.45 + r() * 0.45) : (0.90 + r() * 0.45);
             const anchor = count === 2
-              ? ((k === 0 ? -0.26 : 0.26) + (rnd() - 0.5) * 0.14) * faceSpan
-              : ((rnd() - 0.5) * 0.62) * Math.max(0, faceSpan - winW - 1.4);
+              ? ((k === 0 ? -0.26 : 0.26) + (r() - 0.5) * 0.14) * faceSpan
+              : ((r() - 0.5) * 0.62) * Math.max(0, faceSpan - winW - 1.4);
             pushWin(faceDepth, faceYaw, anchor, wy, winW, winH, litChance);
           }
           placedAny = true;
@@ -5128,7 +5456,7 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
       addArtisticFace(w, d, rotY + Math.PI, false);
     }
 
-    const registerCollision = plotIdx >= 0 || (Math.abs(cx) <= 720 && cz >= -820 && cz <= 700);
+    const registerCollision = !skipCollision && (plotIdx >= 0 || (Math.abs(cx) <= 720 && cz >= -820 && cz <= 700));
     if (registerCollision) {
       if (!farRing) {
         for (let f = 0; f < floors; f++) {
@@ -5277,16 +5605,18 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     return g;
   };
 
-  const lazyResChunks = [];
+  const dynamicLodSectors = [];
   const spawnedLazyKeys = new Set();
-  const materializeLazyProxies = (collector) => {
-    if (!collector || collector.size === 0) return lazyResChunks;
-    for (const entry of collector.values()) {
-      if (spawnedLazyKeys.has(entry.chunkKey)) continue;
-      spawnedLazyKeys.add(entry.chunkKey);
-      const rec = makeRecords();
-      for (let i = 0; i < entry.proxies.length; i++) {
-        const b = entry.proxies[i];
+
+  const appendSubProxiesToRec = (rec, sub, { skipCollision = false } = {}) => {
+    const subRnd = mulberry32((sub.seed ^ 0x5f3759df) >>> 0);
+    for (let i = 0; i < sub.proxies.length; i++) {
+      const b = sub.proxies[i];
+      if (b.kind === 'lamp') {
+        rec.lamps.push({ x: b.x, y: b.y, z: b.z, sx: b.sx, sy: b.sy, sz: b.sz, ry: 0 });
+        continue;
+      }
+      if (b.emitPad !== false) {
         const padW = (b.lotW ?? (b.w + 1.35)) - 0.28;
         const padD = (b.lotD ?? (b.d + 1.65)) - 0.28;
         rec.pads.push({
@@ -5298,28 +5628,151 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
           sz: padD,
           ry: b.yaw,
         });
-        pushBuilding(rec, b.cx, b.cz, b.w, b.d, b.h, b.yaw, b.isMidRise, false);
       }
-      const proxyGroup = assembleGroup(`outer_proxy_${entry.chunkKey}`, rec, { receiveShadow: true });
-      parentGroup.add(proxyGroup);
-      const x0 = entry.ix * 96;
-      const z0 = entry.iz * 96;
-      lazyResChunks.push({
-        chunkKey: entry.chunkKey,
-        seed: entry.seed,
-        houses: entry.houses,
-        box3: new THREE.Box3(new THREE.Vector3(x0, -20, z0), new THREE.Vector3(x0 + 96, 80, z0 + 96)),
-        proxyGroup,
-        detailGroup: null,
-      });
+      pushBuilding(
+        rec,
+        b.cx,
+        b.cz,
+        b.w,
+        b.d,
+        b.h,
+        b.yaw,
+        Boolean(b.isMidRise),
+        Boolean(b.farRing),
+        b.plotIdx ?? -1,
+        b.winLod ?? 2,
+        subRnd,
+        skipCollision,
+      );
     }
-    return lazyResChunks;
+  };
+
+  const computeSubBox3 = (sub) => {
+    const box = new THREE.Box3();
+    for (let i = 0; i < sub.proxies.length; i++) {
+      const b = sub.proxies[i];
+      if (b.kind === 'lamp') {
+        box.expandByPoint(new THREE.Vector3(b.x - 1, b.y - 6, b.z - 1));
+        box.expandByPoint(new THREE.Vector3(b.x + 1, b.y + 1, b.z + 1));
+        continue;
+      }
+      const r = Math.max(b.lotW ?? b.w, b.lotD ?? b.d) * 0.65;
+      const by = terrainHeightAt(b.cx, b.cz);
+      box.expandByPoint(new THREE.Vector3(b.cx - r, by - 2.0, b.cz - r));
+      box.expandByPoint(new THREE.Vector3(b.cx + r, by + (b.h || 10) + 4.5, b.cz + r));
+    }
+    if (box.isEmpty()) {
+      const x0 = sub.ix * 96;
+      const z0 = sub.iz * 96;
+      box.set(new THREE.Vector3(x0, -10, z0), new THREE.Vector3(x0 + 96, 65, z0 + 96));
+    }
+    return box;
+  };
+
+  const registerDynamicSector = (sectorKey, targetParent, subList, { receiveShadow = false, plotIdx = -1 } = {}) => {
+    if (!subList || !subList.length) return null;
+    const coarseRec = makeRecords();
+    const sectorBox = new THREE.Box3();
+    const preparedSubs = [];
+    for (let i = 0; i < subList.length; i++) {
+      const raw = subList[i];
+      appendSubProxiesToRec(coarseRec, raw, { skipCollision: false });
+      const subBox = computeSubBox3(raw);
+      sectorBox.union(subBox);
+      if (enableDynamicLod) {
+        preparedSubs.push({
+          chunkKey: raw.chunkKey,
+          ix: raw.ix,
+          iz: raw.iz,
+          seed: raw.seed,
+          items: raw.items,
+          proxies: raw.proxies,
+          box3: subBox,
+          proxyGroup: null,
+          detailGroup: null,
+          showingDetail: false,
+          lastUsedFrame: 0,
+        });
+      }
+    }
+    const coarseProxyGroup = assembleGroup(sectorKey, coarseRec, { receiveShadow });
+    coarseProxyGroup.userData.skipAnimeGBuf = true;
+    targetParent.add(coarseProxyGroup);
+    if (!enableDynamicLod) return coarseProxyGroup;
+
+    const sector = {
+      key: sectorKey,
+      parentGroup: targetParent,
+      box3: sectorBox,
+      coarseProxyGroup,
+      subChunks: preparedSubs,
+      expanded: false,
+      subProxiesBuilt: false,
+      plotIdx,
+      materializeSubProxies: () => {
+        for (let j = 0; j < preparedSubs.length; j++) {
+          const sub = preparedSubs[j];
+          if (sub.proxyGroup) continue;
+          const subRec = makeRecords();
+          appendSubProxiesToRec(subRec, sub, { skipCollision: true });
+          const pg = assembleGroup(`sub_proxy_${sub.chunkKey}`, subRec, { receiveShadow });
+          pg.visible = false;
+          targetParent.add(pg);
+          sub.proxyGroup = pg;
+        }
+      },
+    };
+    dynamicLodSectors.push(sector);
+    return coarseProxyGroup;
+  };
+
+  // Group 96m residential chunks into 384m (4x4) super-sectors for low horizon draw calls + instant local detail split
+  const materializeLazyProxies = (collector) => {
+    if (!collector || collector.size === 0) return dynamicLodSectors;
+    const resSectorMap = new Map();
+    for (const entry of collector.values()) {
+      if (spawnedLazyKeys.has(entry.chunkKey)) continue;
+      spawnedLazyKeys.add(entry.chunkKey);
+      const sx = Math.floor(entry.ix / 4);
+      const sz = Math.floor(entry.iz / 4);
+      const sKey = `res_sector_${sx}_${sz}`;
+      let list = resSectorMap.get(sKey);
+      if (!list) {
+        list = [];
+        resSectorMap.set(sKey, list);
+      }
+      list.push(entry);
+    }
+    for (const [sKey, list] of resSectorMap.entries()) {
+      registerDynamicSector(sKey, parentGroup, list, { receiveShadow: true });
+    }
+    return dynamicLodSectors;
   };
   materializeLazyProxies(lazyResCollector);
 
-  // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot.
-  // Every internal cross-road extends all the way to the exact curved centerlines of the surrounding
-  // core avenues (zero dead-end islands), while A2/A3 stop cleanly north of the z = 112 railway viaduct.
+  let _outerSignSeq = 100;
+  const pickOuterCommercialSpec = (rGen, lotW, lotD, isCorner) => {
+    const roll = rGen();
+    if (isCorner && lotW >= 11.2 && roll < 0.34) {
+      const twoStorey = rGen() < 0.42;
+      return { kind: 'konbini', twoStorey, h: twoStorey ? 7.4 : 4.3, isMidRise: false };
+    }
+    if (isCorner && roll < 0.58) {
+      return { kind: 'kissaten', h: 7.0, isMidRise: false };
+    }
+    if (lotW >= 13.4 && lotD >= 8.4 && roll < 0.14) {
+      const storeys = 5 + Math.floor(rGen() * 4);
+      return { kind: 'mansion', storeys, h: storeys * 3.15, isMidRise: true };
+    }
+    if (roll < 0.46) {
+      return { kind: 'machiya', h: 6.9, isMidRise: false, yokocho: rGen() < 0.28 };
+    }
+    const storeys = rGen() < 0.28 ? 2 : (rGen() < 0.72 ? 3 : 4);
+    return { kind: 'shotengai', storeys, h: 3.4 + (storeys - 1) * 3.15, isMidRise: storeys >= 3, yokocho: rGen() < 0.22 };
+  };
+
+  // A. Dynamic fillers for empty hero plots (PLOTS[1..8]) — auto-hidden when a model is placed on that plot,
+  // and dynamically upgraded to full zakkyo/residential detail whenever the camera approaches an empty plot!
   const PLOT_BOUNDS = {
     1: { westAx: -460, eastAx: -182, northZ: -122, southZ: null, nsOff: 38 },
     2: { westAx: 182, eastAx: 460, northZ: -122, southZ: null, nsOff: 38 },
@@ -5334,15 +5787,17 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
   for (let pIdx = 1; pIdx < PLOTS.length; pIdx++) {
     const plot = PLOTS[pIdx];
     const pb = PLOT_BOUNDS[pIdx];
-    const rec = makeRecords();
+    const plotGroup = new THREE.Group();
+    plotGroup.name = `plot_filler_${pIdx}`;
+    const baseRec = makeRecords();
     const padW = (pIdx === 1 || pIdx === 2) ? 234 : 212;
     const padD = (pIdx === 1 || pIdx === 2) ? 148 : 138;
-    rec.pads.push({ x: plot.x, y: 0.11, z: plot.z, sx: padW, sy: 0.06, sz: padD, ry: 0 });
+    baseRec.pads.push({ x: plot.x, y: 0.11, z: plot.z, sx: padW, sy: 0.06, sz: padD, ry: 0 });
 
     // Primary E-W street through plot center connecting seamlessly to both West and East core N-S avenues
     const xW = secondaryAvenueX(pb.westAx, plot.z);
     const xE = secondaryAvenueX(pb.eastAx, plot.z);
-    rec.roads.push({ x: (xW + xE) * 0.5, y: 0.15, z: plot.z, sx: Math.max(10, xE - xW + 2.0), sy: 0.05, sz: 8.4, ry: 0 });
+    baseRec.roads.push({ x: (xW + xE) * 0.5, y: 0.15, z: plot.z, sx: Math.max(10, xE - xW + 2.0), sy: 0.05, sz: 8.4, ry: 0 });
 
     // For A2/A3 (south side bordered by z = 112 railway viaduct), add a southern collector road at z = plot.z + 68 (z = 90)
     // linking west & east avenues so both N-S filler lanes terminate cleanly at T-junctions instead of dead-ending.
@@ -5350,7 +5805,7 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     if (southEdgeZ !== null) {
       const sxW = secondaryAvenueX(pb.westAx, southEdgeZ);
       const sxE = secondaryAvenueX(pb.eastAx, southEdgeZ);
-      rec.roads.push({ x: (sxW + sxE) * 0.5, y: 0.15, z: southEdgeZ, sx: Math.max(10, sxE - sxW + 2.0), sy: 0.05, sz: 7.4, ry: 0 });
+      baseRec.roads.push({ x: (sxW + sxE) * 0.5, y: 0.15, z: southEdgeZ, sx: Math.max(10, sxE - sxW + 2.0), sy: 0.05, sz: 7.4, ry: 0 });
     }
 
     // Two N-S streets connecting cleanly from the North core E-W avenue to the South core E-W avenue (or collector)
@@ -5359,8 +5814,21 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
       const rx = plot.x + s * nsOff;
       const zN = ewAvenueZ(pb.northZ, rx);
       const zS = pb.southZ !== null ? ewAvenueZ(pb.southZ, rx) : southEdgeZ;
-      rec.roads.push({ x: rx, y: 0.135, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.05, sz: Math.max(10, zS - zN + 2.0), ry: 0 });
+      baseRec.roads.push({ x: rx, y: 0.135, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.05, sz: Math.max(10, zS - zN + 2.0), ry: 0 });
     }
+
+    const plotSubMap = new Map();
+    const getPlotSub = (wx, wz) => {
+      const ix = Math.floor(wx / 96);
+      const iz = Math.floor(wz / 96);
+      const key = `p${pIdx}_${ix},${iz}`;
+      let sub = plotSubMap.get(key);
+      if (!sub) {
+        sub = { chunkKey: key, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663) ^ (pIdx * 2654435761)) >>> 0, items: [], proxies: [] };
+        plotSubMap.set(key, sub);
+      }
+      return sub;
+    };
 
     // 3x2 neighborhood sub-blocks framed strictly inside the internal asphalt cross-roads
     const subBandsX = [
@@ -5372,10 +5840,12 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
       [plot.z - padD * 0.5 + 4, plot.z - 6.0],
       [plot.z + 6.0, (southEdgeZ !== null ? southEdgeZ - 5.5 : plot.z + padD * 0.5 - 4)],
     ];
-    for (const [subX0, subX1] of subBandsX) {
+    for (let bxIdx = 0; bxIdx < subBandsX.length; bxIdx++) {
+      const [subX0, subX1] = subBandsX[bxIdx];
       const subSpanX = subX1 - subX0;
       if (subSpanX < 10) continue;
-      for (const [subZ0, subZ1] of subBandsZ) {
+      for (let bzIdx = 0; bzIdx < subBandsZ.length; bzIdx++) {
+        const [subZ0, subZ1] = subBandsZ[bzIdx];
         const subSpanZ = subZ1 - subZ0;
         if (subSpanZ < 12) continue;
         // Exact same 28.5 m E-W residential lane + double-row terraced lot layout as populateIkkodateBlock
@@ -5385,7 +5855,7 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
           const laneZ = subZ0 + (s + 0.5) * stripDepth;
           const hasDoubleRow = stripDepth >= 20.0;
           if (hasDoubleRow) {
-            rec.roads.push({
+            baseRec.roads.push({
               x: (subX0 + subX1) * 0.5,
               y: 0.142,
               z: laneZ,
@@ -5399,66 +5869,190 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
           const rowSigns = hasDoubleRow ? [-1, 1] : [0];
           for (const sideSign of rowSigns) {
             const cz = sideSign === 0 ? laneZ : laneZ + sideSign * (2.65 + lotD * 0.5);
-            const baseYaw = sideSign > 0 ? Math.PI : 0;
+            const facesCenterEw = (bzIdx === 0 && s === strips - 1 && sideSign >= 0) || (bzIdx === 1 && s === 0 && sideSign <= 0);
+            const baseYaw = facesCenterEw
+              ? (bzIdx === 0 ? 0 : Math.PI)
+              : (sideSign > 0 ? Math.PI : 0);
             let lx = subX0 + 0.6;
             let lastWasSpecial = false;
+            let lotIdx = 0;
             while (lx < subX1 - 6.4) {
               const rem = (subX1 - 0.6) - lx;
-              const wantMansion = !lastWasSpecial && rem >= 16.2 && lotD >= 9.6 && rnd() < 0.10;
-              const wantOpen = !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.12;
+              const isFirst = lotIdx === 0;
+              const wantMansion = !facesCenterEw && !lastWasSpecial && rem >= 15.0 && lotD >= 8.6 && rnd() < 0.07;
+              const wantOpen = !facesCenterEw && !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.12;
+              const lotW = wantMansion
+                ? Math.min(15.2 + rnd() * 2.6, rem)
+                : wantOpen
+                  ? Math.min(10.2 + rnd() * 3.2, rem)
+                  : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
+              const isLast = lx + lotW + 0.35 >= subX1 - 6.4;
+              const cx = lx + lotW * 0.5;
+              const sub = getPlotSub(cx, cz);
+
               if (wantOpen) {
-                const openW = Math.min(10.2 + rnd() * 3.2, rem);
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: rnd() < 0.45 ? 'parking' : 'park',
+                    cx,
+                    cz,
+                    yaw: baseYaw,
+                    lotW,
+                    lotD,
+                    baseZ: laneZ,
+                    seed: _outerSignSeq++,
+                  });
+                }
                 lastWasSpecial = true;
-                lx += openW + 0.35;
+                lx += lotW + 0.35;
+                lotIdx += 1;
                 continue;
               }
-              const lotW = wantMansion
-                ? Math.min(16.0 + rnd() * 2.8, rem)
-                : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
-              const cx = lx + lotW * 0.5;
-              if (wantMansion) {
-                const storeys = 5 + Math.floor(rnd() * 3);
-                pushBuilding(
-                  rec, cx, cz,
-                  Math.max(8.0, lotW - 0.8), Math.max(7.0, lotD - 0.9),
-                  storeys * 3.15, baseYaw + (rnd() - 0.5) * 0.03, true, false, pIdx, 2,
-                );
+
+              const facesNsStreet = (isFirst && bxIdx > 0) || (isLast && bxIdx < subBandsX.length - 1);
+              if (facesCenterEw || facesNsStreet) {
+                let yaw = baseYaw;
+                let bw = lotW;
+                let bd = lotD;
+                const shopSides = { front: true };
+                if (facesCenterEw) {
+                  if (facesNsStreet) {
+                    const isWestFace = isFirst && bxIdx > 0;
+                    if (bzIdx === 0) shopSides[isWestFace ? 'left' : 'right'] = true;
+                    else shopSides[isWestFace ? 'right' : 'left'] = true;
+                  }
+                } else {
+                  yaw = (isFirst && bxIdx > 0) ? -Math.PI * 0.5 : Math.PI * 0.5;
+                  bw = lotD;
+                  bd = lotW;
+                }
+                const spec = pickOuterCommercialSpec(rnd, bw, bd, facesCenterEw && facesNsStreet);
+                const signSeed = _outerSignSeq++;
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: spec.kind,
+                    cx,
+                    cz,
+                    yaw,
+                    lotW: bw,
+                    lotD: bd,
+                    baseZ: laneZ,
+                    storeys: spec.storeys,
+                    twoStorey: spec.twoStorey,
+                    yokocho: spec.yokocho,
+                    seed: signSeed,
+                    shopSides,
+                  });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW: bw,
+                  lotD: bd,
+                  w: Math.max(5.8, bw - 0.55),
+                  d: Math.max(5.8, bd - 0.65),
+                  h: spec.h,
+                  yaw,
+                  isMidRise: spec.isMidRise,
+                  plotIdx: pIdx,
+                  winLod: 2,
+                  emitPad: false,
+                });
+                lastWasSpecial = spec.kind === 'mansion';
+              } else if (wantMansion) {
+                const storeys = 4 + Math.floor(rnd() * 4);
+                const yaw = baseYaw + (rnd() - 0.5) * 0.03;
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: 'mansion',
+                    cx,
+                    cz,
+                    yaw,
+                    lotW,
+                    lotD,
+                    baseZ: laneZ,
+                    storeys,
+                    seed: _outerSignSeq++,
+                  });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: Math.max(8.0, lotW - 0.8),
+                  d: Math.max(7.0, lotD - 0.9),
+                  h: storeys * 3.15,
+                  yaw,
+                  isMidRise: true,
+                  plotIdx: pIdx,
+                  winLod: 2,
+                  emitPad: false,
+                });
                 lastWasSpecial = true;
               } else {
                 const hPick = rnd();
                 const h = hPick < 0.20 ? (3.6 + rnd() * 1.1) : (hPick < 0.78 ? (5.8 + rnd() * 1.9) : (8.3 + rnd() * 2.2));
-                pushBuilding(
-                  rec, cx, cz,
-                  Math.max(5.5, lotW - 1.35), Math.max(5.5, lotD - 1.65),
-                  h, baseYaw + (rnd() - 0.5) * 0.04, false, false, pIdx, 2,
-                );
+                const yaw = baseYaw + (rnd() - 0.5) * 0.04;
+                if (enableDynamicLod) {
+                  sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: laneZ });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: Math.max(5.5, lotW - 1.35),
+                  d: Math.max(5.5, lotD - 1.65),
+                  h,
+                  yaw,
+                  isMidRise: false,
+                  plotIdx: pIdx,
+                  winLod: 2,
+                  emitPad: false,
+                });
                 lastWasSpecial = false;
               }
               lx += lotW + 0.35;
+              lotIdx += 1;
             }
           }
         }
       }
     }
-    // Streetlamp glow dots along the curbside edges (off the 8.4 m E-W / 7.4 m N-S asphalt)
+
+    // Streetlamps along internal cross-roads (glow dots in proxy, real 3D poles in detailed chunk)
     let plotEwLampIdx = 0;
-    for (let lx = xW + 24; lx <= xE - 24; lx += 30) {
+    for (let lx = xW + 24; lx <= xE - 24; lx += 24) {
       if (Math.abs(lx - (plot.x - nsOff)) < 6.5 || Math.abs(lx - (plot.x + nsOff)) < 6.5) continue;
       const sideZ = (plotEwLampIdx++ % 2 === 0) ? 1 : -1;
-      rec.lamps.push({ x: lx, y: 4.8, z: plot.z + sideZ * 4.85, sx: 0.55, sy: 0.55, sz: 0.55, ry: 0 });
+      const lz = plot.z + sideZ * 4.85;
+      const sub = getPlotSub(lx, lz);
+      sub.proxies.push({ kind: 'lamp', x: lx, y: 5.34, z: lz, sx: 0.50, sy: 0.22, sz: 0.50 });
+      if (enableDynamicLod) {
+        sub.items.push({ kind: 'lamp', x: lx, y: 0.14, z: lz, yaw: 0, armX: 0, armZ: -sideZ * 0.92 });
+      }
     }
     for (const s of [-1, 1]) {
       const rx = plot.x + s * nsOff;
       let plotNsLampIdx = 0;
-      for (let lz = plot.z - 54; lz <= plot.z + 54; lz += 27) {
+      for (let lz = plot.z - 54; lz <= plot.z + 54; lz += 24) {
         if (Math.abs(lz - plot.z) < 6.5) continue;
         const sideX = (plotNsLampIdx++ % 2 === 0) ? 1 : -1;
-        rec.lamps.push({ x: rx + sideX * 4.35, y: 4.8, z: lz, sx: 0.55, sy: 0.55, sz: 0.55, ry: 0 });
+        const lx = rx + sideX * 4.35;
+        const sub = getPlotSub(lx, lz);
+        sub.proxies.push({ kind: 'lamp', x: lx, y: 5.34, z: lz, sx: 0.50, sy: 0.22, sz: 0.50 });
+        if (enableDynamicLod) {
+          sub.items.push({ kind: 'lamp', x: lx, y: 0.14, z: lz, yaw: 0, armX: -sideX * 0.92, armZ: 0 });
+        }
       }
     }
-    const fillerGroup = assembleGroup(`plot_filler_${pIdx}`, rec, { receiveShadow: true });
-    parentGroup.add(fillerGroup);
-    plotFillers.set(pIdx, fillerGroup);
+
+    const baseGroup = assembleGroup(`plot_base_${pIdx}`, baseRec, { receiveShadow: true });
+    plotGroup.add(baseGroup);
+    registerDynamicSector(`plot_proxy_${pIdx}`, plotGroup, [...plotSubMap.values()], { receiveShadow: true, plotIdx: pIdx });
+    parentGroup.add(plotGroup);
+    plotFillers.set(pIdx, plotGroup);
   }
 
   // B. Massive distant ultra-low-poly urban sprawl ring (~4.5 km x 4.0 km) with a unified,
@@ -5711,19 +6305,28 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
     (1 - u) * (1 - v) * p00[1] + u * (1 - v) * p10[1] + u * v * p11[1] + (1 - u) * v * p01[1],
   ];
 
-  // Partition distant sprawl into ~560 m spatial sectors so frustum culling skips off-screen quadrants
-  const SECTOR_SIZE = 560;
-  const sprawlSectors = new Map();
-  const getSprawlSector = (wx, wz) => {
-    const sx = Math.floor(wx / SECTOR_SIZE);
-    const sz = Math.floor(wz / SECTOR_SIZE);
-    const key = `${sx}_${sz}`;
-    let rec = sprawlSectors.get(key);
-    if (!rec) {
-      rec = makeRecords();
-      sprawlSectors.set(key, rec);
+  // Partition outer sprawl into 384 m (4x4 of 96m sub-chunks) super-sectors so far horizons render
+  // in ~90 coarse draw batches while ANY sector within camera range upgrades seamlessly to full 3D zakkyo & residential detail!
+  const SECTOR_SUB_SPAN = 4;
+  const sprawlSectorSubs = new Map();
+  const getSprawlSub = (wx, wz) => {
+    const ix = Math.floor(wx / 96);
+    const iz = Math.floor(wz / 96);
+    const sx = Math.floor(ix / SECTOR_SUB_SPAN);
+    const sz = Math.floor(iz / SECTOR_SUB_SPAN);
+    const sKey = `distant_sector_${sx}_${sz}`;
+    let subMap = sprawlSectorSubs.get(sKey);
+    if (!subMap) {
+      subMap = new Map();
+      sprawlSectorSubs.set(sKey, subMap);
     }
-    return rec;
+    const cKey = `sp_${ix},${iz}`;
+    let sub = subMap.get(cKey);
+    if (!sub) {
+      sub = { chunkKey: cKey, ix, iz, seed: ((ix * 73856093) ^ (iz * 19349663) ^ 0x4b1d2c3f) >>> 0, items: [], proxies: [] };
+      subMap.set(cKey, sub);
+    }
+    return sub;
   };
 
   for (let ix = 0; ix < nCellsX; ix++) {
@@ -5738,47 +6341,53 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
       const spanZ = Math.hypot((p01[0] - p00[0] + p11[0] - p10[0]) * 0.5, (p01[1] - p00[1] + p11[1] - p10[1]) * 0.5);
       if (spanX < 24 || spanZ < 24) continue;
 
-      const blockCenter = bilerp(p00, p10, p11, p01, 0.5, 0.5);
-      const bx = blockCenter[0];
-      const bz = blockCenter[1];
-
-      // Arterial streetlamp dots spaced along the roadside shoulder (5.6 m off road centerline,
-      // strictly outside the 9.2 m asphalt ribbon and inset from block corners)
-      if (distNorm < 0.90) {
-        const lampsPerEdge = distNorm < 0.62 ? 2 : 1;
-        const shoulderV = Math.min(0.18, 5.6 / spanZ);
-        const cornerU = Math.min(0.22, 7.0 / spanX);
+      // Uniform arterial streetlamps along ALL 4 roadside shoulders (N/S E-W edges + W/E N-S edges)
+      const lampsPerEdge = 2;
+      const shoulderV = Math.min(0.18, 5.8 / spanZ);
+      const shoulderU = Math.min(0.18, 5.8 / spanX);
+      const cornerU = Math.min(0.22, 9.0 / spanX);
+      const cornerV = Math.min(0.22, 9.0 / spanZ);
+      const northEdgeAng = Math.atan2(p10[1] - p00[1], p10[0] - p00[0]);
+      for (const [edgeV, armZ] of [[shoulderV, -0.92], [1 - shoulderV, 0.92]]) {
         for (let li = 0; li < lampsPerEdge; li++) {
           const t = cornerU + ((li + 0.5) / lampsPerEdge) * (1 - 2 * cornerU);
-          const lp = bilerp(p00, p10, p11, p01, t, shoulderV);
+          const lp = bilerp(p00, p10, p11, p01, t, edgeV);
           if (hitsRailCorridor(lp[1], 1.5)) continue;
-          const secRec = getSprawlSector(lp[0], lp[1]);
-          secRec.lamps.push({
-            x: lp[0], y: terrainHeightAt(lp[0], lp[1]) + 5.2, z: lp[1],
-            sx: 0.95, sy: 0.95, sz: 0.95, ry: 0,
-          });
+          const gy = terrainHeightAt(lp[0], lp[1]);
+          const sub = getSprawlSub(lp[0], lp[1]);
+          sub.proxies.push({ kind: 'lamp', x: lp[0], y: gy + 5.34, z: lp[1], sx: 0.50, sy: 0.22, sz: 0.50 });
+          if (enableDynamicLod) {
+            sub.items.push({ kind: 'lamp', x: lp[0], y: gy, z: lp[1], yaw: -northEdgeAng, armX: 0, armZ });
+          }
+        }
+      }
+      const westEdgeAng = Math.atan2(p01[0] - p00[0], p01[1] - p00[1]);
+      for (const [edgeU, armX] of [[shoulderU, -0.92], [1 - shoulderU, 0.92]]) {
+        for (let li = 0; li < lampsPerEdge; li++) {
+          const t = cornerV + ((li + 0.5) / lampsPerEdge) * (1 - 2 * cornerV);
+          const lp = bilerp(p00, p10, p11, p01, edgeU, t);
+          if (hitsRailCorridor(lp[1], 1.5)) continue;
+          const gy = terrainHeightAt(lp[0], lp[1]);
+          const sub = getSprawlSub(lp[0], lp[1]);
+          sub.proxies.push({ kind: 'lamp', x: lp[0], y: gy + 5.34, z: lp[1], sx: 0.50, sy: 0.22, sz: 0.50 });
+          if (enableDynamicLod) {
+            sub.items.push({ kind: 'lamp', x: lp[0], y: gy, z: lp[1], yaw: westEdgeAng, armX, armZ: 0 });
+          }
         }
       }
 
-      const nearArterial =
-        Math.abs(bx) < 220 ||
-        Math.abs(Math.abs(bx) - 660) < 130 ||
-        Math.abs(bz) < 180 ||
-        Math.abs(bz + 740) < 140;
-
-      // Exact 1:1 Japanese residential block layout matching populateIkkodateBlock:
-      // - 7.6 m arterial road setback on all 4 sides
-      // - 28.5 m E-W residential lanes connecting edge-to-edge between bounding N-S avenues
-      // - Two back-to-back terraced house rows per 28.5 m strip (`lotW = 9.6..12.6 m` + `0.35 m` gap)
-      const padU = Math.min(0.22, 7.6 / spanX);
-      const padV = Math.min(0.22, 7.6 / spanZ);
+      // Uniform Japanese urban block layout across the entire town:
+      // - 6.8 m arterial road setback on all 4 sides (meeting the paved sidewalk apron cleanly)
+      // - Perimeter lots along all 4 arterial edges -> full zakkyo commercial storefronts (`shotengai`, `machiya`, `konbini`, `kissaten`, 1F-shop `mansion`)
+      // - Interior 28.5 m E-W lanes -> `ikkodate` houses, scattered 4-8F balcony `mansion`s, pocket parks & monthly parking
+      const padU = Math.min(0.22, 6.8 / spanX);
+      const padV = Math.min(0.22, 6.8 / spanZ);
       const availZ = (1 - 2 * padV) * spanZ;
       if (availZ < 9.5 || (1 - 2 * padU) * spanX < 9.5) continue;
 
       const strips = Math.max(1, Math.round(availZ / 28.5));
       const stripDepth = availZ / strips;
-      const winLod = distNorm < 0.48 ? 2 : (distNorm < 0.76 ? 1 : 0);
-      const emitLotPads = distNorm < 0.74;
+      const winLod = distNorm < 0.72 ? 2 : 1;
 
       for (let s = 0; s < strips; s++) {
         const vLane = padV + ((s + 0.5) / strips) * (1 - 2 * padV);
@@ -5805,67 +6414,158 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
           if (rowLen < 7.2) continue;
 
           const rowAngle = Math.atan2(rowDz, rowDx);
-          const baseYaw = (sideSign > 0 ? Math.PI : 0) - rowAngle;
-          const mansionProb = nearArterial ? 0.13 : 0.08;
+          const isNorthArterialRow = s === 0 && sideSign <= 0;
+          const isSouthArterialRow = s === strips - 1 && sideSign >= 0 && !isNorthArterialRow;
+          const isEwArterialRow = isNorthArterialRow || isSouthArterialRow;
+          const baseYaw = isNorthArterialRow
+            ? (Math.PI - rowAngle)
+            : isSouthArterialRow
+              ? (-rowAngle)
+              : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
 
           let lx = 0;
           let lastWasSpecial = false;
+          let lotIdx = 0;
           while (lx < rowLen - 6.4) {
             const rem = rowLen - lx;
-            const wantMansion = !lastWasSpecial && rem >= 16.2 && lotD >= 9.6 && rnd() < mansionProb;
-            // Same ~13% pocket-park / monthly-parking open-lot breathing room as core blocks (never consecutive)
-            const wantOpen = !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.13;
-            if (wantOpen) {
-              const openW = Math.min(10.2 + rnd() * 3.6, rem);
-              lastWasSpecial = true;
-              lx += openW + 0.35;
-              continue;
-            }
-
+            const isFirst = lotIdx === 0;
+            const wantMansion = !isEwArterialRow && !lastWasSpecial && rem >= 14.5 && lotD >= 8.6 && rnd() < 0.06;
+            const wantOpen = !isEwArterialRow && !wantMansion && !lastWasSpecial && rem >= 10.0 && rnd() < 0.13;
             const lotW = wantMansion
-              ? Math.min(16.0 + rnd() * 2.8, rem)
-              : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
+              ? Math.min(15.2 + rnd() * 2.8, rem)
+              : wantOpen
+                ? Math.min(10.2 + rnd() * 3.6, rem)
+                : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
+            const isLast = lx + lotW + 0.35 >= rowLen - 6.4;
             const t = (lx + lotW * 0.5) / rowLen;
             const cx = rW[0] + rowDx * t;
             const cz = rW[1] + rowDz * t;
 
             if (!hitsRailCorridor(cz, Math.max(lotW, lotD) * 0.5)) {
-              const secRec = getSprawlSector(cx, cz);
-              const yaw = baseYaw + (rnd() - 0.5) * 0.035;
-              if (emitLotPads) {
-                secRec.pads.push({
-                  x: cx,
-                  y: terrainHeightAt(cx, cz) + 0.08,
-                  z: cz,
-                  sx: lotW - 0.28,
-                  sy: 0.12,
-                  sz: lotD - 0.28,
-                  ry: yaw,
-                });
+              const sub = getSprawlSub(cx, cz);
+              if (wantOpen) {
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: rnd() < 0.45 ? 'parking' : 'park',
+                    cx,
+                    cz,
+                    yaw: baseYaw,
+                    lotW,
+                    lotD,
+                    baseZ: cz,
+                    seed: _outerSignSeq++,
+                  });
+                }
+                lastWasSpecial = true;
+                lx += lotW + 0.35;
+                lotIdx += 1;
+                continue;
               }
 
-              if (wantMansion) {
-                const storeys = (nearArterial && rnd() < 0.18)
-                  ? (7 + Math.floor(rnd() * 3))
-                  : (5 + Math.floor(rnd() * 3));
-                pushBuilding(
-                  secRec, cx, cz,
-                  Math.max(8.0, lotW - 0.8), Math.max(7.0, lotD - 0.9),
-                  storeys * 3.15, yaw, true, distNorm > 0.65, -1, winLod,
-                );
+              const isNsArterialLot = isFirst || isLast;
+              if (isEwArterialRow || isNsArterialLot) {
+                let yaw = baseYaw;
+                let bw = lotW;
+                let bd = lotD;
+                const shopSides = { front: true };
+                if (isEwArterialRow) {
+                  if (isFirst) shopSides[isNorthArterialRow ? 'right' : 'left'] = true;
+                  if (isLast) shopSides[isNorthArterialRow ? 'left' : 'right'] = true;
+                } else {
+                  yaw = (isFirst ? -Math.PI * 0.5 : Math.PI * 0.5) - rowAngle;
+                  bw = lotD;
+                  bd = lotW;
+                }
+                const spec = pickOuterCommercialSpec(rnd, bw, bd, isEwArterialRow && isNsArterialLot);
+                const signSeed = _outerSignSeq++;
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: spec.kind,
+                    cx,
+                    cz,
+                    yaw,
+                    lotW: bw,
+                    lotD: bd,
+                    baseZ: cz,
+                    storeys: spec.storeys,
+                    twoStorey: spec.twoStorey,
+                    yokocho: spec.yokocho,
+                    seed: signSeed,
+                    shopSides,
+                  });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW: bw,
+                  lotD: bd,
+                  w: Math.max(5.8, bw - 0.55),
+                  d: Math.max(5.8, bd - 0.65),
+                  h: spec.h,
+                  yaw,
+                  isMidRise: spec.isMidRise,
+                  farRing: distNorm > 0.72,
+                  winLod,
+                  emitPad: distNorm < 0.78,
+                });
+                lastWasSpecial = spec.kind === 'mansion';
+              } else if (wantMansion) {
+                const storeys = 4 + Math.floor(rnd() * 5);
+                const yaw = baseYaw + (rnd() - 0.5) * 0.035;
+                if (enableDynamicLod) {
+                  sub.items.push({
+                    kind: 'mansion',
+                    cx,
+                    cz,
+                    yaw,
+                    lotW,
+                    lotD,
+                    baseZ: cz,
+                    storeys,
+                    seed: _outerSignSeq++,
+                  });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: Math.max(8.0, lotW - 0.8),
+                  d: Math.max(7.0, lotD - 0.9),
+                  h: storeys * 3.15,
+                  yaw,
+                  isMidRise: true,
+                  farRing: distNorm > 0.72,
+                  winLod,
+                  emitPad: distNorm < 0.78,
+                });
                 lastWasSpecial = true;
               } else {
                 const hPick = rnd();
                 const h = hPick < 0.20 ? (3.6 + rnd() * 1.1) : (hPick < 0.78 ? (5.8 + rnd() * 1.9) : (8.3 + rnd() * 2.2));
-                pushBuilding(
-                  secRec, cx, cz,
-                  Math.max(5.4, lotW - 1.35), Math.max(5.4, lotD - 1.65),
-                  h, yaw, false, distNorm > 0.65, -1, winLod,
-                );
+                const yaw = baseYaw + (rnd() - 0.5) * 0.035;
+                if (enableDynamicLod) {
+                  sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: cz });
+                }
+                sub.proxies.push({
+                  cx,
+                  cz,
+                  lotW,
+                  lotD,
+                  w: Math.max(5.4, lotW - 1.35),
+                  d: Math.max(5.4, lotD - 1.65),
+                  h,
+                  yaw,
+                  isMidRise: false,
+                  farRing: distNorm > 0.72,
+                  winLod,
+                  emitPad: distNorm < 0.78,
+                });
                 lastWasSpecial = false;
               }
             }
             lx += lotW + 0.35;
+            lotIdx += 1;
           }
         }
       }
@@ -5874,11 +6574,8 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
 
   const sprawlGroup = new THREE.Group();
   sprawlGroup.name = 'distant_town_sprawl';
-  sprawlGroup.userData.skipAnimeGBuf = true;
-  for (const [secKey, secRec] of sprawlSectors.entries()) {
-    const secGroup = assembleGroup(`distant_sector_${secKey}`, secRec, { receiveShadow: false });
-    secGroup.userData.skipAnimeGBuf = true;
-    sprawlGroup.add(secGroup);
+  for (const [secKey, subMap] of sprawlSectorSubs.entries()) {
+    registerDynamicSector(secKey, sprawlGroup, [...subMap.values()], { receiveShadow: false });
   }
   if (roadPos.length > 0) {
     const roadGeo = new THREE.BufferGeometry();
@@ -6030,5 +6727,5 @@ function buildLowPolyTownExpansion(parentGroup, mats, rnd, roadsCfg = null, pcgL
   }
   parentGroup.add(sprawlGroup);
 
-  return { plotFillers, lazyResChunks, materializeLazyProxies };
+  return { plotFillers, dynamicLodSectors, materializeLazyProxies };
 }

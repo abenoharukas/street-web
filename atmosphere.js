@@ -2119,9 +2119,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       // Cozy bounced interior wall/ceiling glow inside 1F cafes, izakayas, ramen shops & bookstores at night
       boostEmissive(streetMats.shop3dInteriorWarmList, 0, 0.48);
       boostEmissive(streetMats.shop3dInteriorCoolList, 0, 0.36);
-      // Distant ultra-low-poly urban sprawl & empty-plot filler night windows and streetlamps
-      boostEmissive(streetMats.distantWinLitList, 0, 2.15);
-      boostEmissive(streetMats.distantLampList, 0, 4.5);
+      // Distant low-poly proxy windows & streetlamps calibrated to match detailed parallax windows (~0.35-0.45 eff. luma) and luminaire heads
+      boostEmissive(streetMats.distantWinLitList, 0, 0.48);
+      boostEmissive(streetMats.distantLampList, 0, 2.2);
 
       // Wet roads & plazas in rain
       for (const key of ['road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder']) {

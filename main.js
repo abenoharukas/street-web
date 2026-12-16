@@ -1774,12 +1774,14 @@ function animateFrame(now) {
     Boolean((roadTraffic?.hasVisibleCars ?? roadTraffic?.hasCars) && roadTraffic.group.visible);
 
   const shadowPending = atmosphere.needsShadowUpdate();
+  const hasPendingLazy = (streetGroup?.userData?.cullStats?.pendingLazyBuilds ?? 0) > 0;
   let needsRender =
     tour.active ||
     dirtyFrames > 0 ||
     camMoved ||
     Boolean(tween) ||
     shadowPending ||
+    hasPendingLazy ||
     atmosSig !== _lastAtmosSig ||
     sceneVersion !== _lastSceneVersion;
 
@@ -1828,13 +1830,16 @@ function animateFrame(now) {
     renderer.setSize(width, height, false);
   }
   const bakingShadows = shadowPending;
-  if (camMoved || bakingShadows || sceneVersion !== _lastSceneVersion) {
-    updateStreetCulling(streetGroup, camera, {
+  if (camMoved || bakingShadows || sceneVersion !== _lastSceneVersion || hasPendingLazy) {
+    const cullStats = updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: bakingShadows,
       occluderBoxes: getHeroOccluderBoxes(),
       tier1Dist: 145,
       tier2Dist: 52,
     });
+    if (cullStats?.pendingLazyBuilds > 0 || cullStats?.builtLazyCount > 0) {
+      markDirty(2);
+    }
     updatePlacedMeshCulling(camera, bakingShadows);
   }
   bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
@@ -2101,12 +2106,15 @@ async function runPostBootStreaming() {
       atmosphere.applyAtmosphere();
       syncPlotFillers();
     }
-    updateStreetCulling(streetGroup, camera, {
+    const postBatchStats = updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: i === batches.length - 1,
       occluderBoxes: getHeroOccluderBoxes(),
       tier1Dist: 145,
       tier2Dist: 52,
     });
+    if (postBatchStats?.pendingLazyBuilds > 0) {
+      markDirty(2);
+    }
     if (i === batches.length - 1) {
       atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
       atmosphere.applyAtmosphere();
