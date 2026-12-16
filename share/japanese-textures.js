@@ -2087,7 +2087,7 @@ export function createDotonboriFasciaSet({
       // Sleek Shinsaibashi / Midosuji luxury curtain-wall boutique or Sukiya fascia
       const isLight = bgHex.startsWith('#f') || bgHex.startsWith('#e');
       if (isMask) {
-        g.fillStyle = isLight ? '#dcd6c8' : '#0a0c10';
+        g.fillStyle = isLight ? '#a69d8c' : '#0a0c10';
         g.fillRect(12, 12, w - 24, h - 24);
       } else {
         g.fillStyle = bgHex;
@@ -2113,8 +2113,8 @@ export function createDotonboriFasciaSet({
       // Classical Osaka Shochikuza Neo-Renaissance theatre bronze-and-cream fascia plaque
       if (isMask) {
         const glow = g.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, w * 0.5);
-        glow.addColorStop(0, '#fff2d0');
-        glow.addColorStop(1, '#78623c');
+        glow.addColorStop(0, '#c0ae8a');
+        glow.addColorStop(1, '#5e4c2e');
         g.fillStyle = glow;
         g.fillRect(14, 14, w - 28, h - 28);
       } else {
@@ -2142,9 +2142,9 @@ export function createDotonboriFasciaSet({
     if (style === 'ivory_sumi') {
       if (isMask) {
         const glow = g.createRadialGradient(w * 0.5, h * 0.5, 24, w * 0.5, h * 0.5, w * 0.52);
-        glow.addColorStop(0, '#fff4de');
-        glow.addColorStop(0.75, '#ebd2a9');
-        glow.addColorStop(1, '#8c7656');
+        glow.addColorStop(0, '#bba989');
+        glow.addColorStop(0.75, '#a28c68');
+        glow.addColorStop(1, '#68563c');
         g.fillStyle = glow;
         g.fillRect(12, 12, w - 24, h - 24);
       } else {

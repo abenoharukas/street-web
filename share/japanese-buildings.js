@@ -2374,7 +2374,7 @@ function addIkkodateWindows(lot, mats, rnd, {
         x: sideX, y: 1.88, z: z + d * 0.10, w: sideW1, h: 0.84, rotY: sideRot,
         frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.45, rich,
       });
-      if (twoStorey && tier >= 1) {
+      if (twoStorey) {
         addWindowAssembly(lot, mats, rnd, {
           x: sideX, y: 4.56, z: z - d * 0.10, w: sideW2, h: 0.86, rotY: sideRot,
           frameMat: fMat, style: horizStyle, hasShutter: false, litProb: 0.48, rich,
@@ -2524,8 +2524,16 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   addWindowAssembly(lot, mats, rnd, {
+    x: xB, y: 1.82, z: zB - dB * 0.5, w: Math.min(1.85, wB * 0.64), h: 0.76, rotY: Math.PI,
+    frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.40, rich,
+  });
+  addWindowAssembly(lot, mats, rnd, {
     x: xB + driveSide * wB * 0.5, y: 4.32, z: zB, w: Math.min(2.65, dB * 0.52), h: 0.74, rotY: driveSide * Math.PI * 0.5,
     frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
+  });
+  addWindowAssembly(lot, mats, rnd, {
+    x: xB + driveSide * wB * 0.5, y: 1.82, z: zB, w: Math.min(2.35, dB * 0.46), h: 0.76, rotY: driveSide * Math.PI * 0.5,
+    frameMat: mats.silverMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
   });
   lot.addBox(mats.woodWarm, 1.85, 2.75, 0.26, xB, 1.54, hz + d * 0.44 - 0.12);
 
@@ -2629,6 +2637,15 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const rich = tier >= 2;
   const zFront = hz + d * 0.5;
   const zBack = hz - d * 0.5;
+  // 1F back & non-garage side horizontal windows so ground floor has zero blank walls
+  addWindowAssembly(lot, mats, rnd, {
+    x: 0, y: 1.68, z: zBack, w: Math.min(2.25, w * 0.48), h: 0.84, rotY: Math.PI,
+    frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.42, rich,
+  });
+  addWindowAssembly(lot, mats, rnd, {
+    x: -driveSide * w * 0.5, y: 1.68, z: hz, w: Math.min(2.15, d * 0.34), h: 0.84, rotY: -driveSide * Math.PI * 0.5,
+    frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.44, rich,
+  });
   // Clean spaced horizontal windows on 2F & 3F (with solid wall margins at corners)
   for (const wy of [h1 + 1.52, h1 + 4.42]) {
     addWindowAssembly(lot, mats, rnd, {
@@ -2825,6 +2842,10 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
   });
   for (const sx of [-1, 1]) {
+    addWindowAssembly(lot, mats, rnd, {
+      x: sx * w * 0.5, y: 1.86, z: backZ, w: Math.min(2.1, backD * 0.56), h: 0.76, rotY: sx * Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.42, rich,
+    });
     addWindowAssembly(lot, mats, rnd, {
       x: sx * w * 0.5, y: 4.54, z: backZ, w: Math.min(2.2, backD * 0.60), h: 0.74, rotY: sx * Math.PI * 0.5,
       frameMat: mats.darkMetal, style: 'ribbon', hasShutter: false, litProb: 0.44, rich,
@@ -3097,7 +3118,8 @@ function addShop3DFacade(lot, mats, {
  * ThreeRT, and Blender Cycles all render the exact same 3D interiors!
  */
 function addShop3DInterior(lot, mats, rnd, {
-  w, h, depth, maxHalfW, x = 0, yBot = 0.14, zFront = 0, shopKind = 'kissaten', openRightSide = false,
+  w, h, depth, maxHalfW, x = 0, yBot = 0.14, zFront = 0, shopKind = 'kissaten',
+  openLeftSide = false, openRightSide = false, openBackSide = false,
 }) {
   const hw = Math.min(w * 0.5 + 0.14, maxHalfW);
   const yTop = yBot + h;
@@ -3151,8 +3173,12 @@ function addShop3DInterior(lot, mats, rnd, {
   }
 
   // 1. Enclosed room interior shell (thin manifold slabs tucked inside building exterior walls)
-  roomBox(wallM, -hw, hw, 0, h, depth, depth + wallT); // back wall
-  roomBox(wallM, -hw - wallT, -hw, 0, h, dStart, depth + wallT); // left wall
+  if (!openBackSide) {
+    roomBox(wallM, -hw, hw, 0, h, depth, depth + wallT); // back wall
+  }
+  if (!openLeftSide) {
+    roomBox(wallM, -hw - wallT, -hw, 0, h, dStart, depth + wallT); // left wall
+  }
   if (!openRightSide) {
     roomBox(wallM, hw, hw + wallT, 0, h, dStart, depth + wallT); // right wall
   }
@@ -3257,40 +3283,118 @@ function addShop3DInterior(lot, mats, rnd, {
  * encloses a real 3D shop interior cleanly from every street/alley angle with zero solid-wall occlusion.
  */
 function addHollow1FShell(lot, wallBucket, {
-  bw, h1, bd, bz = 0, wallT = 0.20, openRightWindow = null,
+  bw, h1, bd, bz = 0, wallT = 0.20,
+  openLeftWindow = null, openRightWindow = null, openBackWindow = null,
 }) {
   const frontZ = bz + bd * 0.5;
   const backZ = bz - bd * 0.5;
-  // Back wall
-  lot.add(wallBucket, box(bw, h1, wallT, 3.0, h1), 0, h1 * 0.5, backZ + wallT * 0.5);
-  // Left exterior wall
-  lot.add(wallBucket, box(wallT, h1, bd, 3.0, h1), -bw * 0.5 + wallT * 0.5, h1 * 0.5, bz);
-  // Right exterior wall (optionally split around a corner return storefront window!)
-  if (!openRightWindow) {
-    lot.add(wallBucket, box(wallT, h1, bd, 3.0, h1), bw * 0.5 - wallT * 0.5, h1 * 0.5, bz);
-  } else {
-    const { zCenter, width, yBot, yTop } = openRightWindow;
+  const addSideWall = (sx, openWin) => {
+    const wx = sx * (bw * 0.5 - wallT * 0.5);
+    if (!openWin) {
+      lot.add(wallBucket, box(wallT, h1, bd, 3.0, h1), wx, h1 * 0.5, bz);
+      return;
+    }
+    const { zCenter, width, yBot, yTop } = openWin;
     const zMin = zCenter - width * 0.5;
     const zMax = zCenter + width * 0.5;
     const rearLen = zMin - backZ;
     const frontLen = frontZ - zMax;
     if (rearLen > 0.08) {
-      lot.add(wallBucket, box(wallT, h1, rearLen, 3.0, h1), bw * 0.5 - wallT * 0.5, h1 * 0.5, backZ + rearLen * 0.5);
+      lot.add(wallBucket, box(wallT, h1, rearLen, 3.0, h1), wx, h1 * 0.5, backZ + rearLen * 0.5);
     }
     if (frontLen > 0.08) {
-      lot.add(wallBucket, box(wallT, h1, frontLen, 3.0, h1), bw * 0.5 - wallT * 0.5, h1 * 0.5, zMax + frontLen * 0.5);
+      lot.add(wallBucket, box(wallT, h1, frontLen, 3.0, h1), wx, h1 * 0.5, zMax + frontLen * 0.5);
     }
     if (yTop < h1 - 0.05) {
       const topH = h1 - yTop;
-      lot.add(wallBucket, box(wallT, topH, width, 3.0, topH), bw * 0.5 - wallT * 0.5, yTop + topH * 0.5, zCenter);
+      lot.add(wallBucket, box(wallT, topH, width, 3.0, topH), wx, yTop + topH * 0.5, zCenter);
     }
     if (yBot > 0.05) {
-      lot.add(wallBucket, box(wallT, yBot, width, 3.0, yBot), bw * 0.5 - wallT * 0.5, yBot * 0.5, zCenter);
+      lot.add(wallBucket, box(wallT, yBot, width, 3.0, yBot), wx, yBot * 0.5, zCenter);
+    }
+  };
+  // Back wall (optionally opened for a rear street-facing shopfront!)
+  if (!openBackWindow) {
+    lot.add(wallBucket, box(bw, h1, wallT, 3.0, h1), 0, h1 * 0.5, backZ + wallT * 0.5);
+  } else {
+    const { xCenter = 0, width, yBot, yTop } = openBackWindow;
+    const xMin = xCenter - width * 0.5;
+    const xMax = xCenter + width * 0.5;
+    const leftLen = xMin - (-bw * 0.5);
+    const rightLen = bw * 0.5 - xMax;
+    if (leftLen > 0.08) {
+      lot.add(wallBucket, box(leftLen, h1, wallT, 3.0, h1), -bw * 0.5 + leftLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
+    }
+    if (rightLen > 0.08) {
+      lot.add(wallBucket, box(rightLen, h1, wallT, 3.0, h1), xMax + rightLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
+    }
+    if (yTop < h1 - 0.05) {
+      const topH = h1 - yTop;
+      lot.add(wallBucket, box(width, topH, wallT, 3.0, topH), xCenter, yTop + topH * 0.5, backZ + wallT * 0.5);
+    }
+    if (yBot > 0.05) {
+      lot.add(wallBucket, box(width, yBot, wallT, 3.0, yBot), xCenter, yBot * 0.5, backZ + wallT * 0.5);
     }
   }
+  addSideWall(-1, openLeftWindow);
+  addSideWall(1, openRightWindow);
   // Upper front lintel header & floor-separator ceiling slab at top of 1F
   lot.add(wallBucket, box(bw, 0.48, 0.36, 3.0, 0.48), 0, h1 - 0.24, frontZ - 0.18);
   lot.add(wallBucket, box(bw - wallT, 0.16, bd - wallT, 3.0, 3.0), 0, h1 - 0.08, bz);
+}
+
+/**
+ * Adds a street-facing wrap-around 1F corner storefront facade + canopy/awning + fascia signboard
+ * on a building's left (`sx = -1`) or right (`sx = 1`) elevation opening into the 3D shop interior.
+ */
+function addCornerSideStorefront(lot, mats, {
+  bw, h1, sideW, sideZ, sideH, sx = 1, shopKind = 'kissaten',
+  awningMat = null, fasciaBucket = null, isMachiya = false, yBot = 0.14,
+}) {
+  const rotY = sx * Math.PI * 0.5;
+  addShop3DFacade(lot, mats, {
+    w: sideW, h: sideH, x: sx * (bw * 0.5 - 0.08), yBot, z: sideZ, rotY, shopKind,
+  });
+  lot.addBox(mats.concrete, 0.28, yBot, sideW + 0.16, sx * (bw * 0.5 + 0.04), yBot * 0.5, sideZ);
+  if (isMachiya) {
+    const sub = lot.subContext(sx * bw * 0.5, sideZ, rotY, 0);
+    buildLeanToEave(sub, mats, {
+      x: 0, y: h1 + 0.08, z: -0.04, w: sideW + 0.5, depth: 0.92, drop: 0.28, roofBucket: mats.kawaraDark,
+    });
+  } else if (awningMat) {
+    lot.addBox(awningMat, 1.12, 0.08, sideW + 0.28, sx * (bw * 0.5 + 0.54), Math.min(h1 - 0.88, yBot + sideH - 0.10), sideZ, 0, 0, -sx * 0.24);
+  }
+  if (fasciaBucket && sideW >= 2.8) {
+    const signW = Math.min(sideW - 0.15, 4.6);
+    const signH = signW / 6.0;
+    const signY = h1 - 0.12;
+    const sub = lot.subContext(sx * bw * 0.5, sideZ, rotY, 0);
+    sub.addBox(mats.darkMetal, signW + 0.08, signH + 0.08, 0.16, 0, signY, 0.08);
+    sub.add(fasciaBucket, signBox(signW, signH, 0.18), 0, signY, 0.10);
+  }
+}
+
+/**
+ * Adds a standalone recessed 1F shopfront + furnished 3D interior room on any face (`rotY`)
+ * of a deep commercial building or street-facing Japanese mansion (`1F 店舗付きマンション`).
+ */
+function addRearOrInsetStorefront(lot, mats, rnd, {
+  x, z, rotY, bw, h1, pierMat, shopKind = 'kissaten', fasciaBucket = null,
+  awningMat = null, roomDepth = 3.2, isMachiya = false,
+}) {
+  const sub = lot.subContext(x, z, rotY, 0);
+  addRecessedStorefront(sub, mats, rnd, {
+    bw, h1, frontZ: 0, pierMat, shopKind, fasciaBucket, withFascia: Boolean(fasciaBucket),
+    roomDepth,
+  });
+  if (isMachiya) {
+    buildLeanToEave(sub, mats, {
+      x: 0, y: h1 + 0.08, z: -0.04, w: bw + 0.24, depth: 0.92, drop: 0.28, roofBucket: mats.kawaraDark,
+    });
+  } else if (awningMat) {
+    sub.addBox(awningMat, bw - 0.30, 0.07, 1.12, 0, Math.min(2.86, h1 - 0.82), 0.54, 0.24, 0, 0);
+    sub.addBox(awningMat, bw - 0.30, 0.20, 0.05, 0, Math.min(2.65, h1 - 1.03), 1.08);
+  }
 }
 
 /**
@@ -3300,7 +3404,7 @@ function addHollow1FShell(lot, wallBucket, {
  */
 function addRecessedStorefront(lot, mats, rnd, {
   bw, h1, frontZ, pierMat, shopKind = 'kissaten', fasciaBucket, shutterMat = null, withFascia = true,
-  roomDepth = 3.4, openRightSide = false,
+  roomDepth = 3.4, openLeftSide = false, openRightSide = false, openBackSide = false,
 }) {
   const pierW = 0.38;
   const recess = 0.32;
@@ -3318,7 +3422,7 @@ function addRecessedStorefront(lot, mats, rnd, {
   addShop3DFacade(lot, mats, { w: innerW, h: bayH, x: 0, yBot: 0.14, z: zGlass, shopKind });
   addShop3DInterior(lot, mats, rnd, {
     w: innerW, h: bayH, depth: roomDepth, maxHalfW: bw * 0.5 - 0.22,
-    x: 0, yBot: 0.14, zFront: zGlass, shopKind, openRightSide,
+    x: 0, yBot: 0.14, zFront: zGlass, shopKind, openLeftSide, openRightSide, openBackSide,
   });
 
   // Granite threshold step (沓石) & overhead alcove soffit ceiling + warm entrance downlights
@@ -3342,7 +3446,7 @@ function addRecessedStorefront(lot, mats, rnd, {
   }
 }
 
-export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = false, detail = true }) {
+export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = false, detail = true, shopSides = null }) {
   lot.addBox(mats.asphaltApron, w - 0.16, 0.06, d + 0.16, 0, 0.03, 0.06);
 
   const isLawson = rnd() < 0.5;
@@ -3351,27 +3455,60 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
   const bz = -1.65;
   const h1 = 3.95;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
   const bayW = bw - 0.9;
   const bayH = 2.95;
   const sideW = bd * 0.58;
   const sideZ = bz + bd * 0.12;
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = shopSides ? Boolean(shopSides.right || !shopSides.left) : true;
+  const openBack = Boolean(shopSides?.back);
+  const backBayW = Math.max(2.6, bw - 1.4);
 
-  // Hollow 1F exterior shell opening to BOTH front plate-glass bay & +X corner return window!
+  // Hollow 1F exterior shell opening to front plate-glass bay & all street-facing side/back bays!
   addHollow1FShell(lot, mats.commUpperLight, {
     bw, h1, bd, bz, wallT: 0.20,
-    openRightWindow: { zCenter: sideZ, width: sideW, yBot: 0.12, yTop: 0.12 + bayH },
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.12, yTop: 0.12 + bayH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.12, yTop: 0.12 + bayH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: backBayW, yBot: 0.12, yTop: 0.12 + bayH } : null,
   });
   // Front corner piers + upper fascia wall above the 2.95 m glass band
   lot.add(mats.commUpperLight, box(0.45, h1, 0.36, 1.0, h1), -bw * 0.5 + 0.225, h1 * 0.5, frontZ - 0.18);
   lot.add(mats.commUpperLight, box(0.45, h1, 0.36, 1.0, h1), bw * 0.5 - 0.225, h1 * 0.5, frontZ - 0.18);
   lot.add(mats.commUpperLight, box(bayW, h1 - (0.12 + bayH), 0.36, 3.0, 1.0), 0, (0.12 + bayH + h1) * 0.5, frontZ - 0.18);
 
-  // Real 3D Konbini plate-glass front & corner return window + bright 3D interior room!
+  // Real 3D Konbini plate-glass front & corner return window(s) + bright 3D interior room!
   addShop3DFacade(lot, mats, { w: bayW, h: bayH, x: 0, yBot: 0.12, z: frontZ - 0.16, shopKind: 'konbini' });
-  addShop3DFacade(lot, mats, { w: sideW, h: bayH, x: bw * 0.5 - 0.10, yBot: 0.12, z: sideZ, rotY: Math.PI * 0.5, shopKind: 'konbini' });
+  if (openLeft) {
+    addShop3DFacade(lot, mats, { w: sideW, h: bayH, x: -bw * 0.5 + 0.10, yBot: 0.12, z: sideZ, rotY: -Math.PI * 0.5, shopKind: 'konbini' });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: -bw * 0.5, y: 2.35, z: bz, w: Math.min(2.6, bd * 0.44), h: 0.92, rotY: -Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
+    });
+  }
+  if (openRight) {
+    addShop3DFacade(lot, mats, { w: sideW, h: bayH, x: bw * 0.5 - 0.10, yBot: 0.12, z: sideZ, rotY: Math.PI * 0.5, shopKind: 'konbini' });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: bw * 0.5, y: 2.35, z: bz, w: Math.min(2.6, bd * 0.44), h: 0.92, rotY: Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
+    });
+  }
+  if (openBack) {
+    addShop3DFacade(lot, mats, { w: backBayW, h: bayH, x: 0, yBot: 0.12, z: backZ + 0.10, rotY: Math.PI, shopKind: 'konbini' });
+  } else {
+    for (const bx of [-bw * 0.24, bw * 0.24]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: bx, y: 2.35, z: backZ, w: Math.min(2.4, bw * 0.28), h: 0.88, rotY: Math.PI,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.65,
+      });
+    }
+  }
   addShop3DInterior(lot, mats, rnd, {
-    w: bayW, h: bayH, depth: Math.min(bd - 0.65, 4.2), maxHalfW: bw * 0.5 - 0.22,
-    x: 0, yBot: 0.12, zFront: frontZ - 0.16, shopKind: 'konbini', openRightSide: true,
+    w: bayW, h: bayH, depth: openBack ? Math.max(2.6, bd - 0.32) : Math.min(bd - 0.65, 4.2), maxHalfW: bw * 0.5 - 0.22,
+    x: 0, yBot: 0.12, zFront: frontZ - 0.16, shopKind: 'konbini',
+    openLeftSide: openLeft, openRightSide: openRight, openBackSide: openBack,
   });
   lot.addBox(mats.concrete, bw + 0.12, 0.14, 0.45, 0, 0.07, frontZ);
 
@@ -3379,7 +3516,9 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
   const fasciaMat = isLawson ? mats.konbiniFasciaLawson : mats.konbiniFasciaFamima;
   lot.addBox(mats.silverMetal, bw + 0.52, 0.98, bd + 0.46, 0, h1 - 0.46, bz + 0.06);
   lot.add(fasciaMat, box(bw + 0.56, 0.86, 0.16, 4.2, 0.86), 0, h1 - 0.46, frontZ + 0.22);
-  lot.add(fasciaMat, box(0.16, 0.86, bd * 0.76, 4.2, 0.86), bw * 0.5 + 0.22, h1 - 0.46, bz + bd * 0.12);
+  if (openRight) lot.add(fasciaMat, box(0.16, 0.86, bd * 0.76, 4.2, 0.86), bw * 0.5 + 0.22, h1 - 0.46, bz + bd * 0.12);
+  if (openLeft) lot.add(fasciaMat, box(0.16, 0.86, bd * 0.76, 4.2, 0.86), -bw * 0.5 - 0.22, h1 - 0.46, bz + bd * 0.12);
+  if (openBack) lot.add(fasciaMat, box(bw + 0.56, 0.86, 0.16, 4.2, 0.86), 0, h1 - 0.46, backZ - 0.22);
 
   let topY = h1;
   if (twoStorey) {
@@ -3393,6 +3532,16 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
       addWindowAssembly(lot, mats, rnd, {
         x: wx, y: h1 + 1.72, z: frontZ, w: winW, h: 1.08,
         frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.64,
+      });
+      addWindowAssembly(lot, mats, rnd, {
+        x: wx, y: h1 + 1.72, z: backZ, w: winW, h: 1.04, rotY: Math.PI,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.52,
+      });
+    }
+    for (const sx of [-1, 1]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: sx * bw * 0.5, y: h1 + 1.72, z: bz, w: Math.min(2.55, bd * 0.48), h: 1.04, rotY: sx * Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.54,
       });
     }
     topY += h2;
@@ -3444,7 +3593,7 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
   registerLotFloors(lot, mats, { x: 0, z: bz, w: bw, d: bd, floorYs: twoStorey ? [0.14, h1] : [0.14], roofY: topY + 0.28 });
 }
 
-export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = true, signSeed = 0 }) {
+export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = true, signSeed = 0, shopSides = null }) {
   const isRamen = rnd() < 0.45;
   const shopKind = isRamen ? 'ramen' : 'izakaya';
   const fasciaPool = isRamen ? mats.fasciasRamen : mats.fasciasIzakaya;
@@ -3456,21 +3605,82 @@ export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = t
   const bd = d - 0.8;
   const bz = -0.2;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = Boolean(shopSides?.right);
+  const openBack = Boolean(shopSides?.back) && bd >= 7.8;
+  const sideH = h1 - 0.65;
+  const roomDepth = (openLeft || openRight) ? Math.min(bd - 0.9, 5.0) : Math.min(bd - 0.9, 3.4);
+  const sideW = Math.min(bd * 0.52, roomDepth - 0.35);
+  const sideZ = frontZ - 0.36 - sideW * 0.5 - 0.14;
+  const backShopW = Math.max(2.4, bw - 0.8);
 
-  addHollow1FShell(lot, mats.woodDark, { bw, h1, bd, bz, wallT: 0.20 });
+  addHollow1FShell(lot, mats.woodDark, {
+    bw, h1, bd, bz, wallT: 0.20,
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: backShopW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+  });
   addRecessedStorefront(lot, mats, rnd, {
     bw, h1, frontZ, pierMat: mats.woodDark, shopKind,
     fasciaBucket: null, shutterMat: mats.woodDark, withFascia: false,
-    roomDepth: Math.min(bd - 0.9, 3.4),
+    roomDepth, openLeftSide: openLeft, openRightSide: openRight,
   });
+  if (openLeft) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: -1, shopKind, fasciaBucket, isMachiya: true,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: -bw * 0.5, y: 2.02, z: bz, w: Math.min(2.2, bd * 0.34), h: 0.96, rotY: -Math.PI * 0.5,
+      frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.56,
+    });
+  }
+  if (openRight) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: 1, shopKind, fasciaBucket, isMachiya: true,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: bw * 0.5, y: 2.02, z: bz, w: Math.min(2.2, bd * 0.34), h: 0.96, rotY: Math.PI * 0.5,
+      frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.56,
+    });
+  }
+  if (openBack) {
+    const backDepth = Math.max(2.0, Math.min(3.0, bd - roomDepth - 0.7));
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw, h1, pierMat: mats.woodDark, shopKind,
+      fasciaBucket, roomDepth: backDepth, isMachiya: true,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: 0, y: 2.02, z: backZ, w: Math.min(2.4, bw * 0.46), h: 0.94, rotY: Math.PI,
+      frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.48,
+    });
+  }
 
-  // 2F traditional Machiya plaster/timber facade + wide horizontal Koshido lattice strip (`連格子`)
+  // 2F traditional Machiya plaster/timber facade + Koshido windows on ALL 4 elevations!
   const wall2F = rnd() < 0.55 ? mats.washikiLower : mats.shikkuiWall;
-  lot.add(wall2F, box(bw - 0.2, h2, bd - 0.4, 3.0, 2.95), 0, h1 + h2 * 0.5, bz - 0.15);
+  const w2 = bw - 0.2;
+  const d2 = bd - 0.4;
+  const z2 = bz - 0.15;
+  lot.add(wall2F, box(w2, h2, d2, 3.0, 2.95), 0, h1 + h2 * 0.5, z2);
   addWindowAssembly(lot, mats, rnd, {
-    x: 0, y: h1 + 1.54, z: bz - 0.15 + (bd - 0.4) * 0.5, w: Math.min(bw - 1.0, bw * 0.74), h: 0.96,
+    x: 0, y: h1 + 1.54, z: z2 + d2 * 0.5, w: Math.min(bw - 1.0, bw * 0.74), h: 0.96,
     frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.60,
   });
+  addWindowAssembly(lot, mats, rnd, {
+    x: 0, y: h1 + 1.54, z: z2 - d2 * 0.5, w: Math.min(2.6, w2 * 0.54), h: 0.92, rotY: Math.PI,
+    frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.48,
+  });
+  for (const sx of [-1, 1]) {
+    for (const dz of (d2 >= 7.2 ? [-d2 * 0.24, d2 * 0.24] : [0])) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: sx * w2 * 0.5, y: h1 + 1.54, z: z2 + dz, w: Math.min(2.2, d2 * 0.30), h: 0.92, rotY: sx * Math.PI * 0.5,
+        frameMat: mats.woodDark, style: 'koshido', hasShutter: false, litProb: 0.52,
+      });
+    }
+  }
 
   // Clay kawara lean-to eave (一文字瓦庇) + carved/framed wooden fascia signboard above eave!
   buildLeanToEave(lot, mats, {
@@ -3526,11 +3736,12 @@ export function buildMachiyaShop(lot, mats, rnd, { w = 7.4, d = 10.5, detail = t
   registerLotFloors(lot, mats, { x: 0, z: bz, w: bw, d: bd, floorYs: [0.14, h1], roofY: h1 + h2 + 0.65 });
 }
 
-export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, storeys = 3, detail = true, signSeed = 0 }) {
+export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, storeys = 3, detail = true, signSeed = 0, shopSides = null }) {
   const bw = w - 0.45;
   const bd = d - 0.9;
   const bz = -0.15;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
   const h1 = 3.85;
   const upperStoreys = Math.max(1, storeys - 1);
   const floorH = 3.15;
@@ -3542,20 +3753,70 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
   const shopEntry = mats.shopRetails[shopIdx];
   const awningMat = mats.awnings[Math.floor(rnd() * mats.awnings.length)];
 
-  // Pure porcelain-tile upper massing + crisp concrete inter-storey cornice bands (胴差し)
+  // Clean concrete/mortar upper massing + crisp concrete inter-storey cornice bands (胴差し)
   lot.add(upperMat, box(bw, hUpper, bd, 3.0, floorH), 0, h1 + hUpper * 0.5, bz);
   for (let f = 0; f <= upperStoreys; f++) {
     lot.addBox(mats.concrete, bw + 0.12, 0.14, bd + 0.12, 0, h1 + f * floorH, bz);
   }
 
-  // Hollow 1F exterior shell + recessed ground-floor 3D storefront & furnished interior!
-  addHollow1FShell(lot, upperMat, { bw, h1, bd, bz, wallT: 0.20 });
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = Boolean(shopSides?.right);
+  const openBack = Boolean(shopSides?.back) && bd >= 8.0;
+  const sideH = h1 - 0.62;
+  const baseDepth = (shopEntry.kind === 'pharmacy' ? 3.8 : 3.4) + (rnd() - 0.5) * 0.6;
+  const roomDepth = (openLeft || openRight) ? Math.min(bd - 0.9, Math.max(4.8, baseDepth)) : Math.min(bd - 0.9, baseDepth);
+  const sideW = Math.min(bd * 0.54, roomDepth - 0.35);
+  const sideZ = frontZ - 0.36 - sideW * 0.5 - 0.14;
+  const backShopW = Math.max(2.4, bw - 0.8);
+
+  // Hollow 1F exterior shell + recessed ground-floor 3D storefront(s) on all street-facing sides!
+  addHollow1FShell(lot, upperMat, {
+    bw, h1, bd, bz, wallT: 0.20,
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: backShopW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+  });
   const fasciaBucket = mats.pickFascia ? mats.pickFascia(shopEntry.fascias) : shopEntry.fascias[signSeed % shopEntry.fascias.length];
-  const roomDepth = (shopEntry.kind === 'pharmacy' ? 3.8 : 3.4) + (rnd() - 0.5) * 0.6;
   addRecessedStorefront(lot, mats, rnd, {
     bw, h1, frontZ, pierMat: upperMat, shopKind: shopEntry.kind, fasciaBucket, withFascia: true,
-    roomDepth: Math.min(bd - 0.9, roomDepth),
+    roomDepth, openLeftSide: openLeft, openRightSide: openRight,
   });
+  if (openLeft) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: -1, shopKind: shopEntry.kind, awningMat, fasciaBucket,
+    });
+  } else {
+    for (const szOff of (bd >= 7.5 ? [-bd * 0.24, bd * 0.24] : [0])) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: -bw * 0.5, y: 2.10, z: bz + szOff, w: Math.min(2.3, bd * 0.28), h: 1.04, rotY: -Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: false, litProb: 0.58,
+      });
+    }
+  }
+  if (openRight) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: 1, shopKind: shopEntry.kind, awningMat, fasciaBucket,
+    });
+  } else {
+    for (const szOff of (bd >= 7.5 ? [-bd * 0.24, bd * 0.24] : [0])) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: bw * 0.5, y: 2.10, z: bz + szOff, w: Math.min(2.3, bd * 0.28), h: 1.04, rotY: Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: false, litProb: 0.58,
+      });
+    }
+  }
+  if (openBack) {
+    const backDepth = Math.max(2.0, Math.min(3.2, bd - roomDepth - 0.7));
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw, h1, pierMat: upperMat, shopKind: shopEntry.kind,
+      fasciaBucket, awningMat, roomDepth: backDepth,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: 0, y: 2.10, z: backZ, w: Math.min(2.6, bw * 0.44), h: 1.02, rotY: Math.PI,
+      frameMat: mats.darkMetal, style: 'sliding', preferOffice: false, litProb: 0.50,
+    });
+  }
 
   // Canvas awning with steel support arms (テント庇)
   lot.addBox(awningMat, bw - 0.24, 0.07, 1.22, 0, 2.86, frontZ + 0.58, 0.25, 0, 0);
@@ -3564,7 +3825,7 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
     lot.addStrut(mats.darkMetal, [ax, 2.28, frontZ + 0.02], [ax, 2.68, frontZ + 1.08], 0.035);
   }
 
-  // Upper-storey Tokyo zakkyo-biru window composition (varied per building with clear concrete piers)
+  // Upper-storey Tokyo zakkyo-biru window composition on ALL 4 elevations (never blank!)
   const ribbonFrame = (signSeed % 3 !== 0) ? mats.darkMetal : mats.silverMetal;
   const zakkyoPattern = Math.abs(signSeed) % 4;
   const zakkyoCoreSide = (signSeed % 2 === 0) ? -1 : 1;
@@ -3575,14 +3836,17 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
       floorIdx: f, pattern: zakkyoPattern, coreSide: zakkyoCoreSide,
       frameMat: ribbonFrame, litProb: 0.64, preferOffice: f >= 1, isSide: false,
     });
-    if (detail) {
-      for (const sx of [-1, 1]) {
-        addZakkyoFloorWindows(lot, mats, rnd, {
-          wallW: bd, cx: sx * bw * 0.5, cz: bz, rotY: sx * Math.PI * 0.5, y: wy + 0.04,
-          floorIdx: f, pattern: zakkyoPattern, coreSide: sx * zakkyoCoreSide,
-          frameMat: ribbonFrame, litProb: 0.56, preferOffice: f >= 1, isSide: true,
-        });
-      }
+    addZakkyoFloorWindows(lot, mats, rnd, {
+      wallW: bw, cx: 0, cz: backZ, rotY: Math.PI, y: wy + 0.04,
+      floorIdx: f, pattern: (zakkyoPattern + 1) % 4, coreSide: -zakkyoCoreSide,
+      frameMat: ribbonFrame, litProb: 0.52, preferOffice: f >= 1, isSide: true,
+    });
+    for (const sx of [-1, 1]) {
+      addZakkyoFloorWindows(lot, mats, rnd, {
+        wallW: bd, cx: sx * bw * 0.5, cz: bz, rotY: sx * Math.PI * 0.5, y: wy + 0.04,
+        floorIdx: f, pattern: zakkyoPattern, coreSide: sx * zakkyoCoreSide,
+        frameMat: ribbonFrame, litProb: 0.56, preferOffice: f >= 1, isSide: true,
+      });
     }
   }
 
@@ -3657,38 +3921,71 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
   });
 }
 
-export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail = true }) {
+export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail = true, shopSides = null }) {
   const bw = w - 0.8;
   const bd = d - 0.9;
   const h1 = 3.78;
   const h2 = 3.05;
   const frontZ = bd * 0.5;
+  const backZ = -bd * 0.5;
   const sideW = bd * 0.58;
   const sideH = h1 - 0.65;
   const sideZ = bd * 0.08;
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = shopSides ? Boolean(shopSides.right || !shopSides.left) : true;
+  const openBack = Boolean(shopSides?.back) && bd >= 7.8;
 
   const wall2F = mats.houseLightWalls[Math.floor(rnd() * mats.houseLightWalls.length)];
   const awning = rnd() < 0.5 ? mats.awningGreen : mats.awningBurgundy;
   const fasciaBucket = mats.pickFascia ? mats.pickFascia(mats.fasciasKissaten) : mats.fasciasKissaten[Math.floor(rnd() * mats.fasciasKissaten.length)];
 
-  // Hollow 1F corner shell opening to BOTH front Kissaten bay and +X side corner window!
+  // Hollow 1F corner shell opening to front Kissaten bay & all street-facing side/back facades!
   addHollow1FShell(lot, mats.houseTileWalls[1], {
     bw, h1, bd, bz: 0, wallT: 0.20,
-    openRightWindow: { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH },
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: Math.max(2.4, bw - 0.9), yBot: 0.14, yTop: 0.14 + sideH } : null,
   });
+  const roomDepth = Math.min(bd - 0.9, 4.4);
   addRecessedStorefront(lot, mats, rnd, {
     bw, h1, frontZ, pierMat: mats.houseTileWalls[1], shopKind: 'kissaten', fasciaBucket, withFascia: true,
-    roomDepth: Math.min(bd - 0.9, 4.4), openRightSide: true,
+    roomDepth, openLeftSide: openLeft, openRightSide: openRight,
   });
-  // Side street corner return 3D display window opening into the same 3D Kissaten room!
-  addShop3DFacade(lot, mats, {
-    w: sideW, h: sideH, x: bw * 0.5 - 0.08, yBot: 0.14, z: sideZ, rotY: Math.PI * 0.5, shopKind: 'kissaten',
-  });
+  if (openLeft) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: -1, shopKind: 'kissaten', awningMat: awning, fasciaBucket,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: -bw * 0.5, y: 2.04, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.04, rotY: -Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.62,
+    });
+  }
+  if (openRight) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: 1, shopKind: 'kissaten', awningMat: awning, fasciaBucket,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: bw * 0.5, y: 2.04, z: 0, w: Math.min(2.3, bd * 0.34), h: 1.04, rotY: Math.PI * 0.5,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.62,
+    });
+  }
+  if (openBack) {
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw, h1, pierMat: mats.houseTileWalls[1], shopKind: 'kissaten',
+      fasciaBucket, awningMat: awning, roomDepth: Math.max(2.0, Math.min(3.2, bd - roomDepth - 0.7)),
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: 0, y: 2.04, z: backZ, w: Math.min(2.4, bw * 0.42), h: 1.02, rotY: Math.PI,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.54,
+    });
+  }
 
   lot.addBox(awning, bw - 0.2, 0.08, 1.15, 0, 2.82, frontZ + 0.56, 0.25, 0, 0);
-  lot.addBox(awning, 1.15, 0.08, sideW + 0.2, bw * 0.5 + 0.54, 2.82, bd * 0.08, 0, 0, -0.25);
 
-  // 2F Kissaten spaced horizontal windows (~2.2:1) separated by clear solid wall piers
+  // 2F Kissaten spaced horizontal windows (~2.2:1) on ALL 4 elevations!
   lot.addBox(mats.concrete, bw + 0.1, 0.14, bd + 0.1, 0, h1 + 0.02, 0);
   lot.add(wall2F, box(bw - 0.25, h2, bd - 0.25, 3.2, 3.05), 0, h1 + h2 * 0.5, 0);
   for (const dx of [-bw * 0.25, bw * 0.25]) {
@@ -3696,12 +3993,18 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
       x: dx, y: h1 + 1.56, z: (bd - 0.25) * 0.5, w: Math.min(2.35, bw * 0.34), h: 1.04,
       frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.66,
     });
-  }
-  for (const dz of [-bd * 0.24, bd * 0.24]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: (bw - 0.25) * 0.5, y: h1 + 1.56, z: dz, w: Math.min(2.45, bd * 0.32), h: 1.04, rotY: Math.PI * 0.5,
-      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.60,
+      x: dx, y: h1 + 1.56, z: -(bd - 0.25) * 0.5, w: Math.min(2.25, bw * 0.32), h: 1.02, rotY: Math.PI,
+      frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.52,
     });
+  }
+  for (const sx of [-1, 1]) {
+    for (const dz of [-bd * 0.24, bd * 0.24]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: sx * (bw - 0.25) * 0.5, y: h1 + 1.56, z: dz, w: Math.min(2.45, bd * 0.32), h: 1.04, rotY: sx * Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', hasShutter: false, litProb: 0.58,
+      });
+    }
   }
 
   const roofY = h1 + h2 + 0.06;
@@ -3727,18 +4030,31 @@ export function buildKissatenCorner(lot, mats, rnd, { w = 9.2, d = 10.2, detail 
   registerLotFloors(lot, mats, { x: 0, z: 0, w: bw, d: bd, floorYs: [0.14, h1 + 0.08], roofY: h1 + h2 + 0.62 });
 }
 
-export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, detail = true }) {
+export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, detail = true, shopSides = null }) {
   lot.addBox(mats.asphaltApron, w - 0.16, 0.06, d + 0.16, 0, 0.03, 0.06);
 
   const bw = w - 1.6;
   const bd = d - 3.2;
   const bz = -1.0;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
   const h1 = 3.9;
   const h = 5.4;
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = Boolean(shopSides?.right);
+  const openBack = Boolean(shopSides?.back);
+  const sideH = h1 - 0.62;
+  const roomDepth = Math.min(bd - 0.9, 5.2);
+  const sideW = Math.min(bd * 0.54, roomDepth - 0.4);
+  const sideZ = frontZ - 0.36 - sideW * 0.5 - 0.14;
 
   // Hollow 1F exterior shell + upper parapet/header volume (`3.9..5.4 m`)
-  addHollow1FShell(lot, mats.commUpperLight, { bw, h1, bd, bz, wallT: 0.22 });
+  addHollow1FShell(lot, mats.commUpperLight, {
+    bw, h1, bd, bz, wallT: 0.22,
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: Math.max(3.6, bw - 1.6), yBot: 0.14, yTop: 0.14 + sideH } : null,
+  });
   lot.add(mats.commUpperLight, box(bw, h - h1, bd, 3.2, h - h1), 0, h1 + (h - h1) * 0.5, bz);
   // Left/right exterior cheek trims outside the slightly inset `bw - 0.4` storefront
   lot.add(mats.commUpperLight, box(0.24, h1, 0.42, 0.5, h1), -bw * 0.5 + 0.12, h1 * 0.5, frontZ - 0.21);
@@ -3748,8 +4064,45 @@ export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, det
   addRecessedStorefront(lot, mats, rnd, {
     bw: bw - 0.4, h1, frontZ, pierMat: mats.commUpperLight,
     shopKind: 'pharmacy', fasciaBucket, withFascia: false,
-    roomDepth: Math.min(bd - 0.9, 4.4),
+    roomDepth, openLeftSide: openLeft, openRightSide: openRight,
   });
+  if (openLeft) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: -1, shopKind: 'pharmacy', fasciaBucket,
+    });
+  } else {
+    for (const szOff of [-bd * 0.24, bd * 0.24]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: -bw * 0.5, y: 2.55, z: bz + szOff, w: Math.min(2.6, bd * 0.30), h: 1.06, rotY: -Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
+      });
+    }
+  }
+  if (openRight) {
+    addCornerSideStorefront(lot, mats, {
+      bw, h1, sideW, sideZ, sideH, sx: 1, shopKind: 'pharmacy', fasciaBucket,
+    });
+  } else {
+    for (const szOff of [-bd * 0.24, bd * 0.24]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: bw * 0.5, y: 2.55, z: bz + szOff, w: Math.min(2.6, bd * 0.30), h: 1.06, rotY: Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.72,
+      });
+    }
+  }
+  if (openBack) {
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw: bw - 0.4, h1, pierMat: mats.commUpperLight, shopKind: 'pharmacy',
+      fasciaBucket, roomDepth: Math.max(2.2, Math.min(3.4, bd - roomDepth - 0.7)),
+    });
+  } else {
+    for (const bx of [-bw * 0.28, 0, bw * 0.28]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: bx, y: 2.55, z: backZ, w: Math.min(2.6, bw * 0.22), h: 1.02, rotY: Math.PI,
+        frameMat: mats.darkMetal, style: 'sliding', preferOffice: true, litProb: 0.64,
+      });
+    }
+  }
 
   const headerMat = rnd() < 0.5 ? mats.konbiniFasciaFamima : mats.konbiniFasciaLawson;
   lot.addBox(mats.silverMetal, bw + 0.32, 1.24, bd * 0.36, 0, h - 0.5, bz + bd * 0.34);
@@ -4736,15 +5089,22 @@ export function buildShochikuzaTheatre(lot, mats, rnd, { w = 13.6, d = 12.4 }) {
   lot.addBox(mats.roofConcrete, bw + 0.24, 0.28, bd + 0.24, 0, totalH + 0.14, bz);
   lot.add(stone, box(bw + 0.32, 0.78, 0.32, 3.0, 0.78), 0, totalH + 0.52, frontZ);
 
-  // Side-elevation arched windows so cross-street views read with matching classical dignity
-  for (const sx of [-1, 1]) {
-    for (const fy of [h1 + 2.2, h1 + 5.8, h1 + 9.4]) {
+  // Side & rear elevation windows so all 4 elevations read with matching classical dignity
+  const backZ = bz - bd * 0.5;
+  for (const fy of [h1 + 2.2, h1 + 5.8, h1 + 9.4]) {
+    for (const sx of [-1, 1]) {
       for (const szOff of [-bd * 0.24, bd * 0.24]) {
         addWindowAssembly(lot, mats, rnd, {
           x: sx * bw * 0.5, y: fy, z: bz + szOff, w: 1.85, h: 2.25, rotY: sx * Math.PI * 0.5,
           frameMat: mats.archGoldTrim, style: 'commercial', preferOffice: false, litProb: 0.82,
         });
       }
+    }
+    for (const bx of [-bw * 0.28, 0, bw * 0.28]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: bx, y: fy, z: backZ, w: Math.min(2.3, bw * 0.22), h: 1.42, rotY: Math.PI,
+        frameMat: mats.archGoldTrim, style: 'sliding', preferOffice: false, litProb: 0.62,
+      });
     }
   }
   registerLotFloors(lot, mats, {
@@ -4759,21 +5119,62 @@ export function buildShochikuzaTheatre(lot, mats, rnd, { w = 13.6, d = 12.4 }) {
  * Serene 3-storey traditional Osaka culinary sanctuary with fine vertical Hinoki cedar lattice,
  * tiered kawara eaves, glowing square wooden Andon sign lantern, white linen Noren, and a weeping willow!
  */
-export function buildDotonboriImaiSukiya(lot, mats, rnd, { w = 9.8, d = 11.8 }) {
+export function buildDotonboriImaiSukiya(lot, mats, rnd, { w = 9.8, d = 11.8, shopSides = null }) {
   const bw = w - 0.36;
   const bd = d - 0.80;
   const bz = -0.15;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
   const h1 = 3.85;
   const h2 = 3.25;
   const h3 = 2.95;
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = Boolean(shopSides?.right);
+  const openBack = Boolean(shopSides?.back) && bd >= 8.2;
+  const sideH = h1 - 0.65;
+  const roomDepth = (openLeft || openRight) ? Math.min(bd - 0.9, 5.2) : 3.8;
+  const sideW = Math.min(bd * 0.52, roomDepth - 0.35);
+  const sideZ = frontZ - 0.36 - sideW * 0.5 - 0.14;
 
-  // 1F Hinoki cedar Sukiya storefront + warm interior
-  addHollow1FShell(lot, mats.woodWarm, { bw, h1, bd, bz, wallT: 0.20 });
+  // 1F Hinoki cedar Sukiya storefront + warm interior (wrapping onto street-facing corner sides!)
+  addHollow1FShell(lot, mats.woodWarm, {
+    bw, h1, bd, bz, wallT: 0.20,
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: Math.max(2.6, bw - 0.9), yBot: 0.14, yTop: 0.14 + sideH } : null,
+  });
   addRecessedStorefront(lot, mats, rnd, {
     bw, h1, frontZ, pierMat: mats.woodWarm, shopKind: 'izakaya',
-    fasciaBucket: null, shutterMat: mats.woodWarm, withFascia: false, roomDepth: 3.8,
+    fasciaBucket: null, shutterMat: mats.woodWarm, withFascia: false, roomDepth,
+    openLeftSide: openLeft, openRightSide: openRight,
   });
+  if (openLeft) {
+    addCornerSideStorefront(lot, mats, { bw, h1, sideW, sideZ, sideH, sx: -1, shopKind: 'izakaya', fasciaBucket: mats.imaiFascia, isMachiya: true });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: -bw * 0.5, y: 2.08, z: bz, w: Math.min(2.4, bd * 0.32), h: 1.05, rotY: -Math.PI * 0.5,
+      frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.72,
+    });
+  }
+  if (openRight) {
+    addCornerSideStorefront(lot, mats, { bw, h1, sideW, sideZ, sideH, sx: 1, shopKind: 'izakaya', fasciaBucket: mats.imaiFascia, isMachiya: true });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: bw * 0.5, y: 2.08, z: bz, w: Math.min(2.4, bd * 0.32), h: 1.05, rotY: Math.PI * 0.5,
+      frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.72,
+    });
+  }
+  if (openBack) {
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw, h1, pierMat: mats.woodWarm, shopKind: 'izakaya',
+      fasciaBucket: mats.imaiFascia, roomDepth: Math.max(2.2, Math.min(3.2, bd - roomDepth - 0.7)), isMachiya: true,
+    });
+  } else {
+    addWindowAssembly(lot, mats, rnd, {
+      x: 0, y: 2.08, z: backZ, w: Math.min(2.8, bw * 0.44), h: 1.02, rotY: Math.PI,
+      frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.62,
+    });
+  }
 
   // Fine-pitch vertical Hinoki cedar architectural lattice screen (`千本格子`) framing left bay & 2F!
   const slatN = Math.round((bw * 0.42) / 0.14);
@@ -4798,13 +5199,28 @@ export function buildDotonboriImaiSukiya(lot, mats, rnd, { w = 9.8, d = 11.8 }) 
     lot.add(mats.imaiFascia, signBox(3.72, 0.62, 0.16), 0, h1 + 0.52, frontZ + 0.24);
   }
 
-  // 2F Shikkui white plaster + full-width Hinoki mushiko/koshido lattice + Tier 2 kawara eave!
-  lot.add(mats.shikkuiWall, box(bw - 0.24, h2, bd - 0.36, 3.0, h2), 0, h1 + h2 * 0.5, bz - 0.12);
+  // 2F Shikkui white plaster + full-width Hinoki mushiko/koshido lattice on ALL 4 elevations!
+  const w2 = bw - 0.24;
+  const d2 = bd - 0.36;
+  const z2 = bz - 0.12;
+  lot.add(mats.shikkuiWall, box(w2, h2, d2, 3.0, h2), 0, h1 + h2 * 0.5, z2);
   for (const wx of [-bw * 0.25, bw * 0.25]) {
     addWindowAssembly(lot, mats, rnd, {
-      x: wx, y: h1 + 1.58, z: bz - 0.12 + (bd - 0.36) * 0.5, w: 2.15, h: 1.38,
+      x: wx, y: h1 + 1.58, z: z2 + d2 * 0.5, w: 2.15, h: 1.38,
       frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.85,
     });
+    addWindowAssembly(lot, mats, rnd, {
+      x: wx, y: h1 + 1.58, z: z2 - d2 * 0.5, w: 2.10, h: 1.12, rotY: Math.PI,
+      frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.62,
+    });
+  }
+  for (const sx of [-1, 1]) {
+    for (const dz of [-d2 * 0.24, d2 * 0.24]) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: sx * w2 * 0.5, y: h1 + 1.58, z: z2 + dz, w: Math.min(2.3, d2 * 0.30), h: 1.12, rotY: sx * Math.PI * 0.5,
+        frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.68,
+      });
+    }
   }
   buildLeanToEave(lot, mats, {
     x: 0, y: h1 + h2 + 0.06, z: frontZ - 0.22, w: bw + 0.20, depth: 0.86, drop: 0.24, roofBucket: mats.kawaraDark,
@@ -4818,6 +5234,16 @@ export function buildDotonboriImaiSukiya(lot, mats, rnd, { w = 9.8, d = 11.8 }) 
     x: 0, y: h1 + h2 + 1.42, z: bz - 0.45 + d3 * 0.5, w: 2.8, h: 1.22,
     frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.75,
   });
+  addWindowAssembly(lot, mats, rnd, {
+    x: 0, y: h1 + h2 + 1.42, z: bz - 0.45 - d3 * 0.5, w: Math.min(2.6, w3 * 0.48), h: 1.02, rotY: Math.PI,
+    frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.58,
+  });
+  for (const sx of [-1, 1]) {
+    addWindowAssembly(lot, mats, rnd, {
+      x: sx * w3 * 0.5, y: h1 + h2 + 1.42, z: bz - 0.45, w: Math.min(2.4, d3 * 0.42), h: 1.02, rotY: sx * Math.PI * 0.5,
+      frameMat: mats.woodWarm, style: 'koshido', hasShutter: false, litProb: 0.60,
+    });
+  }
   buildGabledRoof(lot, mats, {
     x: 0, y: h1 + h2 + h3, z: bz - 0.45, w: w3, d: d3, rise: 1.48, overhang: 0.56,
     ridgeAxis: 'x', roofBucket: mats.kawaraDark, wallBlankBucket: mats.shikkuiBlank, trimBucket: mats.woodDark, isKawara: true, tier: 2,
@@ -4836,7 +5262,7 @@ export function buildDotonboriImaiSukiya(lot, mats, rnd, { w = 9.8, d = 11.8 }) 
  */
 export function buildDotonboriFlagship(lot, mats, rnd, {
   w = 10.4, d = 12.2, storeys = 5, seq = 0, landmark = null, archStyle = 0, fasciaIdx = null,
-  withRooftopCrown = false, posterIdx = null, towerIdx = null, sleeveIdx = null,
+  withRooftopCrown = false, posterIdx = null, towerIdx = null, sleeveIdx = null, shopSides = null,
 }) {
   // Dispatch specialized standalone architectural landmarks directly
   if (landmark === 'shochikuza') {
@@ -4844,7 +5270,7 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
     return;
   }
   if (landmark === 'imai') {
-    buildDotonboriImaiSukiya(lot, mats, rnd, { w, d });
+    buildDotonboriImaiSukiya(lot, mats, rnd, { w, d, shopSides });
     return;
   }
 
@@ -4852,6 +5278,7 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
   const bd = d - 0.65;
   const bz = -0.10;
   const frontZ = bz + bd * 0.5;
+  const backZ = bz - bd * 0.5;
   const h1 = 4.68;
   const floorH = 3.32;
   const upperStoreys = Math.max(2, storeys - 1);
@@ -4949,25 +5376,68 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
   const chosenFasciaIdx = fasciaIdx !== null ? fasciaIdx : defaultFascia;
   const fasciaBucket = fasciaPool[((chosenFasciaIdx % fasciaPool.length) + fasciaPool.length) % fasciaPool.length];
 
-  // 1. Hollow 1F Storefront & Furnished 3D Dining/Retail Interior
-  addHollow1FShell(lot, stoneMat, { bw, h1, bd, bz, wallT: 0.22 });
+  // 1. Hollow 1F Storefront & Furnished 3D Dining/Retail Interior (wrapping onto all street-facing sides!)
+  const openLeft = Boolean(shopSides?.left);
+  const openRight = Boolean(shopSides?.right);
+  const openBack = Boolean(shopSides?.back) && bd >= 8.2;
+  const sideH = h1 - 0.68;
+  const roomDepth = (openLeft || openRight) ? Math.min(bd - 0.9, 5.4) : Math.min(bd - 0.9, 4.4);
+  const sideW = Math.min(bd * 0.54, roomDepth - 0.35);
+  const sideZ = frontZ - 0.36 - sideW * 0.5 - 0.14;
+  addHollow1FShell(lot, stoneMat, {
+    bw, h1, bd, bz, wallT: 0.22,
+    openLeftWindow: openLeft ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.14, yTop: 0.14 + sideH } : null,
+    openBackWindow: openBack ? { xCenter: 0, width: Math.max(2.8, bw - 1.0), yBot: 0.14, yTop: 0.14 + sideH } : null,
+  });
   addRecessedStorefront(lot, mats, rnd, {
     bw, h1, frontZ, pierMat: stoneMat, shopKind, fasciaBucket: null,
-    shutterMat: mats.darkMetal, withFascia: false, roomDepth: Math.min(bd - 0.9, 4.4),
+    shutterMat: mats.darkMetal, withFascia: false, roomDepth,
+    openLeftSide: openLeft, openRightSide: openRight,
   });
 
-  // 1F Corner Pilaster Trim & Spaced Horizontal Cross-Street Return Windows (clear solid pier between)
+  // 1F Corner Storefronts on street-facing sides, or spaced horizontal windows on alley sides
   const side1FW = Math.min(2.65, Math.max(2.0, bd * 0.28));
   for (const sx of [-1, 1]) {
     const trimM = styleId === 1 ? (mats.ivoryStone ?? mats.concrete) : mats.archGoldTrim;
     lot.addBox(trimM, styleId === 1 ? 0.36 : 0.065, h1 - 0.2, 0.10, sx * (bw * 0.5 - 0.28), h1 * 0.5, frontZ + 0.05);
     lot.addBox(mats.concrete, 0.08, 0.24, bd + 0.06, sx * (bw * 0.5 + 0.02), 0.12, bz);
-    for (const szOff of [-bd * 0.25, bd * 0.25]) {
+    const isOpen = sx < 0 ? openLeft : openRight;
+    if (isOpen) {
+      addCornerSideStorefront(lot, mats, {
+        bw, h1, sideW, sideZ, sideH, sx, shopKind, awningMat: canopyMat, fasciaBucket, isMachiya: styleId === 2,
+      });
+      // Rear section behind corner shopfront also gets a horizontal window if wall remains
+      if (bd - roomDepth >= 3.2) {
+        addWindowAssembly(lot, mats, rnd, {
+          x: sx * bw * 0.5, y: 2.18, z: backZ + (bd - roomDepth) * 0.5, w: Math.min(2.35, (bd - roomDepth) * 0.58), h: 1.12, rotY: sx * Math.PI * 0.5,
+          frameMat: styleId === 2 ? mats.woodWarm : mats.darkMetal,
+          style: styleId === 2 ? 'koshido' : 'sliding', preferOffice: false, litProb: 0.72,
+        });
+      }
+    } else {
+      for (const szOff of [-bd * 0.25, bd * 0.25]) {
+        addWindowAssembly(lot, mats, rnd, {
+          x: sx * bw * 0.5, y: 2.18, z: bz + szOff, w: side1FW, h: 1.12, rotY: sx * Math.PI * 0.5,
+          frameMat: styleId === 2 ? mats.woodWarm : mats.darkMetal,
+          style: styleId === 2 ? 'koshido' : 'sliding',
+          preferOffice: false, litProb: 0.80,
+        });
+      }
+    }
+  }
+  if (openBack) {
+    addRearOrInsetStorefront(lot, mats, rnd, {
+      x: 0, z: backZ, rotY: Math.PI, bw, h1, pierMat: stoneMat, shopKind,
+      fasciaBucket, awningMat: canopyMat, roomDepth: Math.max(2.2, Math.min(3.4, bd - roomDepth - 0.7)),
+      isMachiya: styleId === 2,
+    });
+  } else {
+    for (const bx of (bw >= 7.2 ? [-bw * 0.24, bw * 0.24] : [0])) {
       addWindowAssembly(lot, mats, rnd, {
-        x: sx * bw * 0.5, y: 2.18, z: bz + szOff, w: side1FW, h: 1.12, rotY: sx * Math.PI * 0.5,
+        x: bx, y: 2.18, z: backZ, w: Math.min(2.45, bw * 0.34), h: 1.10, rotY: Math.PI,
         frameMat: styleId === 2 ? mats.woodWarm : mats.darkMetal,
-        style: styleId === 2 ? 'koshido' : 'sliding',
-        preferOffice: false, litProb: 0.80,
+        style: styleId === 2 ? 'koshido' : 'sliding', preferOffice: false, litProb: 0.62,
       });
     }
   }
@@ -5189,8 +5659,13 @@ export function buildDotonboriFlagship(lot, mats, rnd, {
         frameMat: fFrame, litProb: 0.78, preferOffice: f >= 1, isSide: false,
       });
     }
-    // Cross-street side elevations: Tokyo zakkyo rhythm with crisp solid concrete piers
+    // Cross-street side & rear elevations: Tokyo zakkyo rhythm on ALL 4 sides (never blank!)
     const sideFrame = styleId === 3 ? mats.silverMetal : mats.darkMetal;
+    addZakkyoFloorWindows(lot, mats, rnd, {
+      wallW: bw, cx: 0, cz: backZ, rotY: Math.PI, y: wy,
+      floorIdx: f, pattern: (zakkyoPattern + 2) % 4, coreSide: -zakkyoCoreSide,
+      frameMat: sideFrame, litProb: 0.58, preferOffice: f >= 1, isSide: true,
+    });
     for (const sx of [-1, 1]) {
       addZakkyoFloorWindows(lot, mats, rnd, {
         wallW: bd, cx: sx * bw * 0.5, cz: bz, rotY: sx * Math.PI * 0.5, y: wy,
@@ -5635,13 +6110,14 @@ export function buildJapaneseMansion(lot, mats, rnd, {
   d = 11.6,
   storeys = 6,
   signSeed = 0,
+  shopSides = null,
 } = {}) {
   const bw = Math.max(11.5, w - 1.4);
   const bd = Math.max(8.2, d - 1.6);
   const bz = -0.35;
   const frontZ = bz + bd * 0.5;
   const backZ = bz - bd * 0.5;
-  const h1 = 3.35;
+  const h1 = 3.55;
   const floorH = 2.88;
   const upperFloors = Math.max(3, storeys - 1);
   const hUpper = upperFloors * floorH;
@@ -5652,36 +6128,170 @@ export function buildJapaneseMansion(lot, mats, rnd, {
   const balDepth = 1.18;
   const unitsPerFloor = Math.max(3, Math.min(5, Math.floor((bw - 1.0) / 3.45)));
   const unitW = (bw - 0.8) / unitsPerFloor;
+  const stairSide = (signSeed % 2 === 0) ? 1 : -1;
 
-  // 1. Main reinforced-concrete / porcelain-tile residential slab
-  lot.add(bodyMat, box(bw, totalH, bd, 3.2, floorH), 0, totalH * 0.5, bz);
+  const shopFront = Boolean(shopSides?.front);
+  const shopBack = Boolean(shopSides?.back);
+  const shopLeft = Boolean(shopSides?.left) && stairSide !== -1;
+  const shopRight = Boolean(shopSides?.right) && stairSide !== 1;
+  const any1FShop = shopFront || shopBack || shopLeft || shopRight;
+  const mansionShopDefs = [
+    { kind: 'kissaten', fascias: mats.fasciasKissaten },
+    { kind: 'bookstore', fascias: mats.fasciasBookstore },
+    { kind: 'pharmacy', fascias: mats.fasciasPharmacy },
+    { kind: 'izakaya', fascias: mats.fasciasIzakaya },
+    { kind: 'ramen', fascias: mats.fasciasRamen },
+  ];
+  const pickMansionShop = (offset = 0) => {
+    const entry = mansionShopDefs[(Math.abs(signSeed) + offset) % mansionShopDefs.length];
+    const kind = entry?.kind ?? 'kissaten';
+    const fPool = entry?.fascias?.length ? entry.fascias : (mats.fasciasAll ?? []);
+    const fascia = fPool.length ? fPool[(Math.abs(signSeed) * 3 + offset) % fPool.length] : null;
+    const awning = mats.awnings?.length ? mats.awnings[(Math.abs(signSeed) + offset) % mats.awnings.length] : mats.darkMetal;
+    return { kind, fascia, awning };
+  };
+
+  // 1. Main reinforced-concrete residential slab (2F..top) + 1F ground floor (hollow when hosting street-facing 1F shops!)
+  lot.add(bodyMat, box(bw, hUpper, bd, 3.2, floorH), 0, h1 + hUpper * 0.5, bz);
   lot.addBox(mats.concrete, bw + 0.24, 0.36, bd + 0.24, 0, 0.18, bz);
+  lot.addBox(mats.concrete, bw + 0.16, 0.16, bd + 0.16, 0, h1, bz);
 
-  // 1F Piloti residential entrance lobby + glass auto-doors + stainless mailbox bank + covered bike rack
-  const entX = -bw * 0.24;
+  // 1F street-facing shops (`1F 店舗付きマンション`) vs solid/windowed residential ground floor
+  const entX = -bw * 0.30;
+  const shopH = h1 - 0.58;
+  const fShopW = Math.max(4.4, bw * 0.52);
+  const fShopCx = bw * 0.5 - fShopW * 0.5 - 0.28;
+  const bShopW = Math.max(4.8, bw - 1.2);
+  const sideShopW = Math.max(4.0, bd - 1.4);
+
+  if (!any1FShop) {
+    lot.add(bodyMat, box(bw, h1, bd, 3.2, h1), 0, h1 * 0.5, bz);
+  } else {
+    // Hollow 1F shell with clean structural piers and open bays for every street-facing shopfront!
+    const wallT = 0.24;
+    // Front wall: solid around lobby (-bw*0.5..fShopCx - fShopW*0.5), open for front 1F shop if `shopFront`
+    if (!shopFront) {
+      lot.add(bodyMat, box(bw, h1, wallT, 3.0, h1), 0, h1 * 0.5, frontZ - wallT * 0.5);
+    } else {
+      const xMin = fShopCx - fShopW * 0.5;
+      const xMax = fShopCx + fShopW * 0.5;
+      const leftLen = xMin - (-bw * 0.5);
+      const rightLen = bw * 0.5 - xMax;
+      if (leftLen > 0.08) lot.add(bodyMat, box(leftLen, h1, wallT, 3.0, h1), -bw * 0.5 + leftLen * 0.5, h1 * 0.5, frontZ - wallT * 0.5);
+      if (rightLen > 0.08) lot.add(bodyMat, box(rightLen, h1, wallT, 3.0, h1), xMax + rightLen * 0.5, h1 * 0.5, frontZ - wallT * 0.5);
+      lot.add(bodyMat, box(fShopW, h1 - (0.14 + shopH), wallT, 3.0, 0.5), fShopCx, (0.14 + shopH + h1) * 0.5, frontZ - wallT * 0.5);
+    }
+    // Back wall
+    if (!shopBack) {
+      lot.add(bodyMat, box(bw, h1, wallT, 3.0, h1), 0, h1 * 0.5, backZ + wallT * 0.5);
+    } else {
+      const xMin = -bShopW * 0.5;
+      const xMax = bShopW * 0.5;
+      const sideLen = bw * 0.5 - xMax;
+      if (sideLen > 0.08) {
+        lot.add(bodyMat, box(sideLen, h1, wallT, 3.0, h1), -bw * 0.5 + sideLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
+        lot.add(bodyMat, box(sideLen, h1, wallT, 3.0, h1), xMax + sideLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
+      }
+      lot.add(bodyMat, box(bShopW, h1 - (0.14 + shopH), wallT, 3.0, 0.5), 0, (0.14 + shopH + h1) * 0.5, backZ + wallT * 0.5);
+    }
+    // Left & right walls
+    for (const [sx, isOpen] of [[-1, shopLeft], [1, shopRight]]) {
+      const wx = sx * (bw * 0.5 - wallT * 0.5);
+      if (!isOpen) {
+        lot.add(bodyMat, box(wallT, h1, bd, 3.0, h1), wx, h1 * 0.5, bz);
+      } else {
+        const endLen = (bd - sideShopW) * 0.5;
+        if (endLen > 0.08) {
+          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, backZ + endLen * 0.5);
+          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, frontZ - endLen * 0.5);
+        }
+        lot.add(bodyMat, box(wallT, h1 - (0.14 + shopH), sideShopW, 3.0, 0.5), wx, (0.14 + shopH + h1) * 0.5, bz);
+      }
+    }
+    // 1F ceiling slab
+    lot.add(bodyMat, box(bw - wallT, 0.16, bd - wallT, 3.0, 3.0), 0, h1 - 0.08, bz);
+
+    // Populate street-facing 1F tenant shopfronts with real 3D interiors, awnings & signboards!
+    if (shopFront) {
+      const s = pickMansionShop(0);
+      addRearOrInsetStorefront(lot, mats, rnd, {
+        x: fShopCx, z: frontZ, rotY: 0, bw: fShopW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.4, bd * 0.38),
+      });
+    }
+    if (shopBack) {
+      const s = pickMansionShop(1);
+      addRearOrInsetStorefront(lot, mats, rnd, {
+        x: 0, z: backZ, rotY: Math.PI, bw: bShopW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bd * 0.36),
+      });
+    }
+    if (shopLeft) {
+      const s = pickMansionShop(2);
+      addRearOrInsetStorefront(lot, mats, rnd, {
+        x: -bw * 0.5, z: bz, rotY: -Math.PI * 0.5, bw: sideShopW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bw * 0.26),
+      });
+    }
+    if (shopRight) {
+      const s = pickMansionShop(3);
+      addRearOrInsetStorefront(lot, mats, rnd, {
+        x: bw * 0.5, z: bz, rotY: Math.PI * 0.5, bw: sideShopW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bw * 0.26),
+      });
+    }
+  }
+
+  // 1F Piloti residential entrance lobby + glass auto-doors + stainless mailbox bank
   lot.addBox(mats.charcoalGranite ?? mats.concrete, 3.6, h1 - 0.15, 0.42, entX, (h1 - 0.15) * 0.5, frontZ + 0.18);
   lot.addBox(mats.concrete, 4.1, 0.22, 1.45, entX, h1 - 0.08, frontZ + 0.65);
   lot.addBox(mats.warmLamp, 1.8, 0.05, 0.22, entX, h1 - 0.20, frontZ + 0.82);
   lot.addBox(mats.shopGlass, 2.3, 2.35, 0.06, entX, 1.22, frontZ + 0.24);
   lot.addBox(mats.silverMetal, 0.95, 1.10, 0.22, entX - 1.42, 1.28, frontZ + 0.26);
 
-  // 1F Covered bicycle shelter (`駐輪場`) + vending machine on opposite side
-  const bikeX = bw * 0.22;
-  lot.addBox(mats.darkMetal, 4.4, 0.07, 1.65, bikeX, 2.26, frontZ + 0.88, 0.10, 0, 0);
-  for (const sx of [-2.0, 2.0]) {
-    lot.addBox(mats.darkMetal, 0.06, 2.24, 0.06, bikeX + sx, 1.12, frontZ + 1.56);
-  }
-  addBicycleCluster(lot, mats, bikeX - 0.65, frontZ + 0.92, 4, 0.08);
-  if (bw >= 13.5) {
-    addDetailedVendingCluster(lot, mats, {
-      x: bw * 0.42,
-      y: 0,
-      z: frontZ + 0.48,
-      yaw: 0,
-      count: 1,
-      withBin: true,
-      seed: signSeed + 2,
+  // 1F Covered bicycle shelter (`駐輪場`) & vending machine ONLY when front right isn't a 1F shopfront
+  if (!shopFront) {
+    const bikeX = bw * 0.20;
+    lot.addBox(mats.darkMetal, 4.4, 0.07, 1.65, bikeX, 2.26, frontZ + 0.88, 0.10, 0, 0);
+    for (const sx of [-2.0, 2.0]) {
+      lot.addBox(mats.darkMetal, 0.06, 2.24, 0.06, bikeX + sx, 1.12, frontZ + 1.56);
+    }
+    addBicycleCluster(lot, mats, bikeX - 0.65, frontZ + 0.92, 4, 0.08);
+    if (bw >= 13.5) {
+      addDetailedVendingCluster(lot, mats, {
+        x: bw * 0.42, y: 0, z: frontZ + 0.48, yaw: 0, count: 1, withBin: true, seed: signSeed + 2,
+      });
+    }
+    // 1F front residential windows above/beside bike shelter
+    addWindowAssembly(lot, mats, rnd, {
+      x: bw * 0.20, y: 2.35, z: frontZ, w: Math.min(2.6, bw * 0.22), h: 0.98,
+      frameMat: mats.darkMetal, style: 'sliding', litProb: 0.56,
     });
+  }
+  // 1F horizontal windows on any non-shop rear/side wall so 1F has ZERO blank walls!
+  if (!shopBack) {
+    for (let u = 0; u < unitsPerFloor; u++) {
+      const ux = -((unitsPerFloor - 1) * unitW) * 0.5 + u * unitW;
+      addWindowAssembly(lot, mats, rnd, {
+        x: ux, y: 1.98, z: backZ, w: Math.min(2.05, unitW - 0.95), h: 0.94, rotY: Math.PI,
+        frameMat: mats.darkMetal, style: 'sliding', litProb: 0.48,
+      });
+    }
+  }
+  for (const sx of [-1, 1]) {
+    const hasSideShop = sx < 0 ? shopLeft : shopRight;
+    if (hasSideShop) continue;
+    const isStairFace = sx === stairSide;
+    const zOffsets = isStairFace
+      ? (bd >= 7.8 ? [-Math.max(2.35, bd * 0.34), Math.max(2.35, bd * 0.34)] : [])
+      : (bd >= 7.2 ? [-bd * 0.24, bd * 0.24] : [0]);
+    const w1 = isStairFace ? Math.min(1.65, Math.max(1.10, (bd * 0.5 - 1.65) * 0.82)) : Math.min(2.25, bd * 0.30);
+    for (const dz of zOffsets) {
+      addWindowAssembly(lot, mats, rnd, {
+        x: sx * bw * 0.5, y: 1.98, z: bz + dz, w: w1, h: 0.94, rotY: sx * Math.PI * 0.5,
+        frameMat: mats.darkMetal, style: 'sliding', litProb: 0.50,
+      });
+    }
   }
 
   // 2. Continuous cantilevered front balconies (`バルコニー`), frosted/rail parapets, `隔て板` & airing futons (`布団干し`)!
@@ -5739,14 +6349,51 @@ export function buildJapaneseMansion(lot, mats, rnd, {
       }
     }
 
-    // Rear open access corridor (`共用外廊下`) + small frosted north windows
+    // Rear open access corridor (`共用外廊下`) + horizontal corridor windows on EVERY unit!
     lot.addBox(mats.concrete, bw - 0.2, 0.15, 0.95, 0, fy + 0.08, backZ - 0.46);
     lot.addBox(bodyMat, bw - 0.2, 1.05, 0.10, 0, fy + 0.62, backZ - 0.90);
     lot.addBox(mats.silverMetal, bw - 0.16, 0.05, 0.12, 0, fy + 1.16, backZ - 0.90);
+    for (let u = 0; u < unitsPerFloor; u++) {
+      const ux = -((unitsPerFloor - 1) * unitW) * 0.5 + u * unitW;
+      addWindowAssembly(lot, mats, rnd, {
+        x: ux,
+        y: fy + 1.66,
+        z: backZ,
+        w: Math.min(2.05, unitW - 0.90),
+        h: 0.92,
+        rotY: Math.PI,
+        frameMat: mats.darkMetal,
+        style: 'sliding',
+        hasShutter: false,
+        litProb: 0.48,
+      });
+    }
+
+    // Left & right side elevation spaced horizontal windows on EVERY upper floor!
+    for (const sx of [-1, 1]) {
+      const isStairFace = sx === stairSide;
+      const zOffsets = isStairFace
+        ? (bd >= 7.8 ? [-Math.max(2.35, bd * 0.34), Math.max(2.35, bd * 0.34)] : [])
+        : (bd >= 7.2 ? [-bd * 0.24, bd * 0.24] : [0]);
+      const sideWinW = isStairFace ? Math.min(1.65, Math.max(1.10, (bd * 0.5 - 1.65) * 0.82)) : Math.min(2.25, bd * 0.30);
+      for (const dz of zOffsets) {
+        addWindowAssembly(lot, mats, rnd, {
+          x: sx * bw * 0.5,
+          y: fy + 1.56,
+          z: bz + dz,
+          w: sideWinW,
+          h: 0.94,
+          rotY: sx * Math.PI * 0.5,
+          frameMat: mats.darkMetal,
+          style: 'sliding',
+          hasShutter: false,
+          litProb: 0.50,
+        });
+      }
+    }
   }
 
   // 3. Exterior galvanized/dark-steel zigzag fire-escape staircase (`屋外鉄骨階段`) on side gable!
-  const stairSide = (signSeed % 2 === 0) ? 1 : -1;
   const sxBase = stairSide * (bw * 0.5 + 0.62);
   for (const cx of [sxBase - 0.48, sxBase + 0.48]) {
     for (const cz of [bz - 1.35, bz + 1.35]) {

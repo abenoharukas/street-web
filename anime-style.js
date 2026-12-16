@@ -84,9 +84,9 @@ const ANIME_GBUF_FAR = 365.0;
 
 const LUMINOUS_KEYWORDS = [
   'lantern', 'chochin', 'warm_lamp', 'terrace_lamp', 'street_lamp',
-  'shop3d_lamp', 'shop3d_cooler_glow', 'marquee_bulb', 'cove_warm',
+  'shop3d_lamp', 'marquee_bulb', 'cove_warm',
   'fugu_glow', 'tower_beacon', 'headlamp_on', 'taillamp_on',
-  'neon', 'bulb', 'halo', 'glow', 'light_strip', 'headlight', 'taillight',
+  'neon', 'bulb', 'halo', 'light_strip', 'headlight', 'taillight',
 ];
 
 const FOLIAGE_KEYWORDS = [
@@ -233,9 +233,9 @@ const animePosterizeLightPool = Fn(([localLit, brushJitter]) => {
 // Softer anime tonemap: preserves saturated poster-color blues/reds/yellows instead of ACES gray-desaturation.
 const animeTonemapSRGBWithCarry = Fn(([hdrLinear, exposure]) => {
   const exposed = max(hdrLinear.mul(exposure), vec3(0.0));
-  const mapped = exposed.mul(exposed.mul(0.18).add(1.0)).div(exposed.mul(0.88).add(1.0));
+  const mapped = exposed.mul(exposed.mul(0.16).add(1.0)).div(exposed.mul(0.92).add(1.0));
   const srgb = sRGBTransferOETF(clamp(mapped, vec3(0.0), vec3(1.0)));
-  const hdrCarry = min(max(exposed.sub(1.05), vec3(0.0)).mul(0.36), vec3(0.85));
+  const hdrCarry = min(max(exposed.sub(1.15), vec3(0.0)).mul(0.32), vec3(0.75));
   return srgb.add(hdrCarry);
 });
 
@@ -355,6 +355,9 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     material.receivedShadowNode = shared.receivedShadowNode;
   }
   material.outputNode = shared.outputNode;
+  const prevCacheKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () =>
+    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|anime:${variantKey}`;
   material.needsUpdate = true;
 }
 
@@ -588,10 +591,12 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
 
       // Soft-compress high-intensity emissive textures so kanji signage stays legible while lamps emit halation
       const emLuma = dot(emissive, vec3(0.2126, 0.7152, 0.0722));
-      const emSoft = emissive.div(float(1.0).add(emLuma.mul(0.38).mul(nightT)));
-      const warmEm = emSoft.mul(mix(vec3(1.0), vec3(1.16, 0.92, 0.70), nightT.mul(0.55)));
+      const emSoft = emissive.div(float(1.0).add(emLuma.mul(0.42).mul(nightT)));
+      const warmEm = emSoft.mul(mix(vec3(1.0), vec3(1.15, 0.93, 0.72), nightT.mul(0.52)));
+      // Avoid double-exposing already self-lit backlit signs when a streetlamp stands right in front of them
+      const localSignDamp = float(1.0).sub(smoothstep(0.30, 1.10, emLuma).mul(0.55));
 
-      const lit = surfaceRgb.add(paintedLocal.mul(1.18)).add(warmEm.mul(1.18)).toVar();
+      const lit = surfaceRgb.add(paintedLocal.mul(1.16).mul(localSignDamp)).add(warmEm.mul(1.16)).toVar();
 
       // Special Craft A: Cel-banded translucent chochin paper lanterns with hot center bulb core
       if (isLantern) {
@@ -1047,8 +1052,8 @@ export class AnimePostNode extends TempNode {
       const luma = dot(srcRgb, vec3(0.2126, 0.7152, 0.0722));
       const peak = max(srcRgb.r, max(srcRgb.g, srcRgb.b));
       const isLum = cls0.greaterThanEqual(0.88);
-      const lumBonus = isLum.and(peak.greaterThan(0.62)).select(float(0.45), float(0.0));
-      const halEnergy = clamp(smoothstep(0.76, 1.28, peak).mul(0.85).add(lumBonus), 0.0, 1.5);
+      const lumBonus = isLum.and(peak.greaterThan(0.66)).select(float(0.42), float(0.0));
+      const halEnergy = clamp(smoothstep(0.80, 1.30, peak).mul(0.85).add(lumBonus), 0.0, 1.45);
 
       const maxCls = max(cls0, max(max(gn.a, gs.a), max(gw.a, ge.a)));
       const zc = invViewZ(dc);
@@ -1137,9 +1142,9 @@ export class AnimePostNode extends TempNode {
     const extractGlow = Fn(([sampleUv]) => {
       const s = this._inkTexNode.sample(sampleUv);
       const peak = max(s.r, max(s.g, s.b));
-      const mistW = smoothstep(0.64, 1.15, peak);
-      const halW = max(s.a, smoothstep(0.85, 1.35, peak));
-      const rgb = min(s.rgb, vec3(1.8)).mul(mistW.mul(0.55).add(halW.mul(0.85)));
+      const mistW = smoothstep(0.72, 1.18, peak);
+      const halW = max(s.a, smoothstep(0.88, 1.36, peak));
+      const rgb = min(s.rgb, vec3(1.7)).mul(mistW.mul(0.48).add(halW.mul(0.82)));
       return vec4(rgb, halW);
     });
 
@@ -1221,9 +1226,9 @@ export class AnimePostNode extends TempNode {
         .mul(0.5);
 
       const selfMask = clamp(c0.a.mul(0.85), 0.0, 0.82);
-      const halAmber = gInner.a.mul(vec3(1.00, 0.56, 0.20)).mul(0.20);
-      const halCrimson = gWide.a.mul(vec3(0.96, 0.20, 0.16)).mul(0.24);
-      const proMist = gInner.rgb.mul(0.20).add(gWide.rgb.mul(0.14))
+      const halAmber = gInner.a.mul(vec3(1.00, 0.56, 0.20)).mul(0.18);
+      const halCrimson = gWide.a.mul(vec3(0.96, 0.20, 0.16)).mul(0.22);
+      const proMist = gInner.rgb.mul(0.17).add(gWide.rgb.mul(0.12))
         .mul(mix(vec3(1.0, 0.97, 0.94), vec3(0.92, 0.95, 1.04), nightT));
       const opticalAdd = halAmber.add(halCrimson).mul(float(1.0).sub(selfMask))
         .add(proMist.mul(float(1.0).sub(selfMask.mul(0.45))))

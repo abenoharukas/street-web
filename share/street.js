@@ -715,15 +715,15 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
         transmission: 0.96,
         ior: 1.50,
       }));
-  const shop3dPlasterWarm = std('shop3d_plaster_warm', { color: 0x9e8165, roughness: 0.84 });
-  const shop3dPlasterCream = std('shop3d_plaster_cream', { color: 0xb7ac9c, roughness: 0.82 });
-  const shop3dPlasterCool = std('shop3d_plaster_cool', { color: 0xc8ced4, roughness: 0.76 });
-  const shop3dWoodDark = std('shop3d_wood_dark', { color: 0x473526, roughness: 0.52 });
-  const shop3dWoodWarm = std('shop3d_wood_warm', { color: 0x7c593e, roughness: 0.56 });
+  const shop3dPlasterWarm = std('shop3d_plaster_warm', { color: 0x9e8165, emissive: 0xd9a05b, emissiveIntensity: 0, roughness: 0.84 });
+  const shop3dPlasterCream = std('shop3d_plaster_cream', { color: 0xb7ac9c, emissive: 0xe3be86, emissiveIntensity: 0, roughness: 0.82 });
+  const shop3dPlasterCool = std('shop3d_plaster_cool', { color: 0xc8ced4, emissive: 0xd8e8f5, emissiveIntensity: 0, roughness: 0.76 });
+  const shop3dWoodDark = std('shop3d_wood_dark', { color: 0x473526, emissive: 0x6b4728, emissiveIntensity: 0, roughness: 0.52 });
+  const shop3dWoodWarm = std('shop3d_wood_warm', { color: 0x7c593e, emissive: 0xb57b42, emissiveIntensity: 0, roughness: 0.56 });
   const shop3dFloorDark = std('shop3d_floor_dark', { color: 0x514437, roughness: 0.32 });
-  const shop3dFloorLight = std('shop3d_floor_light', { color: 0xb4b2ac, roughness: 0.20 });
-  const shop3dCeilWood = std('shop3d_ceil_wood', { color: 0x5e4934, roughness: 0.78 });
-  const shop3dCeilWhite = std('shop3d_ceil_white', { color: 0xd1d4d7, roughness: 0.75 });
+  const shop3dFloorLight = std('shop3d_floor_light', { color: 0xb4b2ac, emissive: 0xc7d2dc, emissiveIntensity: 0, roughness: 0.20 });
+  const shop3dCeilWood = std('shop3d_ceil_wood', { color: 0x5e4934, emissive: 0xa6743c, emissiveIntensity: 0, roughness: 0.78 });
+  const shop3dCeilWhite = std('shop3d_ceil_white', { color: 0xd1d4d7, emissive: 0xe8e4da, emissiveIntensity: 0, roughness: 0.75 });
   const shop3dMetalDark = std('shop3d_metal_dark', { color: 0x333337, roughness: 0.30, metalness: 0.85 });
   const shop3dGoodsRed = std('shop3d_goods_red', { color: 0xc8554c, roughness: 0.48 });
   const shop3dGoodsBlue = std('shop3d_goods_blue', { color: 0x598ac8, roughness: 0.48 });
@@ -1596,6 +1596,8 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     shop3dLampAmber,
     shop3dLampCool,
     shop3dCoolerGlow,
+    shop3dInteriorWarmList: [shop3dPlasterWarm, shop3dPlasterCream, shop3dWoodWarm, shop3dWoodDark, shop3dCeilWood],
+    shop3dInteriorCoolList: [shop3dPlasterCool, shop3dCeilWhite, shop3dFloorLight],
     fasciasIzakaya,
     fasciasRamen,
     fasciasKissaten,
@@ -2296,6 +2298,65 @@ function resolvePromenadeSlot(sideKey, blockIdx, lotInBlock, atCorner) {
 }
 
 /**
+ * Detects which of a building lot's 4 faces (`front`, `back`, `left`, `right`) face an adjacent
+ * street/avenue (Shotengai promenade, N-S secondary avenue, or E-W cross avenue) so corner and
+ * double-frontage buildings automatically wrap real 1F storefronts onto EVERY street-facing side.
+ */
+function detectStreetFacingSides(cx, cz, yaw, lotW, lotD, { pad = 5.6 } = {}) {
+  const roads = getActiveTownSpec().roads;
+  const nsXs = roads?.nsAvenueXs ?? [-600, -460, -182, 182, 460, 600];
+  const ewZs = [...(roads?.northEwZs ?? []), ...(roads?.ewCrossZs ?? [])];
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+
+  const probeFacesRoad = (nx, nz, halfSpan) => {
+    const px = cx + nx * (halfSpan + 4.8);
+    const pz = cz + nz * (halfSpan + 4.8);
+
+    // 1. Main Shotengai Promenade (N-S curved)
+    if (pz >= STREET.from - 6 && pz <= STREET.to + 12) {
+      const pyaw = promenadeYaw(pz);
+      const cp = Math.cos(pyaw);
+      const sp = Math.sin(pyaw);
+      if (Math.abs(nx * cp - nz * sp) > 0.62) {
+        const dist = Math.abs(px - promenadeCenterX(pz)) * cp;
+        if (dist < STREET.road + pad) return true;
+      }
+    }
+    // 2. Secondary N-S avenues
+    for (let i = 0; i < nsXs.length; i++) {
+      const ax = nsXs[i];
+      const ayaw = secondaryAvenueYaw(ax, pz);
+      const ca = Math.cos(ayaw);
+      const sa = Math.sin(ayaw);
+      if (Math.abs(nx * ca - nz * sa) > 0.62) {
+        const dist = Math.abs(px - secondaryAvenueX(ax, pz)) * ca;
+        if (dist < 4.4 + pad) return true;
+      }
+    }
+    // 3. E-W cross avenues
+    for (let i = 0; i < ewZs.length; i++) {
+      const az = ewZs[i];
+      const ang = ewAvenueAngle(az, px);
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      if (Math.abs(-nx * sa + nz * ca) > 0.62) {
+        const dist = Math.abs(pz - ewAvenueZ(az, px)) * ca;
+        if (dist < 4.2 + pad) return true;
+      }
+    }
+    return false;
+  };
+
+  return {
+    front: probeFacesRoad(sinY, cosY, lotD * 0.5),
+    back: probeFacesRoad(-sinY, -cosY, lotD * 0.5),
+    right: probeFacesRoad(cosY, -sinY, lotW * 0.5),
+    left: probeFacesRoad(-cosY, sinY, lotW * 0.5),
+  };
+}
+
+/**
  * Populates a commercial frontage strip along curved hillside or lowland avenues.
  */
 function populateCommercialStrip(mats, rnd, {
@@ -2506,6 +2567,8 @@ function populateCommercialStrip(mats, rnd, {
       }
       _globalSignSeq = (_globalSignSeq + 1) % mats.sleeveSigns.length;
       const signSeed = _globalSignSeq;
+      const shopSides = detectStreetFacingSides(cx, cz, lotYaw, lotW, depth, { pad: 6.2 });
+      shopSides.front = true;
 
       if (builderType === 'flagship') {
         const crownIdx = slotSpec?.crown ?? null;
@@ -2529,20 +2592,21 @@ function populateCommercialStrip(mats, rnd, {
           posterIdx: slotSpec?.posterIdx ?? null,
           towerIdx: assignedTowerIdx,
           sleeveIdx: assignedSleeveIdx,
+          shopSides,
         });
         stripSeq += 1;
       } else if (builderType === 'konbini') {
-        buildKonbini(lot, mats, rnd, { w: lotW - 0.3, d: depth, twoStorey: rnd() < 0.42, detail });
+        buildKonbini(lot, mats, rnd, { w: lotW - 0.3, d: depth, twoStorey: rnd() < 0.42, detail, shopSides });
       } else if (builderType === 'super') {
-        buildNeighborhoodSuper(lot, mats, rnd, { w: lotW - 0.4, d: depth + 1.5, detail });
+        buildNeighborhoodSuper(lot, mats, rnd, { w: lotW - 0.4, d: depth + 1.5, detail, shopSides });
       } else if (builderType === 'kissaten') {
-        buildKissatenCorner(lot, mats, rnd, { w: lotW - 0.3, d: depth - 0.6, detail });
+        buildKissatenCorner(lot, mats, rnd, { w: lotW - 0.3, d: depth - 0.6, detail, shopSides });
       } else if (builderType === 'machiya') {
-        buildMachiyaShop(lot, mats, rnd, { w: lotW - 0.25, d: depth - 0.5, detail, signSeed });
+        buildMachiyaShop(lot, mats, rnd, { w: lotW - 0.25, d: depth - 0.5, detail, signSeed, shopSides });
       } else {
         const rawStoreys = rnd() < 0.28 ? 2 : (rnd() < 0.72 ? 3 : 4);
         const storeys = storeyOffset !== 0 ? Math.max(2, Math.min(6, rawStoreys + storeyOffset)) : rawStoreys;
-        buildShotengaiBuilding(lot, mats, rnd, { w: lotW - 0.25, d: depth, storeys, detail, signSeed });
+        buildShotengaiBuilding(lot, mats, rnd, { w: lotW - 0.25, d: depth, storeys, detail, signSeed, shopSides });
       }
       if (mode === 'yokocho') {
         const frontZ = depth * 0.5 + 0.32;
@@ -2589,7 +2653,8 @@ function clampResidentialSpanAtZ(x0, x1, z, nsAvenueXs = [-600, -460, -182, 182,
   for (const baseAx of nsAvenueXs) {
     const sx = secondaryAvenueX(baseAx, z);
     const hasComm = (Math.abs(baseAx) === 182 && z > -355 && z < 590)
-      || (Math.abs(baseAx) === 460 && z > 145 && z < 525);
+      || (Math.abs(baseAx) === 460 && z > -355 && z < 590)
+      || (Math.abs(baseAx) === 600 && z > 140 && z < 590);
     const clear = hasComm ? 21.0 : 8.2;
     if (mid < sx) {
       b = Math.min(b, sx - clear);
@@ -2787,7 +2852,10 @@ function buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ) {
 function placeTerracedMansion(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, storeys = 6, signSeed = 0) {
   if (insidePcgExclusionZone(cx, cz, Math.max(lotW, lotD) * 0.5 + 1.5)) return;
   const lot = buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ);
-  buildJapaneseMansion(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, storeys, signSeed });
+  const shopSides = detectStreetFacingSides(cx, cz, yaw, lotW, lotD, { pad: 7.5 });
+  // Every mansion fronts its local street/lane (`+Z`) — host a cozy 1F neighborhood shopfront
+  // whenever any elevation faces a major street/avenue (or on the street-facing front of corner/avenue lots).
+  buildJapaneseMansion(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, storeys, signSeed, shopSides });
 }
 
 function placeTerracedParkingLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, signSeed = 0) {
@@ -3800,64 +3868,48 @@ export function buildStreet(scene, {
 
   if (commCfg.enabled && commCfg.sideCommercial) {
     const buildSideCommCross = (rGen) => {
-      if (ewCrossZs.includes(232) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
-        for (const dir of [-1, 1]) {
-          const p232 = intersectEWWithNS(232, promenadeCenterX, promenadeCenterX(232));
-          const sW = intersectEWWithNS(232, (z) => secondaryAvenueX(-182, z), -182);
-          const sE = intersectEWWithNS(232, (z) => secondaryAvenueX(182, z), 182);
-          const xStart = dir > 0 ? p232 + 23.5 : sW + 20.5;
-          const xEnd = dir > 0 ? sE - 20.5 : p232 - 23.5;
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: 232 - 12.85, from: xStart, to: xEnd, yaw: 0,
-            crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
-          });
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: 232 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-            crossCoords: [], detail: true, allowSuper: true, baseAvenueZ: 232, storeyOffset,
-          });
-        }
-      }
-
-      for (const [cz, mode] of [[324, 'retail'], [436, 'yokocho']]) {
+      // Every hillside E-W major avenue (`144` viaduct avenue, `232`, `324`, `436`, `526`, `594`)
+      // gets continuous street-facing 1F shopfronts across ALL avenue spans (never bare residential fences!).
+      const ewCommercialDefs = [
+        { cz: 144, mode: 'retail', northSide: false, southSide: true, allowSuper: true },
+        { cz: 232, mode: 'retail', northSide: true, southSide: true, allowSuper: true },
+        { cz: 324, mode: 'retail', northSide: true, southSide: true, allowSuper: true },
+        { cz: 436, mode: 'yokocho', northSide: true, southSide: true, allowSuper: false },
+        { cz: 526, mode: 'yokocho', northSide: true, southSide: true, allowSuper: false },
+        { cz: 594, mode: 'retail', northSide: true, southSide: false, allowSuper: false },
+      ];
+      for (const cfg of ewCommercialDefs) {
+        const { cz, mode, northSide, southSide, allowSuper } = cfg;
         if (!ewCrossZs.includes(cz)) continue;
         const pc = intersectEWWithNS(cz, promenadeCenterX, promenadeCenterX(cz));
         const sW1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-182, z), -182);
         const sE1 = intersectEWWithNS(cz, (z) => secondaryAvenueX(182, z), 182);
         const sW2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-460, z), -460);
         const sE2 = intersectEWWithNS(cz, (z) => secondaryAvenueX(460, z), 460);
+        const sW3 = intersectEWWithNS(cz, (z) => secondaryAvenueX(-600, z), -600);
+        const sE3 = intersectEWWithNS(cz, (z) => secondaryAvenueX(600, z), 600);
         const spans = [
-          [sW2 + 20.5, sW1 - 20.5],
-          [sW1 + 20.5, pc - 23.5],
-          [pc + 23.5, sE1 - 20.5],
-          [sE1 + 20.5, sE2 - 20.5],
+          { from: sW3 + 20.5, to: sW2 - 20.5, det: false },
+          { from: sW2 + 20.5, to: sW1 - 20.5, det: cz !== 594 },
+          { from: sW1 + 20.5, to: pc - 23.5, det: cz !== 594 },
+          { from: pc + 23.5, to: sE1 - 20.5, det: cz !== 594 },
+          { from: sE1 + 20.5, to: sE2 - 20.5, det: cz !== 594 },
+          { from: sE2 + 20.5, to: sE3 - 20.5, det: false },
         ];
-        for (const [xStart, xEnd] of spans) {
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: cz - 12.85, from: xStart, to: xEnd, yaw: 0,
-            crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
-          });
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: cz + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-            crossCoords: [], detail: true, allowSuper: mode === 'retail', mode, baseAvenueZ: cz, storeyOffset,
-          });
-        }
-      }
-
-      if (ewCrossZs.includes(526) && nsAvenueXs.includes(-182) && nsAvenueXs.includes(182)) {
-        for (const dir of [-1, 1]) {
-          const p526 = intersectEWWithNS(526, promenadeCenterX, promenadeCenterX(526));
-          const sW = intersectEWWithNS(526, (z) => secondaryAvenueX(-182, z), -182);
-          const sE = intersectEWWithNS(526, (z) => secondaryAvenueX(182, z), 182);
-          const xStart = dir > 0 ? p526 + 23.5 : sW + 20.5;
-          const xEnd = dir > 0 ? sE - 20.5 : p526 - 23.5;
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: 526 - 12.85, from: xStart, to: xEnd, yaw: 0,
-            crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
-          });
-          populateCommercialStrip(mats, rGen, {
-            axis: 'x', fixedCoord: 526 + 12.85, from: xStart, to: xEnd, yaw: Math.PI,
-            crossCoords: [], detail: true, mode: 'yokocho', baseAvenueZ: 526, storeyOffset,
-          });
+        for (const sp of spans) {
+          if (sp.to - sp.from < 10) continue;
+          if (northSide) {
+            populateCommercialStrip(mats, rGen, {
+              axis: 'x', fixedCoord: cz - 12.85, from: sp.from, to: sp.to, yaw: 0,
+              crossCoords: [], detail: sp.det, allowSuper, mode, baseAvenueZ: cz, storeyOffset,
+            });
+          }
+          if (southSide) {
+            populateCommercialStrip(mats, rGen, {
+              axis: 'x', fixedCoord: cz + 12.85, from: sp.from, to: sp.to, yaw: Math.PI,
+              crossCoords: [], detail: sp.det, allowSuper, mode, baseAvenueZ: cz, storeyOffset,
+            });
+          }
         }
       }
 
@@ -3900,22 +3952,37 @@ export function buildStreet(scene, {
       for (const ax of [-460, 460]) {
         if (!nsAvenueXs.includes(ax)) continue;
         populateCommercialStrip(mats, rGen, {
-          axis: 'z', fixedCoord: ax - 13.05, from: 150, to: 520, yaw: Math.PI * 0.5,
-          crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
+          axis: 'z', fixedCoord: ax - 13.05, from: -350, to: 586, yaw: Math.PI * 0.5,
+          crossCoords: allCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
         populateCommercialStrip(mats, rGen, {
-          axis: 'z', fixedCoord: ax + 13.05, from: 150, to: 520, yaw: -Math.PI * 0.5,
-          crossCoords: ewCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
+          axis: 'z', fixedCoord: ax + 13.05, from: -350, to: 586, yaw: -Math.PI * 0.5,
+          crossCoords: allCrossZs, detail: false, allowSuper: true, mode: ax < 0 ? 'yokocho' : 'retail', baseAvenueX: ax, storeyOffset,
         });
       }
 
-      for (const [nz, mode] of [[-122, 'retail'], [-198, 'yokocho'], [-362, 'retail']]) {
+      for (const ax of [-600, 600]) {
+        if (!nsAvenueXs.includes(ax)) continue;
+        const innerSide = ax < 0 ? 1 : -1;
+        populateCommercialStrip(mats, rGen, {
+          axis: 'z', fixedCoord: ax + innerSide * 13.05, from: 150, to: 586, yaw: innerSide > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
+          crossCoords: ewCrossZs, detail: false, allowSuper: false, mode: 'retail', baseAvenueX: ax, storeyOffset,
+        });
+      }
+
+      for (const [nz, mode, bothSides] of [[-122, 'retail', false], [-198, 'yokocho', true], [-362, 'retail', true]]) {
         if (!northEwZs.includes(nz)) continue;
         for (const [xStart, xEnd] of [[-448, -196], [-168, 168], [196, 448]]) {
           populateCommercialStrip(mats, rGen, {
             axis: 'x', fixedCoord: nz - 11.8, from: xStart, to: xEnd, yaw: 0,
             crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
           });
+          if (bothSides) {
+            populateCommercialStrip(mats, rGen, {
+              axis: 'x', fixedCoord: nz + 11.8, from: xStart, to: xEnd, yaw: Math.PI,
+              crossCoords: [], detail: false, allowSuper: mode === 'retail', mode, baseAvenueZ: nz, storeyOffset,
+            });
+          }
         }
       }
     };
@@ -4020,12 +4087,12 @@ export function buildStreet(scene, {
           let rz0 = bz0;
           let rz1 = bz1;
           if (commCfg.enabled && commCfg.sideCommercial) {
-            const innerX = Math.abs(bx0) < 176 && Math.abs(bx1) < 176;
-            const midX = Math.abs(bx0) < 455 && Math.abs(bx1) < 455;
-            if ((innerX && (ewCrossZs[zi] === 232 || ewCrossZs[zi] === 526)) || (midX && (ewCrossZs[zi] === 324 || ewCrossZs[zi] === 436))) {
+            // Reserve 13.8 m commercial frontage strip along EVERY major hillside E-W avenue
+            // (`144` viaduct avenue, `232`, `324`, `436`, `526`, `594`) so residential houses stay on inner lanes.
+            if ([144, 232, 324, 436, 526].includes(ewCrossZs[zi])) {
               rz0 += 13.8;
             }
-            if ((innerX && (ewCrossZs[zi + 1] === 232 || ewCrossZs[zi + 1] === 526)) || (midX && (ewCrossZs[zi + 1] === 324 || ewCrossZs[zi + 1] === 436))) {
+            if ([232, 324, 436, 526, 594].includes(ewCrossZs[zi + 1])) {
               rz1 -= 13.8;
             }
           }
@@ -4050,8 +4117,8 @@ export function buildStreet(scene, {
     [-715, -546, -714, -538],
     [-530, -459, -538, -452],
     [-445, -380, -452, -362],
-    [-354, -205, -362, -198],
-    [-191, -140, -198, -122],
+    [-343, -216, -362, -198],
+    [-180, -140, -198, -122],
     [-114, Math.min(92, HILL.toeZ - 42), -122, ewCrossZs[0] ?? 144],
   ];
   const northXBands = [
@@ -4068,10 +4135,14 @@ export function buildStreet(scene, {
           let rx0 = bx0;
           let rx1 = bx1;
           if (commCfg.enabled && commCfg.sideCommercial) {
+            if (Math.abs(bx1 - (-468)) < 2) rx1 -= 12.5;
+            if (Math.abs(bx0 - (-452)) < 2) rx0 += 12.5;
             if (Math.abs(bx1 - (-190)) < 2) rx1 -= 12.5;
             if (Math.abs(bx0 - (-174)) < 2) rx0 += 12.5;
             if (Math.abs(bx1 - 174) < 2) rx1 -= 12.5;
             if (Math.abs(bx0 - 190) < 2) rx0 += 12.5;
+            if (Math.abs(bx1 - 452) < 2) rx1 -= 12.5;
+            if (Math.abs(bx0 - 468) < 2) rx0 += 12.5;
           }
           populateIkkodateBlock(mats, rGen, {
             x0: rx0, x1: rx1, z0: bz0, z1: rz1ForNorth(bz0, bz1),
@@ -4446,7 +4517,7 @@ export function buildStreet(scene, {
     'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
     'shopGlass', 'carGlass', 'carClearLens', 'terraceHalo',
     'houseLightBlanks', 'houseDarkBlanks', 'shikkuiBlank',
-    'commUpperLight', 'windowLitList', 'konbiniLitList',
+    'commUpperLight', 'windowLitList', 'konbiniLitList', 'shop3dInteriorWarmList', 'shop3dInteriorCoolList',
     'fasciasIzakaya', 'fasciasRamen', 'fasciasKissaten', 'fasciasPharmacy', 'fasciasBookstore',
     'shopRetails', 'norenSets', 'awnings', 'carWhite', 'carBodyInstanced', 'carPlacements', 'walkSurfaces', 'flowers', 'pickFascia',
     'lanternRed', 'lanternWarm', 'lanternAll', 'tramStationSign',

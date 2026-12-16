@@ -2081,44 +2081,47 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           m.emissiveIntensity = THREE.MathUtils.lerp(base.emissiveIntensity * baseMult, nightMult, glowFactor);
         }
       };
-      boostEmissive(streetMats.warmLamp, 0.8, 6.0);
-      boostEmissive(streetMats.terraceLampGlow, 0.08, 6.8);
+      boostEmissive(streetMats.warmLamp, 0.8, 5.5);
+      boostEmissive(streetMats.terraceLampGlow, 0.08, 6.0);
       if (streetMats.terraceHalo?.material) {
-        streetMats.terraceHalo.material.opacity = glowFactor * 0.42;
+        streetMats.terraceHalo.material.opacity = glowFactor * 0.40;
       }
-      boostEmissive(streetMats.chochinCore, 0.2, 8.5);
+      boostEmissive(streetMats.chochinCore, 0.2, 7.8);
       boostEmissive(streetMats.lanternAll, 0.0, 0.85);
-      boostEmissive(streetMats.carHeadlampOn, 0.3, 4.8);
-      boostEmissive(streetMats.carTaillampOn, 0.3, 2.6);
-      boostEmissive(streetMats.vendFace, 0.7, 2.8);
-      boostEmissive(streetMats.vendDisplaysList, 0.55, 2.35);
-      boostEmissive(streetMats.standSigns, 0.50, 1.85);
-      boostEmissive(streetMats.stationClock, 0.45, 1.95);
-      boostEmissive(streetMats.towerBeacon, 0.85, 5.2);
+      boostEmissive(streetMats.carHeadlampOn, 0.3, 4.5);
+      boostEmissive(streetMats.carTaillampOn, 0.3, 2.5);
+      boostEmissive(streetMats.vendFace, 0.65, 2.1);
+      boostEmissive(streetMats.vendDisplaysList, 0.55, 1.85);
+      boostEmissive(streetMats.standSigns, 0.50, 1.55);
+      boostEmissive(streetMats.stationClock, 0.45, 1.65);
+      boostEmissive(streetMats.towerBeacon, 0.85, 5.0);
       boostEmissive(streetMats.sleeveSigns, 0.7, 1.35);
       boostEmissive(streetMats.shotengaiBanner, 0.7, 1.3);
       boostEmissive(streetMats.sideArchBanners, 0.7, 1.3);
-      boostEmissive(streetMats.fasciasAll, 0.7, 1.25, true);
-      boostEmissive(streetMats.konbiniLitList, 0.75, 1.65);
+      boostEmissive(streetMats.fasciasAll, 0.7, 1.35, true);
+      boostEmissive(streetMats.konbiniLitList, 0.7, 1.35);
       // Osaka Dotonbori flagship louvers, marquee bulbs, stacked sign towers, rooftop billboards & festival lanterns
-      boostEmissive(streetMats.marqueeBulb, 0.6, 5.8);
-      boostEmissive(streetMats.coveWarm, 0.35, 2.45);
+      boostEmissive(streetMats.marqueeBulb, 0.6, 5.0);
+      boostEmissive(streetMats.coveWarm, 0.35, 2.0);
       boostEmissive(streetMats.fuguGlow, 0.2, 1.45);
       boostEmissive(streetMats.ohshoLantern, 0.15, 1.25);
-      boostEmissive(streetMats.dotonboriFascias, 0.65, 1.65);
-      boostEmissive(streetMats.towerSigns, 0.65, 1.75);
-      boostEmissive(streetMats.rooftopSigns, 0.65, 1.95);
-      boostEmissive(streetMats.podiumPosters, 0.65, 1.65);
+      boostEmissive(streetMats.dotonboriFascias, 0.6, 1.25);
+      boostEmissive(streetMats.towerSigns, 0.65, 1.55);
+      boostEmissive(streetMats.rooftopSigns, 0.65, 1.65);
+      boostEmissive(streetMats.podiumPosters, 0.65, 1.45);
       boostEmissive(streetMats.festivalLanterns, 0.1, 1.15);
       // Randomly lit 3D recessed residential & commercial windows + real 3D 1F shop interior fixtures at night
       boostEmissive(streetMats.windowLitList, 0, 1.85);
-      boostEmissive(streetMats.shop3dLampWarm, 0, 5.5);
-      boostEmissive(streetMats.shop3dLampAmber, 0, 5.2);
-      boostEmissive(streetMats.shop3dLampCool, 0, 6.5);
-      boostEmissive(streetMats.shop3dCoolerGlow, 0, 3.0);
+      boostEmissive(streetMats.shop3dLampWarm, 0, 4.5);
+      boostEmissive(streetMats.shop3dLampAmber, 0, 4.2);
+      boostEmissive(streetMats.shop3dLampCool, 0, 4.8);
+      boostEmissive(streetMats.shop3dCoolerGlow, 0, 1.15);
+      // Cozy bounced interior wall/ceiling glow inside 1F cafes, izakayas, ramen shops & bookstores at night
+      boostEmissive(streetMats.shop3dInteriorWarmList, 0, 0.48);
+      boostEmissive(streetMats.shop3dInteriorCoolList, 0, 0.36);
       // Distant ultra-low-poly urban sprawl & empty-plot filler night windows and streetlamps
-      boostEmissive(streetMats.distantWinLitList, 0, 2.2);
-      boostEmissive(streetMats.distantLampList, 0, 4.8);
+      boostEmissive(streetMats.distantWinLitList, 0, 2.15);
+      boostEmissive(streetMats.distantLampList, 0, 4.5);
 
       // Wet roads & plazas in rain
       for (const key of ['road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder']) {
