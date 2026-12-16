@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { buildStreet, disposeStreet, updateStreetCulling } from './share/street.js';
+import { applyDepthLayersToObject } from './share/depth-layer.js';
 import { loadCleanVehicles } from './share/japanese-buildings.js';
 import { loadMetroConsists } from './metro-train.js';
 import { createRoadTraffic } from './road-traffic.js';
@@ -258,7 +259,11 @@ const envToggleBtn = document.querySelector('#env-toggle');
 
 // ------------------------------------------------------------------ renderer (WebGPU + WebGL 2 fallback)
 beginBootStep('1/4 · 初始化 WebGPU 渲染器', 10);
-const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGPURenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  reversedDepthBuffer: true,
+});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.55;
@@ -273,72 +278,6 @@ const BASE_PIXEL_RATIO = urlParams.get('lq') === '1'
   : Math.min(window.devicePixelRatio || 1, 1.25);
 let activePixelRatio = BASE_PIXEL_RATIO;
 renderer.setPixelRatio(activePixelRatio);
-
-// Three.js r180 WebGPUBackend.copyFramebufferToTexture records copyTextureToTexture
-// into the unsubmitted frame encoder and then immediately submits generateMipmaps
-// on a separate command encoder, leaving Mip 1+ stuck on the previous frame.
-// Transmissive glass (e.g. The Stack's curtain wall) samples bicubic mip levels
-// (roughness clamped to >=0.0525 -> lod ~0.6), blending Frame N (Mip 0) with
-// Frame N-1 (Mip 1) as camera-shake ghosting whenever the view changes.
-// Flush the copy encoder BEFORE generating mipmaps so all mip levels match Frame N.
-if (renderer.backend?.isWebGPUBackend && renderer.backend.textureUtils) {
-  const backend = renderer.backend;
-  const origCopy = backend.copyFramebufferToTexture.bind(backend);
-  backend.copyFramebufferToTexture = function (texture, renderContext, rectangle) {
-    const renderContextData = this.get(renderContext);
-    if (!texture.generateMipmaps || !renderContextData?.currentPass) {
-      return origCopy(texture, renderContext, rectangle);
-    }
-
-    let sourceGPU = null;
-    if (renderContext.renderTarget) {
-      sourceGPU = texture.isDepthTexture
-        ? this.get(renderContext.depthTexture).texture
-        : this.get(renderContext.textures[0]).texture;
-    } else {
-      sourceGPU = texture.isDepthTexture
-        ? this.textureUtils.getDepthBuffer(renderContext.depth, renderContext.stencil)
-        : this.context.getCurrentTexture();
-    }
-    const destinationGPU = this.get(texture).texture;
-    if (!sourceGPU || !destinationGPU || sourceGPU.format !== destinationGPU.format) {
-      return origCopy(texture, renderContext, rectangle);
-    }
-
-    renderContextData.currentPass.end();
-    renderContextData.encoder.copyTextureToTexture(
-      { texture: sourceGPU, origin: [rectangle.x, rectangle.y, 0] },
-      { texture: destinationGPU },
-      [rectangle.z, rectangle.w],
-    );
-    this.device.queue.submit([renderContextData.encoder.finish()]);
-    this.textureUtils.generateMipmaps(texture);
-
-    const newEncoder = this.device.createCommandEncoder({
-      label: `renderContext_${renderContext.id}_postCopy`,
-    });
-    renderContextData.encoder = newEncoder;
-    const { descriptor } = renderContextData;
-    for (let i = 0; i < descriptor.colorAttachments.length; i++) {
-      descriptor.colorAttachments[i].loadOp = 'load';
-    }
-    if (renderContext.depth && descriptor.depthStencilAttachment) {
-      descriptor.depthStencilAttachment.depthLoadOp = 'load';
-    }
-    if (renderContext.stencil && descriptor.depthStencilAttachment) {
-      descriptor.depthStencilAttachment.stencilLoadOp = 'load';
-    }
-    renderContextData.currentPass = newEncoder.beginRenderPass(descriptor);
-    renderContextData.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null };
-    if (renderContext.viewport) {
-      this.updateViewport(renderContext);
-    }
-    if (renderContext.scissor) {
-      const { x, y, width, height } = renderContext.scissorValue;
-      renderContextData.currentPass.setScissorRect(x, y, width, height);
-    }
-  };
-}
 
 viewer.appendChild(renderer.domElement);
 
@@ -753,6 +692,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     const pos = resolvePlotPosition(plot, config, group.rotation.y);
     group.position.set(pos.x, groundHeightAt(plot.x, plot.z), pos.z);
     group.updateMatrixWorld(true);
+    applyDepthLayersToObject(root);
 
     const cullMeshes = [];
     const tmpBox = new THREE.Box3();

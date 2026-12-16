@@ -744,8 +744,9 @@ export class AnimePostNode extends TempNode {
     this._standMaterial.name = 'AnimePost.standMat';
   }
 
-  _getOpaqueGBufMaterial(clsKey, clsValue, side) {
-    const key = `${clsKey}|${side}`;
+  _getOpaqueGBufMaterial(clsKey, clsValue, side, srcMat = null) {
+    const po = srcMat?.polygonOffset ? `${srcMat.polygonOffsetFactor || 0}:${srcMat.polygonOffsetUnits || 0}` : '0';
+    const key = `${clsKey}|${side}|${po}`;
     let gMat = this._opaqueGBufMats.get(key);
     if (!gMat) {
       gMat = new NodeMaterial();
@@ -753,6 +754,11 @@ export class AnimePostNode extends TempNode {
       gMat.lights = false;
       gMat.fog = false;
       gMat.side = side;
+      if (srcMat?.polygonOffset) {
+        gMat.polygonOffset = true;
+        gMat.polygonOffsetFactor = srcMat.polygonOffsetFactor;
+        gMat.polygonOffsetUnits = srcMat.polygonOffsetUnits;
+      }
       gMat.fragmentNode = Fn(() => {
         const rawN = normalize(normalWorldGeometry);
         const n = frontFacing.select(rawN, rawN.negate());
@@ -777,6 +783,11 @@ export class AnimePostNode extends TempNode {
       gMat.lights = false;
       gMat.fog = false;
       gMat.side = srcMat.side;
+      if (srcMat.polygonOffset) {
+        gMat.polygonOffset = true;
+        gMat.polygonOffsetFactor = srcMat.polygonOffsetFactor;
+        gMat.polygonOffsetUnits = srcMat.polygonOffsetUnits;
+      }
       const mapTex = srcMat.map;
       const cutoff = srcMat.alphaTest > 0 ? srcMat.alphaTest : 0.45;
       gMat.fragmentNode = Fn(() => {
@@ -857,7 +868,7 @@ export class AnimePostNode extends TempNode {
     if (material.alphaTest > 0 && material.map) {
       return this._getCutoutGBufMaterial(material, clsKey, clsVal);
     }
-    return this._getOpaqueGBufMaterial(clsKey, clsVal, material.side ?? THREE.FrontSide);
+    return this._getOpaqueGBufMaterial(clsKey, clsVal, material.side ?? THREE.FrontSide, material);
   }
 
   setSize(width, height) {

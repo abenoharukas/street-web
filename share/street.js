@@ -5,6 +5,7 @@
 // All static geometry is merged per material (~65 draw calls total) for fast rendering.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyDepthLayer, resolveStaticCoplanarGeometries } from './depth-layer.js';
 import {
   PLOTS,
   HILL,
@@ -149,7 +150,7 @@ function normalizeForMerge(geomList) {
 
 class Bucket {
   constructor(material) {
-    this.material = material;
+    this.material = applyDepthLayer(material);
     this.chunkSize = _activeBucketChunkSize;
     this.maxTier = _activeBucketMaxTier;
     this.globalTier0 = _activeGlobalTier0;
@@ -241,6 +242,7 @@ class Bucket {
 
   _buildMeshFromList(geomList, targetParent, meshName, castShadow, receiveShadow, expandBox = null) {
     if (!geomList || !geomList.length) return null;
+    resolveStaticCoplanarGeometries(geomList);
     const normalized = normalizeForMerge(geomList);
     geomList.length = 0;
     const merged = mergeGeometries(normalized, false);
@@ -4323,7 +4325,7 @@ export function buildStreet(scene, {
   const grassTex = createSimulatedGrassTexture(0x2a9f41, 1);
   const ground = new THREE.Mesh(
     buildHillsideTerrainGeometry(),
-    new THREE.MeshStandardMaterial({ name: 'ground', map: grassTex, roughness: 0.94 }),
+    applyDepthLayer(new THREE.MeshStandardMaterial({ name: 'ground', map: grassTex, roughness: 0.94 })),
   );
   ground.name = 'ground';
   ground.receiveShadow = true;
