@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 8123",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "three": "^0.187.0"

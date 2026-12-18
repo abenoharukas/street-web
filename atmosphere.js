@@ -485,14 +485,16 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
             If(
               thickHere.greaterThan(0.001)
-                .and(up.greaterThanEqual(botUp.sub(0.012)))
-                .and(up.lessThanEqual(topUp.add(0.010))),
+                .and(up.greaterThanEqual(botUp.sub(0.028)))
+                .and(up.lessThanEqual(topUp.add(0.024))),
               () => {
                 const dFromTop = topUp.sub(up);
                 const dFromBot = up.sub(botUp);
-                const alpha = smoothstep(0.0, 0.0028, dFromTop)
-                  .mul(smoothstep(0.0, 0.0058, dFromBot))
-                  .mul(smoothstep(0.0, 0.008, thickHere));
+                const topFeather = mix(0.0065, 0.024, skyUniforms.uCloudDarkness);
+                const botFeather = mix(0.0110, 0.038, skyUniforms.uCloudDarkness);
+                const alpha = smoothstep(topFeather.mul(-0.25), topFeather, dFromTop)
+                  .mul(smoothstep(botFeather.mul(-0.25), botFeather, dFromBot))
+                  .mul(smoothstep(0.0, 0.014, thickHere));
                 If(alpha.greaterThan(0.002), () => {
                   const hRel = clamp(up.sub(botUp).div(max(thickHere, 0.018)), 0.0, 1.0);
                   const sunW = normalize(vec3(
@@ -518,10 +520,12 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
                     .add(skyPuffs2(cPosSun.mul(0.92).add(cw.mul(0.35))).mul(0.42));
                   const bankLit = clamp(float(0.52).add(macroN.sub(macroSun).mul(1.85)), 0.0, 1.0);
 
-                  const heightLit = smoothstep(0.05, 0.56, hRel);
-                  const illum = heightLit.mul(0.46).add(domeLit.mul(0.34)).add(bankLit.mul(0.20));
-                  const rimGlow = float(1.0).sub(smoothstep(0.001, 0.014, dFromTop))
-                    .mul(smoothstep(0.20, 0.60, hRel))
+                  // Anchor underside self-shadow (`baseOcc`) so cloud bottoms never look like flat white cutouts
+                  const heightLit = smoothstep(0.04, 0.66, hRel);
+                  const baseOcc = mix(0.22, 1.0, smoothstep(0.0, 0.42, hRel));
+                  const illum = heightLit.mul(0.50).add(domeLit.mul(0.30).add(bankLit.mul(0.20)).mul(baseOcc));
+                  const rimGlow = float(1.0).sub(smoothstep(0.001, 0.018, max(dFromTop, 0.0)))
+                    .mul(smoothstep(0.28, 0.68, hRel))
                     .mul(float(0.35).add(domeLit.mul(0.65)));
                   out.assign(vec4(illum, rimGlow, hRel, alpha));
                 });
@@ -585,7 +589,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         rawMound.mul(1.32),
       );
       const field = moundCore.add(cauliDisp);
-      const alpha = smoothstep(0.0, 0.0085, field);
+      const domeFeather = mix(0.018, 0.058, skyUniforms.uCloudDarkness);
+      const alpha = smoothstep(-0.008, domeFeather, field);
       If(alpha.greaterThan(0.002), () => {
         const sunWXZ = vec2(
           sunXZ.x.mul(cs).sub(sunXZ.y.mul(sn)),
@@ -677,11 +682,11 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         ),
       );
       const duskViolet = mix(
-        vec3(0.18, 0.10, 0.42),
-        vec3(0.03, 0.06, 0.20),
+        vec3(0.08, 0.15, 0.46),
+        vec3(0.02, 0.06, 0.24),
         smoothstep(0.15, 0.85, hCurve),
       );
-      color.addAssign(duskViolet.mul(afterglow.mul(0.34).add(nightSkyT.mul(0.22))));
+      color.addAssign(duskViolet.mul(afterglow.mul(0.32).add(nightSkyT.mul(0.24))));
       color.mulAssign(float(1.0).add(brushGrain.mul(0.026)));
     });
 
@@ -745,36 +750,47 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         const moonDot = max(dot(direction, moonNorm), 0.0);
         const lunarRim = pow(moonDot, 5.0).mul(skyUniforms.uMoonVisibility);
 
+        const duskGlow = clamp(fireStrength.add(afterglow.mul(0.65)), 0.0, 1.0);
         const gRimDay = mix(
-          vec3(1.14, 1.11, 1.05),
-          skyUniforms.uFireCloudGold.mul(1.34).add(vec3(0.22, 0.10, 0.03)),
-          fireStrength,
+          vec3(1.10, 1.09, 1.06),
+          skyUniforms.uFireCloudGold.mul(1.52).add(vec3(0.32, 0.12, 0.04)),
+          duskGlow,
         );
         const gLitDay = mix(
-          vec3(0.97, 0.98, 1.01),
-          mix(skyUniforms.uFireCloudColor.mul(1.10), skyUniforms.uFireCloudGold.mul(1.15), 0.58),
-          fireStrength,
+          vec3(0.92, 0.95, 1.00),
+          mix(skyUniforms.uFireCloudColor.mul(1.16), skyUniforms.uFireCloudGold.mul(1.18), 0.54),
+          duskGlow,
         );
         const gMidDay = mix(
-          vec3(0.62, 0.77, 0.97),
-          mix(skyUniforms.uRoseColor.mul(0.94), vec3(0.44, 0.36, 0.66), 0.44),
-          fireStrength,
+          vec3(0.48, 0.64, 0.88),
+          mix(skyUniforms.uRoseColor.mul(0.86), vec3(0.30, 0.24, 0.50), 0.52),
+          duskGlow,
         );
         const gShdDay = mix(
-          vec3(0.38, 0.55, 0.85),
-          vec3(0.23, 0.23, 0.50),
-          clamp(fireStrength.add(afterglow.mul(0.35)), 0.0, 1.0),
+          vec3(0.24, 0.37, 0.64),
+          vec3(0.11, 0.12, 0.30),
+          duskGlow,
         );
 
-        const gRim = mix(gRimDay, vec3(0.34, 0.44, 0.72).add(vec3(0.22, 0.26, 0.34).mul(lunarRim)), nightSkyT.mul(0.86));
-        const gLit = mix(gLitDay, vec3(0.22, 0.30, 0.55), nightSkyT.mul(0.86));
-        const gMid = mix(gMidDay, vec3(0.12, 0.18, 0.38), nightSkyT.mul(0.88));
-        const gShd = mix(gShdDay, vec3(0.06, 0.10, 0.24), nightSkyT.mul(0.90));
+        const gRim = mix(gRimDay, vec3(0.30, 0.40, 0.68).add(vec3(0.22, 0.26, 0.34).mul(lunarRim)), nightSkyT.mul(0.88));
+        const gLit = mix(gLitDay, vec3(0.18, 0.25, 0.48), nightSkyT.mul(0.88));
+        const gMid = mix(gMidDay, vec3(0.09, 0.14, 0.30), nightSkyT.mul(0.90));
+        const gShd = mix(gShdDay, vec3(0.04, 0.07, 0.18), nightSkyT.mul(0.92));
 
+        // Distinct hand-painted Shinkai / Ghibli cloud brushwork bands + volumetric underside occlusion
         const shadeGhibliCloud = (cIllum, cRim) => {
-          const c0 = mix(gShd, gMid, smoothstep(0.25, 0.36, cIllum));
-          const c1 = mix(c0, gLit, smoothstep(0.45, 0.56, cIllum));
-          return mix(c1, gRim, smoothstep(0.72, 0.84, cIllum.add(cRim.mul(0.36))));
+          const step1 = smoothstep(0.20, 0.29, cIllum);
+          const step2 = smoothstep(0.46, 0.56, cIllum);
+          const step3 = smoothstep(0.70, 0.80, cIllum.add(cRim.mul(0.38)));
+          const celBank = mix(mix(gShd, gMid, step1), gLit, step2);
+          const celFinal = mix(celBank, gRim, step3);
+
+          const softScatter = smoothstep(0.10, 0.54, cIllum);
+          const litBody = smoothstep(0.36, 0.82, cIllum);
+          const silver = pow(clamp(cIllum.mul(0.76).add(cRim.mul(0.44)), 0.0, 1.35), 2.2);
+          const volFinal = mix(mix(gShd, gMid, softScatter), gLit, litBody).add(gRim.mul(silver.mul(0.50)));
+
+          return mix(volFinal, celFinal, float(0.62).sub(cloudDarkness.mul(0.22)));
         };
 
         // Layer 0: Sparse high-altitude translucent cirrus brush sweeps (巻雲)
@@ -803,14 +819,22 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         const horizonVis = smoothstep(0.006, 0.024, up);
         const sunForward = pow(sunDot, 4.0);
 
+        // Preserve warm peach-apricot sunset/blue-hour cloud breaks even during rain (like After Rain dusk clouds!)
+        const duskBreak = clamp(fireStrength.mul(0.75).add(afterglow.mul(0.68)), 0.0, 0.88);
+        const effRainFlatten = cloudDarkness.mul(float(0.36).mul(float(1.0).sub(duskBreak.mul(0.65))));
+        const rainCloudTint = mix(
+          mix(vec3(0.12, 0.19, 0.36), vec3(0.32, 0.20, 0.34), duskBreak),
+          vec3(0.05, 0.09, 0.22),
+          nightSkyT,
+        );
         // Layer 1: Far Horizon Cumulus Range
         const farThresh = mix(0.47, 0.19, cloudCover);
         const farC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.018, 0.118, 14.2, farThresh, uTime.mul(0.0025), vec3(3.7, 1.2, -5.4));
         If(farC.w.greaterThan(0.002), () => {
           const fCol = mix(
-            mix(shadeGhibliCloud(farC.x.add(sunForward.mul(0.20)), farC.y), vec3(0.20, 0.25, 0.40), cloudDarkness.mul(0.74)),
+            mix(shadeGhibliCloud(farC.x.add(sunForward.mul(0.20)), farC.y), rainCloudTint, effRainFlatten),
             bgSky,
-            float(0.46).mul(float(1.0).sub(cloudDarkness.mul(0.5))),
+            float(0.42).mul(float(1.0).sub(cloudDarkness.mul(0.42))),
           );
           const fA = farC.w.mul(horizonVis).mul(0.94);
           color.assign(mix(color, fCol, fA));
@@ -818,17 +842,22 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         });
 
         // Layer 2: Mid-Distance Horizon Hero Cumulus & Congestus Towers (入道雲)
+        const rainBounceDamp = float(1.0).sub(cloudDarkness.mul(0.80));
         const midThresh = mix(0.49, 0.21, cloudCover);
         const midC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.068, 0.255, 7.8, midThresh, uTime.mul(0.0045).add(0.4), vec3(-6.3, 4.1, 8.7));
         If(midC.w.greaterThan(0.002), () => {
-          const underBounce = float(1.0).sub(smoothstep(0.0, 0.26, midC.z)).mul(afterglow.mul(0.38)).mul(float(0.35).add(azimRaw.mul(0.65)));
-          const mLit = shadeGhibliCloud(midC.x.add(sunForward.mul(0.22)), midC.y).add(skyUniforms.uGlowColor.mul(underBounce));
+          const underBounce = smoothstep(0.03, 0.24, midC.z)
+            .mul(float(1.0).sub(smoothstep(0.24, 0.56, midC.z)))
+            .mul(afterglow.mul(0.46))
+            .mul(pow(azimRaw, 1.8))
+            .mul(rainBounceDamp);
+          const mLit = shadeGhibliCloud(midC.x.add(sunForward.mul(0.24)), midC.y).add(skyUniforms.uGlowColor.mul(underBounce));
           const mCol = mix(
-            mix(mLit, vec3(0.20, 0.25, 0.40), cloudDarkness.mul(0.74)),
+            mix(mLit, rainCloudTint, effRainFlatten),
             bgSky,
-            float(0.12).mul(float(1.0).sub(cloudDarkness.mul(0.5))),
+            float(0.14).mul(float(1.0).sub(cloudDarkness.mul(0.35))),
           );
-          const mA = midC.w.mul(horizonVis).mul(0.98);
+          const mA = midC.w.mul(horizonVis).mul(0.96);
           color.assign(mix(color, mCol, mA));
           cloudCoverage.assign(max(cloudCoverage, mA));
         });
@@ -837,13 +866,17 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         const upThresh = mix(0.55, 0.24, cloudCover);
         const upC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.192, 0.205, 6.3, upThresh, uTime.mul(0.006).add(1.9), vec3(9.1, -5.7, 3.2));
         If(upC.w.greaterThan(0.002), () => {
-          const underBounce = float(1.0).sub(smoothstep(0.0, 0.26, upC.z)).mul(afterglow.mul(0.28)).mul(float(0.35).add(azimRaw.mul(0.65)));
+          const underBounce = smoothstep(0.03, 0.24, upC.z)
+            .mul(float(1.0).sub(smoothstep(0.24, 0.56, upC.z)))
+            .mul(afterglow.mul(0.34))
+            .mul(pow(azimRaw, 1.8))
+            .mul(rainBounceDamp);
           const uCol = mix(
-            shadeGhibliCloud(upC.x.add(sunForward.mul(0.22)), upC.y).add(skyUniforms.uGlowColor.mul(underBounce)),
-            vec3(0.20, 0.25, 0.40),
-            cloudDarkness.mul(0.74),
+            shadeGhibliCloud(upC.x.add(sunForward.mul(0.24)), upC.y).add(skyUniforms.uGlowColor.mul(underBounce)),
+            rainCloudTint,
+            effRainFlatten,
           );
-          const uA = upC.w.mul(0.97);
+          const uA = upC.w.mul(0.95);
           color.assign(mix(color, uCol, uA));
           cloudCoverage.assign(max(cloudCoverage, uA));
         });
@@ -858,7 +891,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           );
           If(secC.w.greaterThan(0.002), () => {
             const sCol = mix(
-              mix(shadeGhibliCloud(secC.x.add(sunForward.mul(0.16)), secC.y), vec3(0.20, 0.25, 0.40), cloudDarkness.mul(0.74)),
+              mix(shadeGhibliCloud(secC.x.add(sunForward.mul(0.16)), secC.y), rainCloudTint, effRainFlatten.mul(1.15)),
               bgSky,
               float(0.05).mul(float(1.0).sub(cloudDarkness.mul(0.5))),
             );
@@ -964,15 +997,16 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   sunLight.castShadow = true;
   sunLight.shadow.autoUpdate = false;
   sunLight.shadow.needsUpdate = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.left = -460;
-  sunLight.shadow.camera.right = 460;
-  sunLight.shadow.camera.top = 450;
-  sunLight.shadow.camera.bottom = -450;
+  sunLight.shadow.mapSize.set(4096, 4096);
+  sunLight.shadow.camera.left = -330;
+  sunLight.shadow.camera.right = 330;
+  sunLight.shadow.camera.top = 330;
+  sunLight.shadow.camera.bottom = -330;
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 4200;
-  sunLight.shadow.bias = -0.00028;
-  sunLight.shadow.normalBias = 0.14;
+  sunLight.shadow.camera.far = 2600;
+  sunLight.shadow.radius = 2.6;
+  sunLight.shadow.bias = -0.00036;
+  sunLight.shadow.normalBias = 0.18;
   sunLight.target.position.set(0, 32, 285);
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -1646,6 +1680,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   const _lampAim = new THREE.Vector3();
   const _lampFocus = new THREE.Vector3();
   let currentGlowFactor = 0;
+  let currentWetness = 0;
 
   function registerLampSpots(spots) {
     allLampSpots = Array.isArray(spots) ? spots : [];
@@ -1738,13 +1773,17 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   const BOX_H = 72;
   const BOX_D = 130;
 
-  // Rain streaks
+  // Rain streaks (randomized 3D positions + per-drop speed, length & slant jitter)
   const RAIN_COUNT = 2400;
   const rainSeeds = new Float32Array(RAIN_COUNT * 3);
+  const rainMeta = new Float32Array(RAIN_COUNT * 3);
   for (let i = 0; i < RAIN_COUNT; i++) {
     rainSeeds[i * 3] = (Math.random() - 0.5) * BOX_W;
     rainSeeds[i * 3 + 1] = Math.random() * BOX_H;
     rainSeeds[i * 3 + 2] = (Math.random() - 0.5) * BOX_D;
+    rainMeta[i * 3] = 0.68 + Math.random() * 0.72;     // speed multiplier
+    rainMeta[i * 3 + 1] = 0.65 + Math.random() * 1.15; // streak length (m)
+    rainMeta[i * 3 + 2] = (Math.random() - 0.5) * 0.14; // z slant jitter
   }
   const rainPositions = new Float32Array(RAIN_COUNT * 6);
   const rainGeo = new THREE.BufferGeometry();
@@ -1938,7 +1977,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       fogNear = 240 - 90 * inten;
       fogFar = 1650 - 550 * inten;
       wetness = 0.65 + 0.35 * inten;
-      exposureBoost = 1.08;
+      exposureBoost = 0.98;
     } else if (w === 'snow') {
       cloudCover = 0.78 + 0.16 * inten;
       cloudDarkness = 0.22 + 0.12 * inten;
@@ -2059,6 +2098,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     const urbanSchedule = Math.max(morningFade, eveningRamp);
     const glowFactor = Math.max(urbanSchedule, (w === 'rain' || w === 'fog') ? 0.38 * inten : 0);
     currentGlowFactor = glowFactor;
+    currentWetness = wetness;
     if (glowFactor <= 0.04) {
       for (const pt of nightLights) pt.intensity = 0;
     } else {
@@ -2081,15 +2121,15 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           m.emissiveIntensity = THREE.MathUtils.lerp(base.emissiveIntensity * baseMult, nightMult, glowFactor);
         }
       };
-      boostEmissive(streetMats.warmLamp, 0.8, 5.5);
-      boostEmissive(streetMats.terraceLampGlow, 0.08, 6.0);
+      boostEmissive(streetMats.warmLamp, 0.0, 5.0);
+      boostEmissive(streetMats.terraceLampGlow, 0.0, 5.2);
       if (streetMats.terraceHalo?.material) {
-        streetMats.terraceHalo.material.opacity = glowFactor * 0.40;
+        streetMats.terraceHalo.material.opacity = glowFactor * 0.34;
       }
-      boostEmissive(streetMats.chochinCore, 0.2, 7.8);
-      boostEmissive(streetMats.lanternAll, 0.0, 0.85);
-      boostEmissive(streetMats.carHeadlampOn, 0.3, 4.5);
-      boostEmissive(streetMats.carTaillampOn, 0.3, 2.5);
+      boostEmissive(streetMats.chochinCore, 0.0, 6.8);
+      boostEmissive(streetMats.lanternAll, 0.0, 0.80);
+      boostEmissive(streetMats.carHeadlampOn, 0.0, 4.8);
+      boostEmissive(streetMats.carTaillampOn, 0.0, 4.2);
       boostEmissive(streetMats.vendFace, 0.65, 2.1);
       boostEmissive(streetMats.vendDisplaysList, 0.55, 1.85);
       boostEmissive(streetMats.standSigns, 0.50, 1.55);
@@ -2101,7 +2141,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       boostEmissive(streetMats.fasciasAll, 0.7, 1.35, true);
       boostEmissive(streetMats.konbiniLitList, 0.7, 1.35);
       // Osaka Dotonbori flagship louvers, marquee bulbs, stacked sign towers, rooftop billboards & festival lanterns
-      boostEmissive(streetMats.marqueeBulb, 0.6, 5.0);
+      boostEmissive(streetMats.marqueeBulb, 0.0, 5.0);
       boostEmissive(streetMats.coveWarm, 0.35, 2.0);
       boostEmissive(streetMats.fuguGlow, 0.2, 1.45);
       boostEmissive(streetMats.ohshoLantern, 0.15, 1.25);
@@ -2111,7 +2151,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       boostEmissive(streetMats.podiumPosters, 0.65, 1.45);
       boostEmissive(streetMats.festivalLanterns, 0.1, 1.15);
       // Randomly lit 3D recessed residential & commercial windows + real 3D 1F shop interior fixtures at night
-      boostEmissive(streetMats.windowLitList, 0, 1.85);
+      boostEmissive(streetMats.windowLitList, 0, 1.55);
       boostEmissive(streetMats.shop3dLampWarm, 0, 4.5);
       boostEmissive(streetMats.shop3dLampAmber, 0, 4.2);
       boostEmissive(streetMats.shop3dLampCool, 0, 4.8);
@@ -2123,18 +2163,19 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       boostEmissive(streetMats.distantWinLitList, 0, 0.48);
       boostEmissive(streetMats.distantLampList, 0, 2.2);
 
-      // Wet roads & plazas in rain
+      // Wet roads & plazas in rain: water is dielectric (low metalness F0 ~ 0.02-0.04, never chrome 0.28!)
+      // so porous damp asphalt stays dark charcoal (~0.16-0.24) while stretching warm PointLight lamp ribbons!
       for (const key of ['road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder']) {
         const m = streetMats[key]?.material;
         const base = materialBaselines.get(m);
         if (!m || !base) continue;
-        m.roughness = THREE.MathUtils.lerp(base.roughness, 0.14, wetness);
-        m.metalness = THREE.MathUtils.lerp(base.metalness, 0.28, wetness);
-        m.envMapIntensity = THREE.MathUtils.lerp(base.envMapIntensity, 2.1, wetness);
+        m.roughness = THREE.MathUtils.lerp(base.roughness, 0.34, wetness);
+        m.metalness = THREE.MathUtils.lerp(base.metalness, 0.02, wetness);
+        m.envMapIntensity = THREE.MathUtils.lerp(base.envMapIntensity, 0.52, wetness);
         if (snowCover > 0) {
           m.color.copy(base.color).lerp(new THREE.Color('#dde5ee'), snowCover * 0.42);
         } else if (wetness > 0) {
-          m.color.copy(base.color).multiplyScalar(1.0 - wetness * 0.28);
+          m.color.copy(base.color).multiplyScalar(1.0 - wetness * 0.48);
         } else {
           m.color.copy(base.color);
         }
@@ -2304,22 +2345,25 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     const cz = camera.position.z;
 
     if (rainMesh.visible) {
-      const fallSpeed = 38 + 18 * state.intensity;
-      const windX = 3.5 * state.intensity;
+      const baseFallSpeed = 38 + 18 * state.intensity;
+      const windX = 3.2 * state.intensity;
       const t = now * 0.001;
       const pos = rainPositions;
       for (let i = 0; i < RAIN_COUNT; i++) {
         const s3 = i * 3;
-        const rx = (((rainSeeds[s3] + windX * t - cx) % BOX_W) + BOX_W * 1.5) % BOX_W - BOX_W * 0.5 + cx;
-        const ry = (((rainSeeds[s3 + 1] - fallSpeed * t - cy) % BOX_H) + BOX_H * 1.5) % BOX_H - BOX_H * 0.5 + cy;
+        const spd = baseFallSpeed * rainMeta[s3];
+        const len = rainMeta[s3 + 1];
+        const zJitter = rainMeta[s3 + 2];
+        const rx = (((rainSeeds[s3] + windX * rainMeta[s3] * t - cx) % BOX_W) + BOX_W * 1.5) % BOX_W - BOX_W * 0.5 + cx;
+        const ry = (((rainSeeds[s3 + 1] - spd * t - cy) % BOX_H) + BOX_H * 1.5) % BOX_H - BOX_H * 0.5 + cy;
         const rz = (((rainSeeds[s3 + 2] - cz) % BOX_D) + BOX_D * 1.5) % BOX_D - BOX_D * 0.5 + cz;
         const p6 = i * 6;
         pos[p6] = rx;
         pos[p6 + 1] = ry;
         pos[p6 + 2] = rz;
-        pos[p6 + 3] = rx - 0.18 * state.intensity;
-        pos[p6 + 4] = ry + 1.55;
-        pos[p6 + 5] = rz;
+        pos[p6 + 3] = rx - (0.09 + 0.11 * rainMeta[s3]) * state.intensity;
+        pos[p6 + 4] = ry + len;
+        pos[p6 + 5] = rz + zJitter;
       }
       rainGeo.attributes.position.needsUpdate = true;
     }
@@ -2357,6 +2401,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     },
     getGlowFactor() {
       return currentGlowFactor;
+    },
+    getWetness() {
+      return currentWetness;
     },
     setTime(hour, { forceEnv = true, interactive = false } = {}) {
       state.hour = ((hour % 24) + 24) % 24;

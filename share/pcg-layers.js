@@ -1864,7 +1864,7 @@ function buildStreetCorridorLayer(mats, rnd, layer, spec, lampSpots) {
     tileL: isPedestrianPaver ? 3.2 : 0,
     followCrossTerrain: !isPedestrianPaver,
   });
-  if (roadGeo) (isPedestrianPaver ? (mats.promenadePaver ?? mats.road) : mats.road).add(roadGeo);
+  if (roadGeo) mats.road.add(roadGeo);
 
   if (walkW >= 0.6) {
     for (const side of [-1, 1]) {
@@ -1878,7 +1878,7 @@ function buildStreetCorridorLayer(mats, rnd, layer, spec, lampSpots) {
         tileL: isPedestrianPaver ? 2.6 : 0,
         followCrossTerrain: true,
       });
-      if (swGeo) (isPedestrianPaver ? (mats.promenadePaver ?? mats.sidewalk) : mats.sidewalk).add(swGeo);
+      if (swGeo) mats.sidewalk.add(swGeo);
 
       const curbGeo = extrudePathRibbon(samples, 0, totalLength, {
         stepLen: 3.5,

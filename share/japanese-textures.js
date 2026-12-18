@@ -721,6 +721,14 @@ export function createShopFasciaSignSet({ bg, fg, text, sub = '', border = '#2c2
   // Exact 6:1 aspect ratio matching 3D fascia signBox(signW, signW / 6, ...) so every CJK glyph stays 1:1.
   const W = 864;
   const H = 144;
+  const hexLuma = (hex) => {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h[0] + h[0] + h[1] + h[1] + h[2] + h[2] : h;
+    const n = parseInt(full, 16) || 0;
+    return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  };
+  const darkInkOnLightPanel = hexLuma(fg) < hexLuma(bg);
+
   const draw = (g, w, h, isMask) => {
     if (isMask && !backlit) {
       // Wood-carved traditional sign: externally lit by streetlamps/lanterns, minimal self-glow
@@ -733,14 +741,25 @@ export function createShopFasciaSignSet({ bg, fg, text, sub = '', border = '#2c2
     g.fillRect(0, 0, w, h);
 
     if (isMask) {
-      // Subtle internal fluorescent tube falloff on background + crisp glowing text
-      const bgGrad = g.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, w * 0.55);
-      bgGrad.addColorStop(0, bg);
-      bgGrad.addColorStop(1, '#121212');
-      g.fillStyle = bgGrad;
-      g.globalAlpha = 0.35;
-      g.fillRect(12, 12, w - 24, h - 24);
-      g.globalAlpha = 1;
+      if (darkInkOnLightPanel) {
+        // Light acrylic lightbox panel glows warmly from behind while dark vinyl kanji blocks backlight
+        const bgGrad = g.createRadialGradient(w / 2, h / 2, 24, w / 2, h / 2, w * 0.56);
+        bgGrad.addColorStop(0, bg);
+        bgGrad.addColorStop(1, '#8c8476');
+        g.fillStyle = bgGrad;
+        g.globalAlpha = 0.72;
+        g.fillRect(12, 12, w - 24, h - 24);
+        g.globalAlpha = 1;
+      } else {
+        // Subtle internal fluorescent tube falloff on dark background + crisp glowing light text
+        const bgGrad = g.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, w * 0.55);
+        bgGrad.addColorStop(0, bg);
+        bgGrad.addColorStop(1, '#121212');
+        g.fillStyle = bgGrad;
+        g.globalAlpha = 0.35;
+        g.fillRect(12, 12, w - 24, h - 24);
+        g.globalAlpha = 1;
+      }
     } else {
       g.fillStyle = bg;
       g.fillRect(10, 10, w - 20, h - 20);
@@ -749,14 +768,14 @@ export function createShopFasciaSignSet({ bg, fg, text, sub = '', border = '#2c2
       g.strokeRect(16, 16, w - 32, h - 32);
     }
 
-    g.fillStyle = isMask ? '#fffaf0' : fg;
+    g.fillStyle = isMask ? (darkInkOnLightPanel ? '#050706' : '#fffaf0') : fg;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     setFittedFont(g, text, w - 76, 62, '"Hiragino Mincho ProN", "Hiragino Kaku Gothic ProN", "Yu Gothic", serif', 'bold');
     g.fillText(text, w / 2, sub ? h * 0.43 : h * 0.52);
 
     if (sub) {
-      g.fillStyle = isMask ? '#d8d2c5' : fg;
+      g.fillStyle = isMask ? (darkInkOnLightPanel ? '#080b09' : '#d8d2c5') : fg;
       setFittedFont(g, sub, w - 96, 22, '"Hiragino Kaku Gothic ProN", sans-serif', 'bold');
       g.fillText(sub, w / 2, h * 0.80);
     }
@@ -1964,66 +1983,27 @@ export function createPromenadePaverPBR() {
   const img = ctx.createImageData(S, S);
   const data = img.data;
 
-  const M = 16;
+  // Clean fine-aggregate honed architectural concrete/asphalt surface (zero diamond/herringbone grid)
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      const u = x + y;
-      const v = x - y + 512;
-      const iu = Math.floor(u / M);
-      const iv = Math.floor(v / M);
-      const fu = u - iu * M;
-      const fv = v - iv * M;
-
-      const parity = ((iu + iv) & 1);
-      let brickIdA, brickIdB, distEdge;
-      if (parity === 0) {
-        const pairBase = iu - (iu & 1);
-        brickIdA = pairBase * 131 + iv * 17;
-        brickIdB = iv * 53 + pairBase;
-        const localU = (u - pairBase * M);
-        const dU = Math.min(localU, 2 * M - localU);
-        const dV = Math.min(fv, M - fv);
-        distEdge = Math.min(dU, dV);
-      } else {
-        const pairBase = iv - (iv & 1);
-        brickIdA = iu * 97 + pairBase * 29;
-        brickIdB = pairBase * 71 + iu;
-        const localV = (v - pairBase * M);
-        const dV = Math.min(localV, 2 * M - localV);
-        const dU = Math.min(fu, M - fu);
-        distEdge = Math.min(dU, dV);
-      }
-
       const idx = y * S + x;
       const p4 = idx * 4;
-      const isJoint = distEdge < 1.2;
-      const chamfer = Math.min(1.0, Math.max(0.0, (distEdge - 0.8) / 1.8));
-      const blockTone = (hash2(brickIdA, brickIdB, 1201) - 0.5) * 20;
-      const warmTint = (hash2(brickIdB, brickIdA, 1213) - 0.5) * 6;
-      const speckle = (hash2(x, y, 1223) - 0.5) * 9 + (hash2(x >> 1, y >> 1, 1229) - 0.5) * 6;
-
-      if (isJoint) {
-        data[p4] = 44;
-        data[p4 + 1] = 43;
-        data[p4 + 2] = 41;
-        data[p4 + 3] = 255;
-        hField[idx] = 0.14;
-        rField[idx] = 0.94;
-      } else {
-        const base = 98 + blockTone + speckle;
-        data[p4] = Math.max(48, Math.min(158, Math.round(base + warmTint)));
-        data[p4 + 1] = Math.max(48, Math.min(156, Math.round(base + warmTint * 0.4)));
-        data[p4 + 2] = Math.max(50, Math.min(160, Math.round(base - warmTint * 0.5 + 2)));
-        data[p4 + 3] = 255;
-        hField[idx] = 0.25 + chamfer * 0.65 + speckle * 0.006;
-        rField[idx] = Math.max(0.36, Math.min(0.78, 0.54 - blockTone * 0.004 + (hash2(x >> 1, y >> 1, 1237) - 0.5) * 0.08));
-      }
+      const macro = (hash2(x >> 3, y >> 3, 1201) - 0.5) * 7;
+      const med = (hash2(x >> 1, y >> 1, 1217) - 0.5) * 8;
+      const fine = (hash2(x, y, 1223) - 0.5) * 9;
+      const base = 112 + macro + med + fine;
+      data[p4] = Math.max(72, Math.min(148, Math.round(base)));
+      data[p4 + 1] = Math.max(72, Math.min(148, Math.round(base - 1)));
+      data[p4 + 2] = Math.max(74, Math.min(150, Math.round(base + 1)));
+      data[p4 + 3] = 255;
+      hField[idx] = 0.5 + (med + fine) * 0.012;
+      rField[idx] = Math.max(0.62, Math.min(0.88, 0.78 - macro * 0.008));
     }
   }
 
   ctx.putImageData(img, 0, 0);
   const map = finalizeTexture(canvas, { repeat: true, srgb: true });
-  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 2.3, repeat: true });
+  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 0.85, repeat: true });
   return { map, normalMap, roughnessMap };
 }
 

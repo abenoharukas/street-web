@@ -29,23 +29,23 @@ function loadCleanVehicleGLB(relPath) {
       url,
       (gltf) => {
         gltf.scene.updateMatrixWorld(true);
-        const parts = {};
+        const parts = [];
         gltf.scene.traverse((obj) => {
           if (!obj.isMesh || !obj.geometry) return;
-          const partName = obj.name || obj.parent?.name;
-          if (!partName) return;
+          const partName = obj.name || obj.parent?.name || `part_${parts.length}`;
           const geo = obj.geometry.clone();
           // De-quantize Meshopt/KHR_mesh_quantization Int16 attributes to Float32 before applying
           // obj.matrixWorld (which carries the KHR_mesh_quantization scale & translation).
-          for (const attrName of ['position', 'normal', 'uv']) {
+          for (const attrName of Object.keys(geo.attributes)) {
             const attr = geo.attributes[attrName];
             if (attr && (attr.isInterleavedBufferAttribute || attr.normalized || !(attr.array instanceof Float32Array))) {
               const itemSize = attr.itemSize;
               const f32 = new Float32Array(attr.count * itemSize);
               for (let i = 0; i < attr.count; i++) {
                 f32[i * itemSize] = attr.getX(i);
-                f32[i * itemSize + 1] = attr.getY(i);
-                if (itemSize === 3) f32[i * 3 + 2] = attr.getZ(i);
+                if (itemSize >= 2) f32[i * itemSize + 1] = attr.getY(i);
+                if (itemSize >= 3) f32[i * itemSize + 2] = attr.getZ(i);
+                if (itemSize >= 4) f32[i * itemSize + 3] = attr.getW(i);
               }
               geo.setAttribute(attrName, new THREE.BufferAttribute(f32, itemSize));
             }
@@ -54,9 +54,13 @@ function loadCleanVehicleGLB(relPath) {
           ensureIndexedClean(geo);
           geo.computeBoundingBox();
           geo.computeBoundingSphere();
-          parts[partName] = geo;
+          parts.push({
+            name: partName,
+            geo,
+            mat: obj.material,
+          });
         });
-        resolve(parts.body ? parts : null);
+        resolve(parts.length > 0 ? { parts } : null);
       },
       undefined,
       () => resolve(null),
@@ -1090,11 +1094,19 @@ function addWindowAssembly(lot, mats, rnd, {
   // 1. Clean recessed large-pane glass (flush architectural look, no protruding window eaves/sills)
   emitGlassPanes(0.010);
 
-  // 2. Slim 4-sided flush aluminum perimeter frame (アルミサッシ)
+  // 2. Slim 4-sided flush aluminum perimeter frame (アルミサッシ) + protruding drip sill (水切り)
   sub.addBox(fMat, w, ft, jambDepth, 0, h * 0.5 - ft * 0.5, jambDepth * 0.5);
   sub.addBox(fMat, w, ft, jambDepth, 0, -h * 0.5 + ft * 0.5, jambDepth * 0.5);
   sub.addBox(fMat, ft, h - ft * 2, jambDepth, -w * 0.5 + ft * 0.5, 0, jambDepth * 0.5);
   sub.addBox(fMat, ft, h - ft * 2, jambDepth, w * 0.5 - ft * 0.5, 0, jambDepth * 0.5);
+  if (style !== 'slit') {
+    sub.addBox(fMat, w + 0.055, 0.026, 0.078, 0, -h * 0.5 + 0.008, 0.039);
+  }
+  if (hasShutter) {
+    // Protruding Japanese roll-up storm shutter housing (シャッターボックス) + bottom guide lip
+    sub.addBox(fMat, w + 0.04, 0.145, 0.112, 0, h * 0.5 + 0.072, 0.056);
+    sub.addBox(mats.silverMetal ?? fMat, w + 0.02, 0.020, 0.120, 0, h * 0.5 + 0.005, 0.060);
+  }
 
   // 3. Minimal slim vertical mullions aligned exactly with large plate-glass bay dividers
   if (style === 'koshido') {
@@ -2305,7 +2317,7 @@ export function buildKeiCarInstances(parent, mats, {
       const h = Math.abs((Math.round(p.x * 13) * 73856093) ^ (Math.round(p.z * 17) * 19349663));
       const modelKey = pool[h % pool.length];
       const proto = vehiclesProto[modelKey];
-      if (!proto) continue;
+      if (!proto?.parts?.length) continue;
 
       _euler.set(p.pitch || 0, p.yaw, p.roll || 0, 'YXZ');
       _quat.setFromEuler(_euler);
@@ -2315,40 +2327,13 @@ export function buildKeiCarInstances(parent, mats, {
       _mat4.toArray(matElems);
       const rec = { x: p.x, y: p.y, z: p.z, matElems };
 
-      const bodyMat = modelKey === 'century' ? matOf(mats.darkMetal ?? p.bodyBucket) : matOf(p.bodyBucket);
-      const headMat = headOnMat;
-      const tailMat = tailOnMat;
-
-      // Exact untouched *_clean.glb parts & exact original materials
-      pushInst(1, `${modelKey}_body_${bodyMat.uuid}`, proto.body, bodyMat, true, true, rec);
-      if (proto.lowerCladding) {
-        pushInst(1, `${modelKey}_cladding`, proto.lowerCladding, silverMat, false, true, rec);
-      }
-      pushInst(1, `${modelKey}_glass`, proto.glass, glassMat, false, false, rec);
-      pushInst(1, `${modelKey}_trim`, proto.trimBlack, trimBlackMat, false, true, rec);
-      pushInst(1, `${modelKey}_under`, proto.undercarriage, underMat, false, true, rec);
-      pushInst(1, `${modelKey}_head`, proto.headlamp, headMat, false, true, rec);
-      pushInst(1, `${modelKey}_tail`, proto.taillamp, tailMat, false, true, rec);
-      pushInst(1, `${modelKey}_tire`, proto.wheelTire, tireMat, false, true, rec);
-      if (proto.wheelWhite) {
-        pushInst(1, `${modelKey}_wheel_white`, proto.wheelWhite, wheelWhiteMat, false, true, rec);
-      }
-      pushInst(1, `${modelKey}_rim`, proto.wheelRim, silverMat, false, true, rec);
-
-      if (p.withWheels) {
-        const plateMat = (modelKey === 'r32' || modelKey === 'fc3s' || modelKey === 'century')
-          ? plateWhiteMat
-          : ((p.isVan && p.isDriving) ? plateBlackMat : plateYellowMat);
-        const pBackGeo = proto.plateBacking ?? plates.backing;
-        const pFaceGeo = proto.plateFace ?? plates.face;
-        pushInst(2, `${modelKey}_lens`, proto.clearLens, clearLensMat, false, false, rec);
-        pushInst(2, `${modelKey}_silver`, proto.silver, silverMat, false, true, rec);
-        if (proto.gold) {
-          pushInst(2, `${modelKey}_gold`, proto.gold, goldMat, false, true, rec);
-        }
-        pushInst(2, `${modelKey}_amber`, proto.amber, amberMat, false, true, rec);
-        pushInst(2, `${modelKey}_plate_backing`, pBackGeo, trimBlackMat, false, true, rec);
-        pushInst(2, `${modelKey}_plate_${plateMat.uuid}`, pFaceGeo, plateMat, false, true, rec);
+      // Render every untouched external GLB mesh & original material/texture intact
+      for (let idx = 0; idx < proto.parts.length; idx++) {
+        const part = proto.parts[idx];
+        if (!part.geo || !part.mat) continue;
+        const isBody = /body/i.test(part.name);
+        const isGlass = /glass|lens/i.test(part.name);
+        pushInst(1, `${modelKey}_${idx}_${part.name}`, part.geo, part.mat, isBody, !isGlass, rec);
       }
     }
 
@@ -2383,24 +2368,43 @@ export function buildKeiCarInstances(parent, mats, {
   return carsGroup;
 }
 
+const PROTO_BIKE_TIRE = ensureIndexedClean((() => {
+  const g = new THREE.TorusGeometry(1.0, 0.082, 8, 20);
+  g.rotateY(Math.PI * 0.5);
+  return g;
+})());
+
 export function addBicycleCluster(lot, mats, lx, lz, count = 2, rotY = 0) {
+  const framePalette = [
+    mats.accentRed ?? mats.silverMetal,
+    mats.silverMetal,
+    mats.darkMetal,
+  ];
   for (let i = 0; i < count; i++) {
     const sub = lot.subContext(lx + i * 0.64, lz, rotY + (i % 2 ? -0.08 : 0.06), 0, 2);
-    const rW = 0.31;
-    // Slim pneumatic tires + silver alloy rims (no chunky solid blocks!)
+    const frameMat = framePalette[(Math.abs(Math.round(lx * 7 + lz * 11)) + i) % framePalette.length];
+    const rW = 0.30;
+    // True hollow torus pneumatic tires + slim alloy rim ring + crossed wire spokes (zero solid discs!)
     for (const wz of [-0.48, 0.48]) {
-      sub.addProto(mats.carTire ?? mats.darkMetal, PROTO_WHEEL, 0, rW, wz, 0.045, rW, rW);
-      sub.addProto(mats.silverMetal, PROTO_CYL12, 0, rW, wz, 0.03, rW * 1.48, rW * 1.48, 0, 0, Math.PI * 0.5);
+      sub.addProto(mats.carTire ?? mats.darkMetal, PROTO_BIKE_TIRE, 0, rW, wz, 1.0, rW, rW);
+      sub.addProto(mats.silverMetal, PROTO_BIKE_TIRE, 0, rW, wz, 0.72, rW * 0.90, rW * 0.90);
+      sub.addStrut(mats.silverMetal, [0, rW - rW * 0.86, wz], [0, rW + rW * 0.86, wz], 0.010);
+      sub.addStrut(mats.silverMetal, [0, rW, wz - rW * 0.86], [0, rW, wz + rW * 0.86], 0.010);
+      sub.addStrut(mats.silverMetal, [0, rW - rW * 0.61, wz - rW * 0.61], [0, rW + rW * 0.61, wz + rW * 0.61], 0.009);
+      sub.addStrut(mats.silverMetal, [0, rW - rW * 0.61, wz + rW * 0.61], [0, rW + rW * 0.61, wz - rW * 0.61], 0.009);
     }
-    // Delicate step-through tubular mamachari steel frame
-    sub.addStrut(mats.silverMetal, [0, rW, -0.48], [0, 0.68, -0.14], 0.026);
-    sub.addStrut(mats.silverMetal, [0, 0.30, -0.05], [0, 0.78, -0.16], 0.028);
-    sub.addStrut(mats.silverMetal, [0, 0.30, -0.05], [0, 0.74, 0.34], 0.030);
-    sub.addStrut(mats.silverMetal, [0, rW, 0.48], [0, 0.90, 0.32], 0.026);
-    // Saddle, front handlebars & compact wire basket
-    sub.addBox(mats.darkMetal, 0.14, 0.05, 0.22, 0, 0.80, -0.18);
-    sub.addBox(mats.silverMetal, 0.44, 0.026, 0.026, 0, 0.92, 0.31);
-    sub.addBox(mats.darkMetal, 0.24, 0.18, 0.20, 0, 0.76, 0.43);
+    // Delicate step-through tubular mamachari steel frame + fork + kickstand
+    sub.addStrut(frameMat, [0, rW, -0.48], [0, 0.66, -0.14], 0.024);
+    sub.addStrut(frameMat, [0, rW, -0.48], [0, 0.30, -0.05], 0.022);
+    sub.addStrut(frameMat, [0, 0.30, -0.05], [0, 0.76, -0.16], 0.026);
+    sub.addStrut(frameMat, [0, 0.30, -0.05], [0, 0.72, 0.33], 0.028);
+    sub.addStrut(frameMat, [0, rW, 0.48], [0, 0.88, 0.31], 0.024);
+    // Leather saddle, rear rack, front handlebars, rear red reflector & front wire basket
+    sub.addBox(mats.woodDark ?? mats.darkMetal, 0.13, 0.05, 0.21, 0, 0.78, -0.18);
+    sub.addBox(mats.silverMetal, 0.14, 0.020, 0.32, 0, 0.64, -0.45);
+    sub.addBox(mats.accentRed ?? mats.darkMetal, 0.036, 0.036, 0.02, 0, 0.63, -0.62);
+    sub.addBox(mats.silverMetal, 0.44, 0.024, 0.024, 0, 0.90, 0.30);
+    sub.addBox(mats.darkMetal, 0.24, 0.17, 0.20, 0, 0.74, 0.43);
   }
 }
 
@@ -2432,9 +2436,32 @@ function buildLotExterior(lot, mats, rnd, {
   const frontZ = lotD * 0.5 - 0.22;
   lot.add(perimBucket, wallBox(wallLen, frontH, wallThick), wallX, frontH * 0.5, frontZ);
 
-  // Concrete coping cap (笠木) on block walls, or chamfered crown + organic leafy shoots on boxwood hedges!
+  // Concrete coping cap (笠木), masonry gate piers (門柱) & creeping foliage on block walls, or leafy shoots on hedges!
   if (wallStyle === 'block' && tier >= 1) {
     lot.addBox(mats.concrete, wallLen + 0.04, 0.055, wallThick + 0.05, wallX, frontH + 0.025, frontZ);
+    // Horizontal shadow reveal band along upper block course
+    lot.addBox(mats.darkMetal, wallLen - 0.06, 0.024, wallThick + 0.018, wallX, frontH - 0.18, frontZ);
+    // Masonry end piers (門柱・控柱) flanking the front block wall
+    const pierEntranceX = wallX + drivewaySide * (wallLen * 0.5 - 0.13);
+    const pierCornerX = wallX - drivewaySide * (wallLen * 0.5 - 0.13);
+    for (const px of [pierEntranceX, pierCornerX]) {
+      lot.addBox(mats.blockWall, 0.28, frontH + 0.10, wallThick + 0.09, px, (frontH + 0.10) * 0.5, frontZ);
+      lot.addBox(mats.concrete, 0.33, 0.055, wallThick + 0.14, px, frontH + 0.125, frontZ);
+    }
+    if (tier >= 2) {
+      // Warm glowing pier-cap gate lantern (門灯) on entrance pier
+      lot.addBox(mats.darkMetal, 0.15, 0.035, 0.15, pierEntranceX, frontH + 0.17, frontZ);
+      lot.addBox(mats.warmLamp, 0.11, 0.13, 0.11, pierEntranceX, frontH + 0.25, frontZ);
+      lot.addBox(mats.darkMetal, 0.18, 0.035, 0.18, pierEntranceX, frontH + 0.33, frontZ);
+      // Trailing ivy / garden foliage spilling gently over top of select block walls
+      if (mats.foliageShrub && rnd() < 0.58) {
+        const vineCount = Math.max(2, Math.min(4, Math.floor(wallLen / 1.35)));
+        for (let vi = 0; vi < vineCount; vi++) {
+          const vx = wallX - wallLen * 0.28 + (wallLen * 0.56 * vi) / Math.max(1, vineCount - 1);
+          lot.addProto(mats.foliageShrub, PROTO_HEDGE_FRINGE, vx, frontH + 0.03, frontZ + 0.05, 0.28, 0.22, 0.26, 0.18, vi * 2.1, 0);
+        }
+      }
+    }
   } else if (isHedge && tier >= 1) {
     lot.add(perimBucket, wallBox(wallLen - 0.08, 0.08, wallThick * 0.74), wallX, frontH + 0.03, frontZ);
     lot.add(perimBucket, wallBox(wallThick * 0.74, 0.08, lotD - 0.52), -lotW * 0.5 + 0.2, wallH + 0.03, 0);
@@ -2456,7 +2483,25 @@ function buildLotExterior(lot, mats, rnd, {
     const gateZ = lotD * 0.5 - 0.35;
     lot.addBox(mats.darkMetal, 0.24, 1.52, 0.11, gateX, 0.76, gateZ);
     lot.addBox(rnd() < 0.45 ? mats.accentRed : mats.silverMetal, 0.30, 0.26, 0.20, gateX, 1.12, gateZ + 0.07);
-    lot.addBox(mats.warmLamp, 0.16, 0.07, 0.12, gateX, 1.54, gateZ + 0.02);
+    lot.addBox(mats.warmLamp, 0.16, 0.08, 0.13, gateX, 1.54, gateZ + 0.02);
+
+    // Street-side clustered potted plants (鉢植え) grounded cleanly beside the gatepost / front wall
+    const potBaseX = gateX - drivewaySide * 0.42;
+    const potBaseZ = frontZ - 0.26;
+    addPottedPlant(lot, mats, { x: potBaseX, z: potBaseZ, scale: 0.92, yaw: 0.3 });
+    if (wallLen >= 2.2) {
+      addPottedPlant(lot, mats, { x: potBaseX - drivewaySide * 0.44, z: potBaseZ + 0.05, scale: 0.72, yaw: 1.9 });
+    }
+
+    // Parked mamachari bicycle tucked neatly inside the front yard / driveway apron
+    if ((!hasCar && rnd() < 0.72) || (hasCar && wallLen >= 2.8 && rnd() < 0.42)) {
+      const bikeX = !hasCar
+        ? drivewaySide * (lotW * 0.5 - 0.95)
+        : wallX - drivewaySide * Math.min(0.85, wallLen * 0.25);
+      const bikeZ = !hasCar ? lotD * 0.5 - 1.55 : frontZ - 0.52;
+      const bikeYaw = !hasCar ? (drivewaySide * 0.14) : (Math.PI * 0.5 + 0.08);
+      addBicycleCluster(lot, mats, bikeX, bikeZ, 1, bikeYaw);
+    }
   }
 
   const carX = drivewaySide * (lotW * 0.5 - 1.62);
@@ -2490,7 +2535,15 @@ function addGenkanAndBalcony(lot, mats, {
   }
   if (tier >= 2) {
     lot.addBox(mats.silverMetal, 0.05, 0.48, 0.06, gx + 0.36, 1.24, gz + 0.13);
-    lot.addBox(mats.warmLamp, 0.14, 0.20, 0.12, gx + 0.68, 2.08, gz + 0.07);
+    lot.addBox(mats.warmLamp, 0.15, 0.22, 0.13, gx + 0.68, 2.08, gz + 0.08);
+    // Warm recessed soffit downlight under Genkan canopy (軒下ダウンライト)
+    lot.addBox(mats.warmLamp, 0.18, 0.03, 0.18, gx, 2.525, gz + 0.48);
+    // Stepping stones (飛び石) + Genkan welcome potted plant + wall electric meter box (電気メーター)
+    lot.addBox(mats.concrete, 0.58, 0.045, 0.34, gx, 0.045, gz + 1.34);
+    lot.addBox(mats.concrete, 0.54, 0.045, 0.32, gx + 0.06, 0.045, gz + 1.82);
+    addPottedPlant(lot, mats, { x: gx - 0.92, z: gz + 0.62, scale: 0.82, yaw: 0.9 });
+    lot.addBox(mats.silverMetal, 0.22, 0.32, 0.11, gx + 1.12, 1.68, gz + 0.055);
+    lot.addProto(mats.silverMetal, PROTO_CYL6, gx + 1.12, 2.38, gz + 0.035, 0.016, 1.12, 0.016);
     addAcWithDuct(lot, mats, {
       x: gx - 1.52, y: 0.14, z: gz + 0.02, rotY: 0, wallMount: false, ductH: 1.85,
     });
@@ -2508,6 +2561,12 @@ function addGenkanAndBalcony(lot, mats, {
       lot.addBox(mats.silverMetal, balconyW + 0.04, 0.055, 0.13, balconyX, balconyY + 1.15, balconyZ + bd - 0.045);
       if (tier >= 2) {
         lot.addProto(mats.silverMetal, PROTO_CYL6, balconyX, balconyY + 1.32, balconyZ + 0.62, 0.018, balconyW * 0.78, 0.018, 0, 0, Math.PI * 0.5);
+        // Lived-in 2F balcony potted plant tucked inside balcony corner
+        if (balconyW >= 1.8) {
+          const bSub = lot.subContext(balconyX - balconyW * 0.34, balconyZ + 0.36, 0.4, balconyY + 0.08, 2);
+          bSub.addProto(mats.ceramicPot ?? mats.woodDark, PROTO_POT_BODY, 0, 0.15, 0, 0.16, 0.30, 0.16);
+          bSub.addProto(mats.foliageShrub ?? mats.foliageFresh, PROTO_SHRUB_ROSETTE, 0, 0.38, 0, 0.30, 0.32, 0.30);
+        }
       }
     }
   }
@@ -2541,13 +2600,13 @@ function addIkkodateWindows(lot, mats, rnd, {
       for (const dx of [-step * 0.5, step * 0.5]) {
         addWindowAssembly(lot, mats, rnd, {
           x: x + dx, y: 4.50, z: zFront, w: w2, h: 1.44,
-          frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.52, rich,
+          frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: rich && style === 'sliding' && rnd() < 0.65, litProb: 0.56, rich,
         });
       }
     } else {
       addWindowAssembly(lot, mats, rnd, {
         x, y: 4.50, z: zFront, w: Math.min(2.55, w - 0.80), h: 1.44,
-        frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: false, litProb: 0.52, rich,
+        frameMat: fMat, style: style === 'koshido' ? 'koshido' : 'sliding', hasShutter: rich && style === 'sliding' && rnd() < 0.65, litProb: 0.56, rich,
       });
     }
   }

@@ -1,0 +1,15 @@
+{
+  "name": "street-web",
+  "account_id": "19aab921ced28094f6bc8e9e337efbab",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist"
+  },
+  "routes": [
+    {
+      "pattern": "blenderworks.lumixraku.org",
+      "custom_domain": true
+    }
+  ]
+}

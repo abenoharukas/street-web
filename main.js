@@ -295,8 +295,8 @@ const postProcessing = new THREE.PostProcessing(renderer);
 postProcessing.outputColorTransform = false;
 const scenePass = pass(scene, camera);
 const scenePassColor = scenePass.getTextureNode('output');
-const bloomPass = bloom(scenePassColor, 0.15, 0.35, 1.15);
-bloomPass.smoothWidth.value = 0.25;
+const bloomPass = bloom(scenePassColor, 0.12, 0.32, 1.18);
+bloomPass.smoothWidth.value = 0.24;
 const realisticOutputNode = renderOutput(
   scenePassColor.add(bloomPass),
   THREE.ACESFilmicToneMapping,
@@ -480,6 +480,14 @@ const animeStyle = createAnimeStyleSystem({
   placed,
   sharedUniforms: animeUniforms,
 });
+
+function updateBloomStrength() {
+  if (!bloomEnabled) {
+    bloomPass.strength.value = 0.0;
+    return;
+  }
+  bloomPass.strength.value = 0.12 * atmosphere.getGlowFactor();
+}
 atmosphere.registerStreetMaterials(streetGroup.userData.mats);
 atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
 animeStyle.registerStreetGroup(streetGroup);
@@ -510,6 +518,7 @@ async function syncMetroTrain() {
     const group = await loadMetroConsists({ line, count: 3 });
     if (token !== metroToken) return; // a newer rebuild superseded this one
     scene.add(group);
+    animeStyle.registerStreetGroup(group);
     metroTrain = group;
     window.__playground.metroTrain = group;
     markDirty(2);
@@ -544,7 +553,8 @@ async function syncRoadTraffic() {
       return;
     }
     scene.add(traffic.group);
-    traffic.update(0, camera);
+    animeStyle.registerStreetGroup(traffic.group);
+    traffic.update(0, camera, atmosphere.getGlowFactor(), atmosphere.getWetness());
     roadTraffic = traffic;
     window.__playground.roadTraffic = traffic;
     markDirty(2);
@@ -736,7 +746,9 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
           tinyDetail = tmpSize.x < 0.6 && tmpSize.y < 0.6 && tmpSize.z < 0.6;
         }
       }
-      object.castShadow = !skipShadow && !tinyDetail;
+      // Keep `castShadow` enabled on opaque interior floor slabs so glass-curtain-wall towers
+      // (like The Stack) cast a solid building mass shadow instead of a hollow diagonal X-brace cage!
+      object.castShadow = !isGlassOrLamp && !tinyDetail;
       object.receiveShadow = !skipShadow;
     });
 
@@ -1752,7 +1764,7 @@ function animateFrame(now) {
     atmosphere.applyAtmosphere({ forceEnv: false, interactive: true });
   }
 
-  roadTraffic?.update(dt, camera);
+  roadTraffic?.update(dt, camera, atmosphere.getGlowFactor(), atmosphere.getWetness());
   atmosphere.update(now);
   if (atmosphere.state.playing) {
     updateTimeDial(atmosphere.state.hour);
@@ -1782,7 +1794,7 @@ function animateFrame(now) {
     }
     updatePlacedMeshCulling(camera, bakingShadows);
   }
-  bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
+  updateBloomStrength();
   postProcessing.render();
   if (isDevEnv && devFpsEl) {
     if (!fpsWindowStart) fpsWindowStart = now;
@@ -1896,7 +1908,7 @@ function renderTourFrame(simMs) {
     tier2Dist: 52,
   });
   updatePlacedMeshCulling(camera, false);
-  bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
+  updateBloomStrength();
   postProcessing.render();
 }
 
@@ -1952,7 +1964,7 @@ updateStreetCulling(streetGroup, camera, {
 });
 
 // Render the very first visible 3D frame NOW (< 2s!) and bake directional shadows on Frame 2
-bloomPass.strength.value = bloomEnabled ? 0.15 * atmosphere.getGlowFactor() : 0.0;
+updateBloomStrength();
 postProcessing.render();
 atmosphere.requestShadowUpdate();
 markDirty(2);

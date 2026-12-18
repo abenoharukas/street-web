@@ -2017,17 +2017,10 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
   // Chunk-subdivided carriageway ribbons (outer edges tucked 4 cm inside the solid
   // concrete curb so carriageway & curb vertical walls are never coplanar at roadHalf).
   for (const [rz0, rz1] of subdivideSpans([[z0, z1]], 95.2)) {
-    if (promenade && mats.promenadePaver) {
-      const g = ribbonBoxGeometry(sampleFn, rz0, rz1, stepLen, {
-        offset: 0, width: roadHalf * 2 + 0.08, yBottom: -0.22, yTop: 0.105, tileW: 3.4, tileL: 3.4,
-      });
-      if (g) mats.promenadePaver.add(g);
-    } else {
-      const g = ribbonBoxGeometry(sampleFn, rz0, rz1, stepLen, {
-        offset: 0, width: roadHalf * 2 + 0.08, yBottom: -0.22, yTop: 0.10, followCrossTerrain: !promenade,
-      });
-      if (g) mats.road.add(g);
-    }
+    const g = ribbonBoxGeometry(sampleFn, rz0, rz1, stepLen, {
+      offset: 0, width: roadHalf * 2 + 0.08, yBottom: -0.22, yTop: promenade ? 0.105 : 0.10, followCrossTerrain: !promenade,
+    });
+    if (g) mats.road.add(g);
   }
 
   // Split sidewalks, curbs & tactile strips cleanly at curved cross-street intersections!
@@ -2041,21 +2034,14 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
 
   for (const s of [-1, 1]) {
     for (const [sz0, sz1] of walkSpans) {
-      if (promenade && mats.promenadePaver) {
-        const sw = ribbonBoxGeometry(sampleFn, sz0, sz1, stepLen, {
-          offset: s * (roadHalf + walkInner + walkEffW * 0.5), width: walkEffW, yBottom: -0.35, yTop: 0.20, tileW: 2.6, tileL: 2.6,
-        });
-        if (sw) mats.promenadePaver.add(sw);
-        const trim = ribbonBoxGeometry(sampleFn, sz0 + 0.5, sz1 - 0.5, stepLen, {
-          offset: s * (roadHalf + 0.23), width: 0.05, yBottom: 0.195, yTop: 0.214,
-        });
-        if (trim) mats.archGoldTrim.add(trim);
-      } else {
-        const sw = ribbonBoxGeometry(sampleFn, sz0, sz1, stepLen, {
-          offset: s * (roadHalf + walkInner + walkEffW * 0.5), width: walkEffW, yBottom: -0.35, yTop: 0.20, followCrossTerrain: true,
-        });
-        if (sw) mats.sidewalk.add(sw);
-      }
+      const sw = ribbonBoxGeometry(sampleFn, sz0, sz1, stepLen, {
+        offset: s * (roadHalf + walkInner + walkEffW * 0.5),
+        width: walkEffW,
+        yBottom: -0.35,
+        yTop: 0.20,
+        followCrossTerrain: !promenade,
+      });
+      if (sw) mats.sidewalk.add(sw);
 
       const curb = ribbonBoxGeometry(sampleFn, sz0, sz1, stepLen, {
         offset: s * (roadHalf + 0.09), width: 0.18, yBottom: -0.20, yTop: 0.22, followCrossTerrain: !promenade,

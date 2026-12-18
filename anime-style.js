@@ -1,15 +1,17 @@
-// 1980s Japanese Animation Dual-Track Rendering Pipeline (TSL / WebGPURenderer)
-// Ported from `street-nsgo/anime_style.go`:
-//   1. Track 1 — Gouache / Poster-Color Background Art (architecture, ground, foliage):
-//      Nyquist-band-limited diagonal flat-brush streaks, vertical concrete rain-drip stains,
-//      Studio Ghibli leaf dabs, warm-dry/cool-damp ground washes, rain water-wave ribbons,
-//      brushwork-feathered 3-tone terminators, and cerulean-cobalt / violet-indigo shadows.
-//   2. Track 2 — 1980s Cel-Paint Foreground Subjects (Kei-cars, vending machines, signs, props):
-//      1px derivative-AA 3-band flat cel shading, crisp specular band, and binary backlight rim.
-//   3. 4-Stage Rostrum Photography Stand Post-Processing (`AnimePostNode`):
-//      1x G-Buffer pre-pass (<=365 m) -> Planar-invariant 1/z Laplacian + 3D normal-crease
-//      Colored-Pencil / Cel Ink pass -> Half-res 5-tap Gaussian + 8-tap tilted cross-starburst ->
-//      Amber-to-Crimson 80s Film Halation, Pro-Mist diffusion, Fujicolor shadow lift & shoulder tonemap.
+// Japanese Animation Rendering Pipeline (TSL / WebGPURenderer)
+// Combines:
+//   1. Unmistakable Cel-Anime Visual Identity (Street Close-Up to 2600 m Overview):
+//      - Pure, spotless flat-planed 3-band Cel / Poster-Color shading (zero gritty normalMap sandpaper,
+//        zero procedural diagonal wall streaks, zero sawtooth shadow-map quantization).
+//      - Vivid Makoto Shinkai / Studio Ghibli cerulean-cobalt blue shadows vs clean warm sunlit cels,
+//        automatically weather-damped in rain/dusk so overcast streets stay moody and never overexpose.
+//      - True 1-pixel one-sided fine anime pen hairlines (foreground-owned silhouettes + forward-difference
+//        `[E, S]` structural creases) active from close-up streets all the way to 2600 m Overview towers.
+//      - Layered cerulean-blue / sunset-rose anime aerial perspective unifying distant city horizons.
+//   2. `after-rain` Optical & Wet-Street Craft:
+//      - Physical dielectric dark wet asphalt + ~30% static mirror puddles (Reversed-Z 3D linear-HDR SSR).
+//      - 4-octave progressive 13-tap hexagonal downsample + 9-tap tent upsample linear-HDR optical bloom.
+//      - Color-preserving Anime Poster-Color Shoulder Curve (never ACES gray-mud desaturation!).
 //
 // NOTE: Loaded glTF hero building materials (The Stack, Highrise House, etc.) are NEVER mutated.
 import * as THREE from 'three/webgpu';
@@ -18,6 +20,7 @@ import {
   FloatType,
   HalfFloatType,
   LinearFilter,
+  Matrix4,
   NearestFilter,
   NodeMaterial,
   NodeUpdateType,
@@ -30,9 +33,12 @@ import {
   Vector2,
 } from 'three/webgpu';
 import {
+  Break,
   Fn,
   If,
+  Loop,
   abs,
+  bool,
   cameraPosition,
   clamp,
   dFdx,
@@ -46,6 +52,7 @@ import {
   fract,
   frontFacing,
   fwidth,
+  int,
   length,
   max,
   metalness,
@@ -60,6 +67,7 @@ import {
   positionWorld,
   pow,
   property,
+  reflect,
   roughness,
   sRGBTransferOETF,
   smoothstep,
@@ -74,18 +82,21 @@ import {
 } from 'three/tsl';
 import { classifyEmissiveMaterial } from './atmosphere.js';
 
-export const ANIME_KIND_GOUACHE_ARCH = 0;    // Hand-painted poster-color / gouache buildings, concrete, wood, towers
-export const ANIME_KIND_GOUACHE_GROUND = 1;  // Gouache roads, sidewalks, granite promenade, plazas
-export const ANIME_KIND_GOUACHE_FOLIAGE = 2; // Studio Ghibli / Nizo Yamamoto poster-color leaf clusters, grass
-export const ANIME_KIND_CEL_SUBJECT = 3;     // 80s cel-painted foreground vehicles, vending machines, signs, street props
-export const ANIME_KIND_LUMINOUS = 4;        // Glowing lanterns, lamps, neon & light fixtures (suppresses ink, emits halation)
+export const ANIME_KIND_GOUACHE_ARCH = 0;    // Architectural facades, concrete, wood, roofs, towers
+export const ANIME_KIND_GOUACHE_GROUND = 1;  // Roads, sidewalks, promenade pavers, plazas
+export const ANIME_KIND_GOUACHE_FOLIAGE = 2; // Garden pines, broadleaf clusters, lawns, hedges, planters
+export const ANIME_KIND_CEL_SUBJECT = 3;     // Foreground vehicles, bicycles, vending machines, signs, street props
+export const ANIME_KIND_LUMINOUS = 4;        // Glowing lanterns, lamps, neon & vehicle lights (true linear HDR bloom)
 
-const ANIME_GBUF_FAR = 365.0;
+// Full 2600 m G-Buffer range (backed by Reversed-Z Float32 depth) so Overview & Mall View towers
+// and town blocks keep full 1px anime outlines, hero cel shading, and aerial perspective!
+const ANIME_GBUF_FAR = 2600.0;
 
 const LUMINOUS_KEYWORDS = [
   'lantern', 'chochin', 'warm_lamp', 'terrace_lamp', 'street_lamp',
   'shop3d_lamp', 'marquee_bulb', 'cove_warm',
-  'fugu_glow', 'tower_beacon', 'headlamp_on', 'taillamp_on',
+  'fugu_glow', 'tower_beacon', 'headlamp_on', 'taillamp_on', 'amber_on',
+  'headlamp', 'taillamp', 'red glass', 'backlight', 'orange glass',
   'neon', 'bulb', 'halo', 'light_strip', 'headlight', 'taillight',
 ];
 
@@ -99,7 +110,8 @@ const GROUND_KEYWORDS = [
 ];
 
 const CEL_SUBJECT_KEYWORDS = [
-  'kei_car', 'car_', 'vehicle', 'truck', 'van', 'bus', 'train', 'tram',
+  'kei_car', 'car_', 'car paint', 'lowercladding', 'trimblack', 'wheeltire', 'wheelrim', 'caliperred', 'numberplate',
+  'vehicle', 'truck', 'van', 'bus', 'train', 'tram',
   'bicycle', 'bike', 'scooter',
   'vending', 'vend_', 'postbox', 'mailbox', 'bench', 'bollard', 'cone', 'safety_orange',
   'sign', 'fascia', 'poster', 'banner', 'noren', 'awning', 'canopy', 'umbrella',
@@ -154,7 +166,9 @@ export function classifyAnimeMaterialKind(matName, { isTower = false, isWetGroun
   return ANIME_KIND_GOUACHE_ARCH;
 }
 
-// ------------------------------------------------------------------ Shared TSL Noise & Surface Helpers
+// ------------------------------------------------------------------ Shared TSL Noise & Anime Color Helpers
+
+const LUMA_VEC = vec3(0.2126, 0.7152, 0.0722);
 
 const animeHash21 = Fn(([p]) => {
   const p3 = fract(vec3(p.x, p.y, p.x).mul(0.1031)).toVar();
@@ -185,7 +199,6 @@ const animeFbm3 = Fn(([pIn]) => {
   return v;
 }, { pIn: 'vec2', return: 'float' });
 
-// Triplanar 2D world coordinates so gouache brush strokes never stretch on merged meshes.
 const animeWorldUV = Fn(([worldPos, geomN]) => {
   const an = abs(geomN);
   const isY = an.y.greaterThanEqual(an.x).and(an.y.greaterThanEqual(an.z));
@@ -196,33 +209,46 @@ const animeWorldUV = Fn(([worldPos, geomN]) => {
   );
 });
 
-// Poster-color pigment curve: enriches midtone saturation & lifts muddy darks so colors read like opaque gouache.
-const animeGouachePigment = Fn(([cIn, satBoost]) => {
-  const luma = dot(cIn, vec3(0.2126, 0.7152, 0.0722));
+// Poster-color anime pigment: vivid anime chroma + subtle cobalt dark cushion so colors read like opaque cel paint.
+const animePosterPigment = Fn(([cIn, satBoost]) => {
+  const luma = dot(cIn, LUMA_VEC);
   const sat = mix(vec3(luma), cIn, satBoost);
-  return clamp(sat.mul(0.94).add(vec3(0.012, 0.013, 0.020)), vec3(0.0), vec3(1.2));
+  return clamp(sat.mul(0.96).add(vec3(0.008, 0.011, 0.022)), vec3(0.0), vec3(1.35));
 });
 
-// Quantizes continuous 3D point/street light pools into 3 painted airbrush + gouache bands.
-const animePosterizeLightPool = Fn(([localLit, brushJitter]) => {
+// Quantizes 3D streetlamp/shop PointLight pools into 3 crisp anime cel-airbrush bands.
+const animePosterizeLightPool = Fn(([localLit]) => {
   const lum = max(localLit.r, max(localLit.g, localLit.b));
   const safeLum = max(lum, 1e-4);
   const hue = localLit.div(safeLum);
-  const j = lum.mul(float(1.0).add(brushJitter.sub(0.5).mul(0.18)));
-  const b1 = smoothstep(0.025, 0.075, j).mul(0.16);
-  const b2 = smoothstep(0.14, 0.24, j).mul(0.34);
-  const b3 = smoothstep(0.42, 0.62, j).mul(0.58);
-  const softCarry = lum.mul(0.32);
-  return lum.greaterThan(0.0005).select(hue.mul(b1.add(b2).add(b3).add(softCarry)), vec3(0.0));
+  const b1 = smoothstep(0.03, 0.08, lum).mul(0.18);
+  const b2 = smoothstep(0.16, 0.26, lum).mul(0.34);
+  const b3 = smoothstep(0.45, 0.65, lum).mul(0.52);
+  const softCarry = lum.mul(0.26);
+  return lum.greaterThan(0.0008).select(hue.mul(b1.add(b2).add(b3).add(softCarry)), vec3(0.0));
 });
 
-// Softer anime tonemap: preserves saturated poster-color blues/reds/yellows instead of ACES gray-desaturation.
-const animeTonemapSRGBWithCarry = Fn(([hdrLinear, exposure]) => {
-  const exposed = max(hdrLinear.mul(exposure), vec3(0.0));
-  const mapped = exposed.mul(exposed.mul(0.16).add(1.0)).div(exposed.mul(0.92).add(1.0));
-  const srgb = sRGBTransferOETF(clamp(mapped, vec3(0.0), vec3(1.0)));
-  const hdrCarry = min(max(exposed.sub(1.15), vec3(0.0)).mul(0.32), vec3(0.75));
-  return srgb.add(hdrCarry);
+// Vibrant Anime Color-Preserving Tonemap (NEVER ACES gray-desaturation!):
+// Preserves bright cerulean-cobalt shadows, lush Ghibli greens, crimson signs, and clean ivory-white walls
+// while smoothly rolling off highlights so streets & skies never blow out.
+const animeColorTonemapSRGB = Fn(([hdrLinear]) => {
+  const x = max(hdrLinear, vec3(0.0));
+  // Subtle cool-cobalt shadow tint -> warm-clean highlight balance
+  const splitTone = mix(vec3(0.94, 0.99, 1.06), vec3(1.0), smoothstep(0.02, 0.26, dot(x, LUMA_VEC)));
+  const xc = x.mul(splitTone);
+
+  // Chroma-preserving rational anime shoulder curve (keeps saturation vivid in midtones & highlights!)
+  const mapped = xc.mul(xc.mul(0.20).add(1.0)).div(xc.mul(1.04).add(1.0));
+  const lumaMapped = dot(mapped, LUMA_VEC);
+  const vivid = clamp(mix(vec3(lumaMapped), mapped, 1.08), vec3(0.0), vec3(1.0));
+  return sRGBTransferOETF(vivid);
+});
+
+const evalPuddleField = Fn(([wp, normalY]) => {
+  const slopeFlat = smoothstep(0.92, 0.992, normalY);
+  const puddleMacro = animeFbm3(wp.mul(0.095).add(vec2(5.2, 1.9)));
+  const puddleDetail = animeVNoise(wp.mul(0.28).add(vec2(11.4, 8.6))).mul(0.22);
+  return puddleMacro.mul(0.84).add(puddleDetail).mul(mix(0.82, 1.04, slopeFlat));
 });
 
 // ------------------------------------------------------------------ Shared Uniform Bundle
@@ -253,7 +279,7 @@ export function createAnimeSharedUniforms() {
   };
 }
 
-// ------------------------------------------------------------------ Dual-Track 3D Procedural Street Surface Node
+// ------------------------------------------------------------------ Shinkai / Ghibli Layered Cerulean Aerial Perspective
 
 function buildAnimeAerialHazeFn(u) {
   return Fn(([lit, dist, viewDir]) => {
@@ -261,35 +287,41 @@ function buildAnimeAerialHazeFn(u) {
     If(u.uFogEnabled.greaterThan(0.5), () => {
       const nightT = clamp(u.uNightT, 0.0, 1.0);
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
-      const span = max(u.uFogFar.mul(0.58).sub(75.0), 120.0);
-      const rawT = clamp(dist.sub(75.0).div(span), 0.0, 0.84);
-      const layeredT = mix(rawT, floor(rawT.mul(6.0).add(0.35)).div(6.0), 0.14);
+      const wet = clamp(u.uWetness, 0.0, 1.0);
+
+      // Gentle close range (<120 m stays crisp), rich anime sky-blue depth layering across 120 m..2200 m (Overview!)
+      const span = max(u.uFogFar.mul(0.52).sub(110.0), 220.0);
+      const rawT = clamp(dist.sub(110.0).div(span), 0.0, 0.78);
+      // Subtle painted anime depth planes in far city sprawl
+      const layeredT = mix(rawT, floor(rawT.mul(7.0).add(0.35)).div(7.0), 0.16);
 
       const ray = viewDir.negate();
       const sunD = normalize(u.uSkySunDir);
-      const scatter = pow(max(dot(ray, sunD), 0.0), 3.2).mul(0.62).mul(u.uGlowStrength);
+      const scatter = pow(max(dot(ray, sunD), 0.0), 3.6).mul(0.48).mul(u.uGlowStrength);
 
-      const dayHaze = mix(u.uFogColor, vec3(0.22, 0.50, 0.92), float(0.58).mul(float(1.0).sub(nightT)));
+      const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), wet.mul(0.65));
+      const dayHaze = mix(u.uFogColor, dayBlue, float(0.62).mul(float(1.0).sub(nightT)));
       const duskHaze = mix(
         dayHaze,
-        u.uRoseColor.mul(0.78).add(vec3(0.10, 0.07, 0.24)),
-        clamp(afterglow.mul(0.62), 0.0, 0.65),
+        u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)),
+        clamp(afterglow.mul(0.64), 0.0, 0.68),
       );
       const nightHaze = mix(
         duskHaze,
-        vec3(0.024, 0.046, 0.145).add(u.uFogColor.mul(0.35)),
-        nightT.mul(0.78),
+        vec3(0.022, 0.045, 0.140).add(u.uFogColor.mul(0.32)),
+        nightT.mul(0.80),
       );
       const hazeCol = nightHaze.add(u.uGlowColor.mul(scatter));
 
-      // Preserve warm distant window lights & neon even through atmospheric cobalt haze
       const litPeak = max(lit.r, max(lit.g, lit.b));
-      const keepEm = smoothstep(0.45, 1.15, litPeak).mul(nightT).mul(0.55);
+      const keepEm = smoothstep(0.55, 1.35, litPeak).mul(nightT).mul(0.60);
       outCol.assign(mix(lit, hazeCol, layeredT.mul(float(1.0).sub(keepEm))));
     });
     return outCol;
   });
 }
+
+// ------------------------------------------------------------------ Clean Dual-Track Cel-Anime Surface Node
 
 function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   if (!material || material.userData?.animeHooked) return;
@@ -358,8 +390,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   let entry = byUniforms.get(variantKey);
   if (entry) return entry;
 
-  // Capture directional sun shadow occlusion (1.0 - shadow.r) without altering Realistic PBR shadows.
-  // Because WGSL zero-initializes local properties, meshes with receiveShadow=false read 0.0 -> shadowVis = 1.0.
   const shadowOccProp = property('float', 'animeShadowOcc');
   const receivedShadowNode = Fn(([shadowVal]) => {
     shadowOccProp.assign(clamp(float(1.0).sub(shadowVal.r), 0.0, 1.0));
@@ -367,8 +397,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   });
 
   const animeOutFn = Fn(() => {
-    // 1. Compute all screen-space derivatives unconditionally in top-level uniform control flow
-    //    so WGSL uniformity analysis succeeds across every WebGPU implementation.
     const rawGeomN = normalize(normalWorldGeometry);
     const geomN = frontFacing.select(rawGeomN, rawGeomN.negate());
     const wuv = animeWorldUV(positionWorld, geomN);
@@ -384,11 +412,11 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
     const finalOut = vec4(output).toVar();
 
     If(u.uAnimeMode.greaterThan(0.5), () => {
-      // Exact pre-metalness base color (preserves texture maps, vertex/instance colors, and interior-mapping colorNode)
+      // Pure pre-metalness base color (NO gritty concrete normalMap, NO procedural diagonal wall stripes!)
       const rawBase = clamp(
         diffuseColor.rgb.add(specularColor).sub(float(0.04).mul(float(1.0).sub(metalness))),
         vec3(0.0),
-        vec3(1.6),
+        vec3(1.5),
       );
 
       const toEye = cameraPosition.sub(positionWorld);
@@ -397,229 +425,209 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
 
       const nightT = clamp(u.uNightT, 0.0, 1.0);
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
-      const shadowVis = float(1.0).sub(shadowOccProp);
-      const effShadow = mix(shadowVis, 1.0, nightT.mul(0.85));
       const damp = isWetGround ? clamp(u.uWetness, 0.0, 1.0) : float(0.0);
-      const detailFade = float(1.0).sub(smoothstep(42.0, 155.0, dist));
+      const rainOvercast = clamp(u.uWetness, 0.0, 1.0);
 
-      const brushStr = float(0.5).toVar();
-      const brushMed = float(0.5).toVar();
-      const paperTooth = float(0.0).toVar();
-      const albedo = animeGouachePigment(rawBase, float(isCel ? 1.32 : 1.24)).toVar();
+      // Smooth out faint 2% procedural stucco pixel noise on clean architectural walls so anime walls are spotless!
+      const baseLuma = dot(rawBase, LUMA_VEC);
+      const smoothArchBase = (!isCel && !isFoliage && !isGround && !isLuminous)
+        ? mix(rawBase, vec3(baseLuma).mul(mix(vec3(1.0), rawBase.div(max(baseLuma, 0.05)), 0.92)), 0.35)
+        : rawBase;
+      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.36 : (isFoliage ? 1.38 : 1.26))).toVar();
 
-      // Track 1: Hand-painted Gouache Background surface brushwork
-      if (!isCel && !isLuminous) {
-        If(detailFade.greaterThan(0.001), () => {
-          const streakAa = float(1.0).sub(smoothstep(0.055, 0.160, wuvFw)).mul(detailFade);
-          If(streakAa.greaterThan(0.001), () => {
-            const rotUv = vec2(
-              wuv.x.mul(0.74).add(wuv.y.mul(0.67)),
-              wuv.y.mul(0.74).sub(wuv.x.mul(0.67)),
-            );
-            brushStr.assign(mix(0.5, animeVNoise(vec2(rotUv.x.mul(5.8), rotUv.y.mul(0.72))), streakAa));
-          });
-          const medAa = float(1.0).sub(smoothstep(0.35, 1.10, wuvFw)).mul(detailFade);
-          If(medAa.greaterThan(0.001), () => {
-            brushMed.assign(mix(0.5, animeFbm3(wuv.mul(0.42)), medAa));
-          });
-          const toothAa = float(1.0).sub(smoothstep(0.024, 0.070, wuvFw)).mul(detailFade);
-          If(toothAa.greaterThan(0.001), () => {
-            paperTooth.assign(animeVNoise(wuv.mul(11.5)).sub(0.5).mul(toothAa));
-          });
-        });
-
-        if (isGround) {
-          const washAa = float(1.0).sub(smoothstep(1.6, 3.8, wuvFw));
-          const bigWash = float(0.48).toVar();
-          If(washAa.greaterThan(0.001), () => {
-            bigWash.assign(mix(0.48, animeFbm3(positionWorld.xz.mul(0.085).add(vec2(3.1, 7.4))), washAa));
-          });
-          const dampTint = albedo.mul(vec3(0.74, 0.74, 0.90));
-          const sunWarmWash = albedo.mul(vec3(1.10, 1.04, 0.94)).add(vec3(0.018, 0.010, 0.0));
-          albedo.assign(mix(albedo, dampTint, smoothstep(0.47, 0.70, bigWash).mul(0.52)));
-          albedo.assign(
-            mix(
-              albedo,
-              sunWarmWash,
-              float(1.0).sub(smoothstep(0.28, 0.50, bigWash)).mul(0.42).mul(float(1.0).sub(damp.mul(0.6))),
-            ),
+      // Studio Ghibli / Shinkai 3-Tone Painted Leaf & Lawn Clusters (ONLY on foliage/grass, NEVER on building walls!)
+      if (isFoliage) {
+        const leafAa = float(1.0).sub(smoothstep(0.22, 0.85, wuvFw));
+        If(leafAa.greaterThan(0.001), () => {
+          const leafDab = mix(
+            0.48,
+            animeFbm3(wuv.mul(1.45).add(vec2(positionWorld.y.mul(0.65), 2.3))),
+            leafAa,
           );
-          albedo.mulAssign(float(1.0).add(brushStr.sub(0.5).mul(0.08)).add(paperTooth.mul(0.045)));
-        } else if (isFoliage) {
-          const leafAa = float(1.0).sub(smoothstep(0.14, 0.42, wuvFw));
-          If(leafAa.greaterThan(0.001), () => {
-            const leafDab = mix(
-              0.48,
-              animeFbm3(wuv.mul(1.65).add(vec2(positionWorld.y.mul(0.7), 2.3))),
-              leafAa,
-            );
-            const dabHi = smoothstep(0.52, 0.60, leafDab);
-            const dabLo = float(1.0).sub(smoothstep(0.36, 0.45, leafDab));
-            albedo.assign(
-              mix(albedo, albedo.mul(vec3(1.22, 1.26, 0.82)).add(vec3(0.02, 0.035, 0.0)), dabHi.mul(0.55)),
-            );
-            albedo.assign(mix(albedo, albedo.mul(vec3(0.55, 0.72, 0.88)), dabLo.mul(0.50)));
-          });
-        } else {
-          If(detailFade.greaterThan(0.001), () => {
-            const isVert = step(abs(geomN.y), 0.55);
-            const dripAa = float(1.0).sub(smoothstep(0.16, 0.48, wuvFw)).mul(detailFade).mul(isVert);
-            If(dripAa.greaterThan(0.001), () => {
-              const rainDrip = animeVNoise(vec2(wuv.x.mul(1.45), positionWorld.y.mul(0.24)).add(vec2(4.2, 1.7)));
-              const stainMask = smoothstep(0.54, 0.76, rainDrip).mul(dripAa);
-              albedo.assign(mix(albedo, albedo.mul(vec3(0.78, 0.77, 0.90)), stainMask.mul(0.34)));
-            });
-            const stroke = brushStr.sub(0.5).mul(0.11).add(brushMed.sub(0.5).mul(0.08)).add(paperTooth.mul(0.04));
-            albedo.mulAssign(float(1.0).add(stroke));
-          });
-        }
-      }
-
-      if (isWetGround) {
-        If(damp.greaterThan(0.01), () => {
-          albedo.assign(mix(albedo, albedo.mul(vec3(0.64, 0.68, 0.84)), damp.mul(0.52)));
+          const dabHi = smoothstep(0.51, 0.57, leafDab);
+          const dabLo = float(1.0).sub(smoothstep(0.37, 0.43, leafDab));
+          albedo.assign(mix(albedo, albedo.mul(vec3(1.26, 1.32, 0.78)).add(vec3(0.02, 0.04, 0.0)), dabHi.mul(0.58)));
+          albedo.assign(mix(albedo, albedo.mul(vec3(0.48, 0.68, 0.94)), dabLo.mul(0.54)));
         });
       }
 
-      const keyCol = u.uKeyColor;
-      const keyInt = clamp(max(keyCol.r, max(keyCol.g, keyCol.b)).mul(1.35), 0.35, 1.85);
-      const ndlRaw = ndlProbe;
       const hemi = clamp(geomN.y.mul(0.5).add(0.5), 0.0, 1.0);
+      const keyCol = u.uKeyColor;
 
-      // 80s Anime Color Theory: cool cerulean-cobalt / sunset violet shadows vs creamy sunlit / cobalt moonlight flats
-      const dayShadowTint = mix(vec3(0.36, 0.49, 0.86), vec3(0.38, 0.31, 0.76), afterglow);
-      const nightShadowTint = vec3(0.10, 0.17, 0.44);
+      // Weather-aware sun factor: full punchy anime cel contrast on sunny/clear days (~1.0),
+      // naturally damped in rain/overcast (~0.25) so rainy streets NEVER look like an overexposed studio!
+      const sunPresence = clamp(u.uKeyIntensity.div(3.4), 0.0, 1.08);
+      const weatherCalm = float(1.0).sub(rainOvercast.mul(0.26));
+
+      // Signature Japanese Anime Palette:
+      // - Shadows: Luminous Makoto Shinkai Cerulean / Cobalt Sky-Blue (NEVER dead charcoal gray!)
+      // - Sunlit Cels: Crisp warm ivory-cream in day -> molten golden-apricot at sunset -> cobalt moonlight at night
+      const dayShadowTint = mix(
+        mix(vec3(0.34, 0.53, 0.94), vec3(0.36, 0.32, 0.84), afterglow),
+        vec3(0.24, 0.34, 0.58),
+        rainOvercast.mul(0.55),
+      );
+      const nightShadowTint = vec3(0.09, 0.16, 0.42);
       const shadowTint = mix(dayShadowTint, nightShadowTint, nightT);
 
-      const dayLitTint = mix(vec3(1.10, 1.05, 0.95), vec3(1.24, 0.90, 0.68), afterglow.mul(0.82));
-      const nightLitTint = vec3(0.24, 0.36, 0.76);
+      const dayLitTint = mix(vec3(1.08, 1.04, 0.95), vec3(1.28, 0.88, 0.62), afterglow.mul(0.86));
+      const nightLitTint = vec3(0.20, 0.33, 0.72);
       const litTint = mix(dayLitTint, nightLitTint, nightT);
 
-      const skyBounce = u.uHemiSky.mul(float(0.30).add(hemi.mul(0.55)))
-        .add(vec3(0.020, 0.040, 0.105).mul(float(1.0).sub(nightT.mul(0.35))));
-      const shadowRgb = albedo.mul(shadowTint.mul(float(0.68).add(hemi.mul(0.32))).add(skyBounce.mul(0.38)))
-        .add(vec3(0.008, 0.016, 0.048).mul(float(1.0).sub(effShadow)).mul(float(0.4).add(nightT.mul(0.6))));
-      const midRgb = mix(shadowRgb, albedo.mul(litTint), 0.46);
-      const brightRgb = albedo.mul(
-        litTint.mul(clamp(float(0.75).add(keyInt.mul(0.24)), 0.55, 1.32))
-          .add(keyCol.mul(0.14).mul(float(1.0).sub(nightT.mul(0.6)))),
-      );
+      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.48))).mul(weatherCalm)
+        .add(vec3(0.016, 0.038, 0.105).mul(float(1.0).sub(nightT.mul(0.40))));
 
-      const surfaceRgb = vec3(shadowRgb).toVar();
+      const shadowRgb = albedo.mul(
+        shadowTint.mul(float(0.62).add(hemi.mul(0.32))).mul(weatherCalm).add(skyBounce.mul(0.34)),
+      );
+      const fullBrightRgb = albedo.mul(
+        litTint.mul(float(0.88).add(sunPresence.mul(0.22)))
+          .add(keyCol.mul(0.11).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
+      );
+      // In heavy rain (`sunPresence ~ 0.28`), `brightRgb` calms down toward overcast gouache midtone (zero studio glare!)
+      const brightRgb = mix(
+        mix(shadowRgb, fullBrightRgb, 0.46),
+        fullBrightRgb,
+        clamp(sunPresence.mul(float(1.0).sub(rainOvercast.mul(0.55))).add(nightT.mul(0.35)), 0.18, 1.0),
+      );
+      const midRgb = mix(shadowRgb, brightRgb, 0.48);
+
+      // Pure geometric cel bands (`geomN` ONLY -> 100% spotless flat wall planes, zero sawtooth shadow teeth!)
+      const fw = clamp(fwHint.mul(isCel ? 1.05 : 1.35), 0.008, 0.048);
+      const band1 = smoothstep(float(0.04).sub(fw), float(0.04).add(fw), ndlProbe);
+      const band2 = smoothstep(float(0.34).sub(fw), float(0.34).add(fw), ndlProbe);
+
+      const geomCelRgb = mix(shadowRgb, midRgb, band1).toVar();
+      geomCelRgb.assign(mix(geomCelRgb, brightRgb, band2));
+
+      // Grazing-safe smooth PCF Cast-Shadow Blend:
+      // Fades out shadow-map occlusion on grazing walls (`ndlProbe < 0.26`) to eliminate diagonal PCF moiré stripes,
+      // and blends smoothly (`smoothstep(0.18, 0.86)`) so roof eaves NEVER show jagged Lego sawtooth teeth!
+      const grazingGuard = smoothstep(0.05, 0.28, ndlProbe);
+      const cleanShadowVis = float(1.0).sub(shadowOccProp.mul(grazingGuard));
+      const effCastVis = mix(smoothstep(0.18, 0.86, cleanShadowVis), float(1.0), nightT.mul(0.85));
+
+      const surfaceRgb = mix(shadowRgb, geomCelRgb, effCastVis).toVar();
 
       if (isCel) {
-        // Track 2: 1980s Cel-Paint — hard-edged 3-band flat paint with 1px derivative antialiasing
-        const celSignal = clamp(ndlRaw.mul(0.62).add(0.38), 0.0, 1.0).mul(mix(0.22, 1.0, effShadow));
-        const fw = clamp(fwHint.mul(1.15), 0.010, 0.075);
-        const band1 = smoothstep(float(0.32).sub(fw), float(0.32).add(fw), celSignal);
-        const band2 = smoothstep(float(0.56).sub(fw), float(0.56).add(fw), celSignal);
-        surfaceRgb.assign(mix(shadowRgb, midRgb, band1));
-        surfaceRgb.assign(mix(surfaceRgb, brightRgb, band2));
-
-        // Crisp Cel Specular Highlight Band (glossy Kei-car bodies, signs & street props)
+        // Crisp Cel Specular Band & Anime Backlight Rim on Vehicles, Bikes, Vending Machines & Signs
         const halfV = normalize(toKeyTop.add(viewDir));
         const ndh = max(dot(geomN, halfV), 0.0);
         const specPow = mix(42.0, 14.0, roughness);
-        const specVal = pow(ndh, specPow).mul(effShadow).mul(float(1.0).sub(roughness.mul(0.55)));
+        const specVal = pow(ndh, specPow).mul(effCastVis).mul(float(1.0).sub(roughness.mul(0.52)));
         const specBand = smoothstep(float(0.46).sub(fw), float(0.46).add(fw), specVal);
         const specCol = mix(vec3(1.0, 0.98, 0.92), keyCol.mul(0.6).add(vec3(0.55)), 0.35);
-        surfaceRgb.addAssign(specCol.mul(specBand.mul(float(0.34).add(metalness.mul(0.30)))));
+        surfaceRgb.addAssign(specCol.mul(specBand.mul(float(0.28).add(metalness.mul(0.26))).mul(clamp(sunPresence.add(0.25), 0.0, 1.0))));
 
-        // Binary 80s Backlight Rim Highlight (逆光の縁光)
         const fres = float(1.0).sub(clamp(dot(geomN, viewDir), 0.0, 1.0));
-        const backlit = clamp(ndlRaw.negate().mul(0.5).add(0.55), 0.0, 1.0);
-        const rimVal = fres.mul(fres).mul(float(0.55).add(backlit.mul(0.45))).mul(float(0.35).add(effShadow.mul(0.65)));
-        const rimBand = smoothstep(float(0.56).sub(fw), float(0.56).add(fw), rimVal);
-        const rimTint = mix(vec3(0.82, 0.90, 1.05), vec3(1.15, 0.78, 0.52), afterglow);
+        const backlit = clamp(ndlProbe.negate().mul(0.5).add(0.55), 0.0, 1.0);
+        const rimVal = fres.mul(fres).mul(float(0.55).add(backlit.mul(0.45))).mul(float(0.35).add(effCastVis.mul(0.65)));
+        const rimBand = smoothstep(float(0.55).sub(fw), float(0.55).add(fw), rimVal);
+        const rimTint = mix(vec3(0.76, 0.90, 1.12), vec3(1.20, 0.78, 0.50), afterglow);
         surfaceRgb.addAssign(rimTint.mul(rimBand.mul(0.24)));
-      } else {
-        // Gouache Background: brushwork-modulated 3-tone poster-color wash
-        const brushEdge = brushStr.sub(0.5).mul(0.15).add(brushMed.sub(0.5).mul(0.11));
-        const gSignal = clamp(
-          ndlRaw.mul(0.58).add(0.42).mul(mix(0.24, 1.0, effShadow)).add(brushEdge),
-          0.0,
-          1.0,
-        );
-        const b1 = smoothstep(0.28, 0.40, gSignal);
-        const b2 = smoothstep(0.52, 0.66, gSignal);
-        surfaceRgb.assign(mix(shadowRgb, midRgb, b1));
-        surfaceRgb.assign(mix(surfaceRgb, brightRgb, b2));
-
-        // Subtle painted highlight strip on architectural metal mullions / railings / wet stone
-        If(metalness.greaterThan(0.35).or(roughness.lessThan(0.28)), () => {
+      } else if (!isGround) {
+        // Clean geometric cel glint strip on architectural glass, metal mullions & glazed roof tiles
+        If(metalness.greaterThan(0.32).or(roughness.lessThan(0.28)), () => {
           const halfV = normalize(toKeyTop.add(viewDir));
           const ndh = max(dot(geomN, halfV), 0.0);
-          const glossBand = smoothstep(0.76, 0.83, ndh).mul(effShadow);
-          surfaceRgb.addAssign(mix(vec3(0.85, 0.92, 1.0), keyCol, 0.4).mul(glossBand.mul(0.28)));
+          const glossBand = smoothstep(0.78, 0.84, ndh).mul(effCastVis).mul(clamp(sunPresence.add(0.2), 0.0, 1.0));
+          surfaceRgb.addAssign(mix(vec3(0.86, 0.94, 1.06), keyCol, 0.40).mul(glossBand.mul(0.26)));
         });
       }
 
-      // Extract 3D local PointLight pools (active within 36 m at dusk/night/rain) and posterize into painted bands
-      const localGate = smoothstep(0.03, 0.14, u.uGlowFactor).mul(float(1.0).sub(smoothstep(46.0, 72.0, dist)));
+      // Extract 3D local PointLight pools (STRICTLY gated to dusk/night/rain `uGlowFactor > 0.03` -> 0% daytime bump noise!)
       const pbrNoEm = max(output.rgb.sub(emissive), vec3(0.0));
-      const hemiEst = mix(u.uHemiGround, u.uHemiSky, hemi).mul(u.uHemiIntensity);
-      const sunEst = u.uKeyColor.mul(max(ndlRaw, 0.0).mul(shadowVis).mul(u.uKeyIntensity));
-      const baseAmbientEst = rawBase.mul(hemiEst.add(sunEst).mul(0.45).add(vec3(0.05)));
-      const local3dLights = max(pbrNoEm.sub(baseAmbientEst), vec3(0.0)).mul(localGate);
+      const localGate = smoothstep(0.03, 0.16, u.uGlowFactor).mul(float(1.0).sub(smoothstep(48.0, 80.0, dist)));
+      const paintedLocal = vec3(0.0).toVar();
+      If(localGate.greaterThan(0.001), () => {
+        const hemiEst = mix(u.uHemiGround, u.uHemiSky, hemi).mul(u.uHemiIntensity);
+        const sunEst = u.uKeyColor.mul(max(ndlProbe, 0.0).mul(cleanShadowVis).mul(u.uKeyIntensity));
+        const baseAmbientEst = rawBase.mul(hemiEst.add(sunEst).mul(0.46).add(vec3(0.05)));
+        const local3dLights = max(pbrNoEm.sub(baseAmbientEst), vec3(0.0)).mul(localGate);
+        const warmLocal = local3dLights.mul(mix(vec3(1.02, 0.98, 0.94), vec3(1.16, 0.93, 0.72), nightT.mul(0.72)));
+        paintedLocal.assign(
+          isGround
+            ? warmLocal.div(float(1.0).add(warmLocal.mul(1.8))).mul(0.55)
+            : animePosterizeLightPool(warmLocal),
+        );
+      });
 
-      const warmLocal = local3dLights.mul(mix(vec3(1.0), vec3(1.14, 0.94, 0.74), nightT.mul(0.65)));
-      const paintedLocal = animePosterizeLightPool(warmLocal, brushStr);
+      // Rain-Soaked Dark Dielectric Asphalt, Puddle Pockets & Preserved GGX Lamp Ribbons (`after-rain` `road.ts`)
+      if (isWetGround) {
+        If(damp.greaterThan(0.02).and(geomN.y.greaterThan(0.85)), () => {
+          const wp = positionWorld.xz;
+          const puddleField = evalPuddleField(wp, geomN.y);
+          const puddle = smoothstep(0.475, 0.545, puddleField);
+          const wetRim = smoothstep(0.38, 0.48, puddleField).mul(float(1.0).sub(puddle));
 
-      // Soft-compress high-intensity emissive textures so kanji signage stays legible while lamps emit halation
-      const emLuma = dot(emissive, vec3(0.2126, 0.7152, 0.0722));
-      const emSoft = emissive.div(float(1.0).add(emLuma.mul(0.42).mul(nightT)));
-      const warmEm = emSoft.mul(mix(vec3(1.0), vec3(1.15, 0.93, 0.72), nightT.mul(0.52)));
-      // Avoid double-exposing already self-lit backlit signs when a streetlamp stands right in front of them
-      const localSignDamp = float(1.0).sub(smoothstep(0.30, 1.10, emLuma).mul(0.55));
+          // Deep porous darkening on wet asphalt so mirror puddles & golden lamp ribbons pop with high contrast!
+          const tarDarken = float(1.0).sub(
+            damp.mul(0.42).add(puddle.mul(0.26)).add(wetRim.mul(0.12)).mul(damp),
+          );
+          surfaceRgb.assign(surfaceRgb.mul(tarDarken).mul(mix(vec3(1.0), vec3(0.86, 0.93, 1.08), damp.mul(0.65))));
 
-      const lit = surfaceRgb.add(paintedLocal.mul(1.16).mul(localSignDamp)).add(warmEm.mul(1.16)).toVar();
+          // Carry real Three.js GGX specular streetlamp ribbons from `pbrNoEm` onto damp rough asphalt
+          const estDiffCap = rawBase.mul(float(0.24).add(u.uHemiIntensity.mul(0.80)));
+          const ggxRibbons = max(pbrNoEm.sub(estDiffCap), vec3(0.0)).mul(damp).mul(float(1.0).sub(puddle.mul(0.55)));
+          surfaceRgb.addAssign(ggxRibbons.mul(0.95));
 
-      // Special Craft A: Cel-banded translucent chochin paper lanterns with hot center bulb core
+          // Subtle raindrop splash rings inside close puddles (<15 m)
+          const sampleSplashLayer = (uvScaled, seedVec) => {
+            const cell = floor(uvScaled);
+            const gate = animeHash21(cell.add(seedVec));
+            const jx = animeHash21(cell.add(seedVec.add(vec2(7.3, 2.9)))).sub(0.5).mul(0.68);
+            const jy = animeHash21(cell.add(seedVec.add(vec2(13.1, 19.7)))).sub(0.5).mul(0.68);
+            const rate = float(0.72).add(animeHash21(cell.add(seedVec.add(vec2(29.3, 5.1)))).mul(0.80));
+            const maxR = float(0.08).add(animeHash21(cell.add(seedVec.add(vec2(41.7, 11.3)))).mul(0.10));
+            const phase = fract(gate.mul(17.3).add(u.uTime.mul(rate)));
+            const local = fract(uvScaled).sub(vec2(0.5)).sub(vec2(jx, jy));
+            const r = length(local);
+            return smoothstep(0.014, 0.0, abs(r.sub(phase.mul(maxR))))
+              .mul(float(1.0).sub(phase))
+              .mul(step(0.90, gate));
+          };
+          const rotWp = vec2(
+            wp.x.mul(0.798).sub(wp.y.mul(0.602)),
+            wp.x.mul(0.602).add(wp.y.mul(0.798)),
+          );
+          const splash = sampleSplashLayer(wp.mul(2.5), vec2(3.7, 9.1))
+            .add(sampleSplashLayer(rotWp.mul(3.6), vec2(21.4, 15.8)))
+            .mul(puddle)
+            .mul(smoothstep(0.55, 0.92, damp))
+            .mul(float(1.0).sub(smoothstep(4.5, 14.5, dist)));
+          surfaceRgb.addAssign(vec3(0.36, 0.50, 0.78).mul(splash.mul(0.12)));
+        });
+      }
+
+      // Emissives: full linear-HDR energy on lamps/lanterns/car lights for 4-octave bloom;
+      // soft-knee compression on flat backlit shop signboards so kanji stays razor-sharp.
+      const emLuma = dot(emissive, LUMA_VEC);
+      const emOut = vec3(emissive).toVar();
+      if (isLuminous) {
+        emOut.assign(emissive.mul(mix(vec3(1.0), vec3(1.10, 0.95, 0.80), nightT.mul(0.38))));
+      } else {
+        const signCompress = float(1.0).add(emLuma.mul(mix(0.42, 0.88, nightT)));
+        emOut.assign(emissive.div(signCompress).mul(mix(vec3(1.0), vec3(1.10, 0.94, 0.78), nightT.mul(0.45))));
+      }
+      const localSignDamp = isLuminous
+        ? float(1.0)
+        : float(1.0).sub(smoothstep(0.26, 0.98, emLuma).mul(0.55));
+
+      const lit = surfaceRgb.add(paintedLocal.mul(localSignDamp)).add(emOut).toVar();
+
       if (isLantern) {
         const facing = clamp(abs(dot(geomN, viewDir)), 0.0, 1.0);
         const uvDy = abs(fract(uvCoord.y).mul(2.0).sub(1.0));
         const vertOff = max(abs(geomN.y), uvDy.mul(0.65));
         const r2 = float(1.0).sub(facing).mul(2.2).add(vertOff.mul(vertOff).mul(2.0));
-        const bulb = exp(r2.mul(-10.5));
-        const scatter = float(1.0).div(float(1.0).add(r2.mul(3.4)));
-        const celBulb = smoothstep(0.28, 0.46, bulb);
+        const bulb = exp(r2.mul(-9.5));
+        const scatter = float(1.0).div(float(1.0).add(r2.mul(3.0)));
+        const celBulb = smoothstep(0.26, 0.44, bulb);
         const celBody = smoothstep(0.18, 0.34, scatter);
-        const lanternGlow = rawBase.mul(vec3(1.04, 0.66, 0.36)).mul(float(0.24).add(celBody.mul(0.72)))
-          .add(rawBase.mul(vec3(1.08, 0.96, 0.80)).mul(celBulb.mul(2.35)))
+        const lanternGlow = rawBase.mul(vec3(1.06, 0.65, 0.34)).mul(float(0.24).add(celBody.mul(0.74)))
+          .add(rawBase.mul(vec3(1.12, 0.96, 0.78)).mul(celBulb.mul(2.40)))
           .mul(u.uGlowFactor);
-        lit.assign(surfaceRgb.mul(0.72).add(paintedLocal.mul(0.5)).add(lanternGlow).add(warmEm.mul(0.35)));
-      }
-
-      // Special Craft C: 80s Anime world-anchored water-wave ribbon reflections on rain-drenched streets
-      if (isWetGround) {
-        If(damp.greaterThan(0.03).and(geomN.y.greaterThan(0.88)), () => {
-          const waveFade = float(1.0).sub(smoothstep(28.0, 118.0, dist));
-          const tWave = u.uTime.mul(0.45);
-          const wp = positionWorld.xz;
-          const warp = animeVNoise(vec2(wp.x.mul(0.30), wp.y.mul(0.30).add(tWave.mul(0.8)))).sub(0.5);
-          const wf1 = animeVNoise(vec2(wp.x.mul(0.28).add(warp.mul(1.1)), wp.y.mul(0.55).sub(tWave.mul(1.1))));
-          const wf2 = animeVNoise(vec2(wp.x.mul(0.58).sub(warp.mul(0.7)), wp.y.mul(1.12).sub(tWave.mul(1.6)))).mul(0.5);
-          const waveField = wf1.mul(0.67).add(wf2.mul(0.66));
-          const ribbon = mix(0.45, smoothstep(0.44, 0.50, waveField), waveFade);
-          const crest = smoothstep(0.64, 0.70, waveField).mul(waveFade);
-
-          const puddleField = animeFbm3(wp.mul(0.075).add(vec2(5.2, 1.9)));
-          const puddle = smoothstep(0.44, 0.66, puddleField);
-          const ndotv = clamp(dot(geomN, viewDir), 0.001, 1.0);
-          const omv = float(1.0).sub(ndotv);
-          const fres = mix(mix(0.06, 0.34, pow(omv, 4.0)), mix(0.18, 0.52, pow(omv, 3.0)), puddle)
-            .mul(damp)
-            .mul(float(1.0).sub(smoothstep(210.0, 330.0, dist)));
-
-          const dayWater = mix(vec3(0.16, 0.38, 0.78), vec3(0.38, 0.68, 0.98), ribbon);
-          const duskWater = mix(dayWater, u.uGlowColor.mul(0.85).add(vec3(0.12, 0.08, 0.24)), afterglow.mul(0.72));
-          const nightPool = paintedLocal.mul(1.65).add(vec3(0.95, 0.52, 0.22).mul(u.uGlowFactor.mul(0.16)));
-          const nightWater = vec3(0.022, 0.044, 0.130).add(
-            nightPool.mul(float(0.18).add(ribbon.mul(0.88)).add(crest.mul(0.45))),
-          );
-          const waterCol = mix(duskWater, nightWater, nightT);
-          lit.assign(mix(lit, waterCol, clamp(fres, 0.0, 0.62)));
-        });
+        lit.assign(surfaceRgb.mul(0.70).add(paintedLocal.mul(0.5)).add(lanternGlow).add(emOut.mul(0.38)));
       }
 
       lit.assign(applyAerialHaze(lit, dist, viewDir));
@@ -638,29 +646,58 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   return entry;
 }
 
-// ------------------------------------------------------------------ 4-Stage Screen-Space AnimePostNode
+// ------------------------------------------------------------------ Linear-HDR Multi-Octave Screen-Space AnimePostNode
 
 const _quadMesh = new QuadMesh();
 const _drawSize = new Vector2();
 let _savedRendererState;
+
+const HEX_TAPS = (() => {
+  const taps = [];
+  for (let i = 0; i < 6; i++) {
+    const aNear = i * (Math.PI / 3);
+    const aFar = aNear + Math.PI / 6;
+    taps.push({
+      nx: Math.cos(aNear) * 0.97,
+      ny: Math.sin(aNear) * 0.97,
+      fx: Math.cos(aFar) * 2.16,
+      fy: Math.sin(aFar) * 2.16,
+    });
+  }
+  return taps;
+})();
 
 export class AnimePostNode extends TempNode {
   static get type() {
     return 'AnimePostNode';
   }
 
-  constructor(scene, camera, inputNode, sharedUniforms, placedList = []) {
+  constructor(scene, camera, inputNode, sharedUniforms, placedList = [], bloomNode = null) {
     super('vec4');
 
     this.scene = scene;
     this.camera = camera;
     this.inputNode = inputNode;
+    this.bloomNode = bloomNode;
     this.u = sharedUniforms;
     this.placed = placedList;
     this.enabled = false;
     this.updateBeforeType = NodeUpdateType.FRAME;
 
-    // Lightweight 1x non-MSAA G-Buffer (rgb = world geometric normal * 0.5 + 0.5, a = material class) + Float32 depth
+    const makeHdrRT = (name) => {
+      const rt = new RenderTarget(1, 1, {
+        type: HalfFloatType,
+        depthBuffer: false,
+        minFilter: LinearFilter,
+        magFilter: LinearFilter,
+        generateMipmaps: false,
+        samples: 0,
+      });
+      rt.texture.name = name;
+      return rt;
+    };
+
+    // 0. 1x Non-MSAA G-Buffer (<=2600 m with Reversed-Z Float32 depth so Overview towers & city blocks are covered!)
     this._gbufRT = new RenderTarget(1, 1, {
       type: UnsignedByteType,
       minFilter: NearestFilter,
@@ -674,72 +711,70 @@ export class AnimePostNode extends TempNode {
     this._gbufRT.depthTexture.minFilter = NearestFilter;
     this._gbufRT.depthTexture.magFilter = NearestFilter;
 
-    this._inkRT = new RenderTarget(1, 1, {
-      type: HalfFloatType,
-      depthBuffer: false,
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      samples: 0,
-    });
-    this._inkRT.texture.name = 'AnimePost.ink';
+    // 1. Full-res Linear-HDR scene + Hero Cel Grade + SSR + 1px Fine Anime Pen Outlines
+    this._hdrSceneRT = makeHdrRT('AnimePost.hdrScene');
 
-    this._glowHRT = new RenderTarget(1, 1, {
-      type: HalfFloatType,
-      depthBuffer: false,
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      samples: 0,
-    });
-    this._glowHRT.texture.name = 'AnimePost.glowH';
+    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid (`after-rain` `soften` + `spread`)
+    this._downRTs = [
+      makeHdrRT('AnimePost.bloomDown0'),
+      makeHdrRT('AnimePost.bloomDown1'),
+      makeHdrRT('AnimePost.bloomDown2'),
+      makeHdrRT('AnimePost.bloomDown3'),
+    ];
+    this._upRTs = [
+      makeHdrRT('AnimePost.bloomUp0'),
+      makeHdrRT('AnimePost.bloomUp1'),
+      makeHdrRT('AnimePost.bloomUp2'),
+    ];
 
-    this._glowVRT = new RenderTarget(1, 1, {
-      type: HalfFloatType,
-      depthBuffer: false,
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      samples: 0,
-    });
-    this._glowVRT.texture.name = 'AnimePost.glowV';
-
-    this._finalRT = new RenderTarget(1, 1, {
-      type: HalfFloatType,
-      depthBuffer: false,
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      samples: 0,
-    });
-    this._finalRT.texture.name = 'AnimePost.final';
+    // 3. Final display-referred sRGB output buffer
+    this._finalRT = makeHdrRT('AnimePost.final');
 
     this._gbufCamera = new PerspectiveCamera(52, 1, 1.5, ANIME_GBUF_FAR);
     this._heroRootSet = new Set();
 
-    // Post-processing uniforms
     this._uTexel = uniform(new Vector2(1 / 1280, 1 / 800));
+    this._uDownTexels = [
+      uniform(new Vector2(1 / 1280, 1 / 800)),
+      uniform(new Vector2(1 / 640, 1 / 400)),
+      uniform(new Vector2(1 / 320, 1 / 200)),
+      uniform(new Vector2(1 / 160, 1 / 100)),
+    ];
+    this._uUpCoarseTexels = [
+      uniform(new Vector2(1 / 80, 1 / 50)),
+      uniform(new Vector2(1 / 160, 1 / 100)),
+      uniform(new Vector2(1 / 320, 1 / 200)),
+    ];
     this._uNear = uniform(1.5);
     this._uFar = uniform(ANIME_GBUF_FAR);
+    this._uProjMatrix = uniform(new Matrix4());
+    this._uProjMatrixInverse = uniform(new Matrix4());
+    this._uCamWorldMatrix = uniform(new Matrix4());
+    this._uViewMatrix = uniform(new Matrix4());
 
     this._gbufTexNode = texture(this._gbufRT.texture).setUpdateMatrix(false);
     this._depthTexNode = texture(this._gbufRT.depthTexture).setUpdateMatrix(false);
-    this._inkTexNode = texture(this._inkRT.texture).setUpdateMatrix(false);
-    this._glowHTexNode = texture(this._glowHRT.texture).setUpdateMatrix(false);
-    this._glowVTexNode = texture(this._glowVRT.texture).setUpdateMatrix(false);
+    this._hdrSceneTexNode = texture(this._hdrSceneRT.texture).setUpdateMatrix(false);
+    this._downTexNodes = this._downRTs.map((rt) => texture(rt.texture).setUpdateMatrix(false));
+    this._upTexNodes = this._upRTs.map((rt) => texture(rt.texture).setUpdateMatrix(false));
     this._outputTexNode = passTexture(this, this._finalRT.texture);
 
-    // Pre-built static G-Buffer NodeMaterials (zero per-draw uniform buffer race conditions in WebGPU)
     this._opaqueGBufMats = new Map();
     this._cutoutGBufMats = new WeakMap();
     this._matKindCache = new WeakMap();
 
-    this._inkMaterial = new NodeMaterial();
-    this._inkMaterial.name = 'AnimePost.inkMat';
-    this._glowHMaterial = new NodeMaterial();
-    this._glowHMaterial.name = 'AnimePost.glowHMat';
-    this._glowVMaterial = new NodeMaterial();
-    this._glowVMaterial.name = 'AnimePost.glowVMat';
+    this._hdrSceneMaterial = new NodeMaterial();
+    this._hdrSceneMaterial.name = 'AnimePost.hdrSceneMat';
+    this._downMaterials = this._downRTs.map((_, idx) => {
+      const m = new NodeMaterial();
+      m.name = `AnimePost.downMat${idx}`;
+      return m;
+    });
+    this._upMaterials = this._upRTs.map((_, idx) => {
+      const m = new NodeMaterial();
+      m.name = `AnimePost.upMat${idx}`;
+      return m;
+    });
     this._standMaterial = new NodeMaterial();
     this._standMaterial.name = 'AnimePost.standMat';
   }
@@ -835,8 +870,7 @@ export class AnimePostNode extends TempNode {
 
     if (meta.isFlat) return null;
 
-    // Dynamically suppress ink lines on active night/dusk emissive fixtures, lit tower suites & lit windows
-    const activeGlow = this.u.uGlowFactor.value > 0.16;
+    const activeGlow = this.u.uGlowFactor.value > 0.14;
     const emInt = material.emissiveIntensity ?? 0;
     const isLitNow =
       (meta.kind === ANIME_KIND_LUMINOUS && activeGlow && emInt > 0.15) ||
@@ -857,7 +891,6 @@ export class AnimePostNode extends TempNode {
       clsKey = 'gnd';
       clsVal = 0.22;
     } else if (meta.isHero) {
-      // 0.44 tags untouched glTF hero architecture for screen-space gouache color-theory unification
       clsKey = 'hero';
       clsVal = 0.44;
     } else {
@@ -874,15 +907,26 @@ export class AnimePostNode extends TempNode {
   setSize(width, height) {
     const w = Math.max(2, Math.floor(width));
     const h = Math.max(2, Math.floor(height));
-    const hw = Math.max(1, w >> 1);
-    const hh = Math.max(1, h >> 1);
 
     if (this._gbufRT.width !== w || this._gbufRT.height !== h) {
       this._gbufRT.setSize(w, h);
-      this._inkRT.setSize(w, h);
-      this._glowHRT.setSize(hw, hh);
-      this._glowVRT.setSize(hw, hh);
+      this._hdrSceneRT.setSize(w, h);
       this._finalRT.setSize(w, h);
+
+      let mw = w;
+      let mh = h;
+      for (let i = 0; i < this._downRTs.length; i++) {
+        this._uDownTexels[i].value.set(1 / mw, 1 / mh);
+        mw = Math.max(1, Math.ceil(mw / 2));
+        mh = Math.max(1, Math.ceil(mh / 2));
+        this._downRTs[i].setSize(mw, mh);
+      }
+      for (let i = 0; i < this._upRTs.length; i++) {
+        const fineRT = this._downRTs[2 - i];
+        const coarseRT = i === 0 ? this._downRTs[3] : this._upRTs[i - 1];
+        this._upRTs[i].setSize(fineRT.width, fineRT.height);
+        this._uUpCoarseTexels[i].value.set(1 / coarseRT.width, 1 / coarseRT.height);
+      }
     }
     this._uTexel.value.set(1 / w, 1 / h);
   }
@@ -897,7 +941,6 @@ export class AnimePostNode extends TempNode {
     if (size.width <= 0 || size.height <= 0) return;
     this.setSize(size.width, size.height);
 
-    // Sync 365 m horizon G-Buffer camera directly from main camera
     const gCam = this._gbufCamera;
     gCam.matrixWorld.copy(camera.matrixWorld);
     gCam.matrixWorldInverse.copy(camera.matrixWorldInverse);
@@ -926,7 +969,7 @@ export class AnimePostNode extends TempNode {
     const prevAutoClear = renderer.autoClear;
     _savedRendererState = RendererUtils.resetRendererAndSceneState(renderer, scene, _savedRendererState);
 
-    // 0. 1x Non-MSAA G-Buffer Pass (Normal + Material Class + Depth32Float, <=365 m)
+    // 0. 1x Non-MSAA G-Buffer Pass (<=2600 m)
     scene.overrideMaterial = null;
     renderer.transparent = false;
     renderer.autoClear = true;
@@ -940,25 +983,32 @@ export class AnimePostNode extends TempNode {
     });
     renderer.render(scene, gCam);
 
+    this._uProjMatrix.value.copy(gCam.projectionMatrix);
+    this._uProjMatrixInverse.value.copy(gCam.projectionMatrixInverse);
+    this._uCamWorldMatrix.value.copy(gCam.matrixWorld);
+    this._uViewMatrix.value.copy(gCam.matrixWorldInverse);
+
     renderer.setRenderObjectFunction(_savedRendererState.renderObjectFunction);
     renderer.transparent = prevTransparent;
 
-    // 1. Colored-Pencil / Cel Ink & HDR Halation Extraction Pass (full-res)
-    _quadMesh.material = this._inkMaterial;
-    renderer.setRenderTarget(this._inkRT);
+    // 1. Linear-HDR Hero Cel Unification + Wet SSR + Contact AO + 1px Fine Anime Hairlines (full-res)
+    _quadMesh.material = this._hdrSceneMaterial;
+    renderer.setRenderTarget(this._hdrSceneRT);
     _quadMesh.render(renderer);
 
-    // 2. Half-Res 5-Tap Bilinear Gaussian Horizontal Blur Pass
-    _quadMesh.material = this._glowHMaterial;
-    renderer.setRenderTarget(this._glowHRT);
-    _quadMesh.render(renderer);
+    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid
+    for (let i = 0; i < this._downRTs.length; i++) {
+      _quadMesh.material = this._downMaterials[i];
+      renderer.setRenderTarget(this._downRTs[i]);
+      _quadMesh.render(renderer);
+    }
+    for (let i = 0; i < this._upRTs.length; i++) {
+      _quadMesh.material = this._upMaterials[i];
+      renderer.setRenderTarget(this._upRTs[i]);
+      _quadMesh.render(renderer);
+    }
 
-    // 3. Half-Res 5-Tap Bilinear Gaussian Vertical Blur + 8-Tap Tilted Cross-Starburst Pass
-    _quadMesh.material = this._glowVMaterial;
-    renderer.setRenderTarget(this._glowVRT);
-    _quadMesh.render(renderer);
-
-    // 4. 1980s Rostrum Photography Stand & 35mm Fujicolor Film Halation Composite Pass (full-res)
+    // 3. Final Linear-HDR Bloom Composite + Anime Color-Preserving Shoulder Curve Pass (full-res)
     _quadMesh.material = this._standMaterial;
     renderer.setRenderTarget(this._finalRT);
     _quadMesh.render(renderer);
@@ -978,18 +1028,41 @@ export class AnimePostNode extends TempNode {
       return max(float(-1.0).div(min(vz, -1e-4)), 1e-6);
     };
 
-    // Pass 1: Colored-Pencil / Cel Ink & Hero Tower Gouache Grade
-    const inkPassFn = Fn(() => {
+    const isRevZ = Boolean(builder.renderer?.reversedDepthBuffer);
+    const isWebGPUCoord = builder.renderer?.coordinateSystem === THREE.WebGPUCoordinateSystem || isRevZ;
+    const isBgDepth = (d) => (isRevZ ? d.lessThanEqual(0.0) : d.greaterThanEqual(1.0));
+    const viewPosFromDepth = (scrUv, d) => {
+      const ndcXY = vec2(scrUv.x, float(1.0).sub(scrUv.y)).mul(2.0).sub(1.0);
+      const clip = isWebGPUCoord
+        ? vec4(ndcXY.x, ndcXY.y, d, 1.0)
+        : vec4(ndcXY.x, ndcXY.y, d.mul(2.0).sub(1.0), 1.0);
+      const vp = this._uProjMatrixInverse.mul(clip);
+      return vp.xyz.div(vp.w);
+    };
+    const screenUvFromView = (vp) => {
+      const cp = this._uProjMatrix.mul(vec4(vp, 1.0));
+      const sUv = cp.xy.div(cp.w).mul(0.5).add(0.5);
+      return vec2(sUv.x, float(1.0).sub(sUv.y));
+    };
+
+    // Pass 1: Linear-HDR Hero Tower Cel Unification + Wet Puddle SSR + 1px Fine Anime Hairline Outlines
+    const hdrScenePassFn = Fn(() => {
       const texel = uTexel;
       const uvMin = texel.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
       const uvC = clamp(uv(), uvMin, uvMax);
 
-      // Exact 1-texel cross neighborhood (sampled unconditionally in uniform control flow for WebGPU WGSL compliance)
+      // Exact 1-texel cross neighborhood with ONE-SIDED edge ownership -> razor-sharp 1px fine anime pen lines!
       const uvN = clamp(uvC.add(vec2(0.0, texel.y.negate())), uvMin, uvMax);
       const uvS = clamp(uvC.add(vec2(0.0, texel.y)), uvMin, uvMax);
       const uvW = clamp(uvC.add(vec2(texel.x.negate(), 0.0)), uvMin, uvMax);
       const uvE = clamp(uvC.add(vec2(texel.x, 0.0)), uvMin, uvMax);
+
+      const aoStep = texel.mul(3.5);
+      const uvAoN = clamp(uvC.add(vec2(0.0, aoStep.y.negate())), uvMin, uvMax);
+      const uvAoS = clamp(uvC.add(vec2(0.0, aoStep.y)), uvMin, uvMax);
+      const uvAoW = clamp(uvC.add(vec2(aoStep.x.negate(), 0.0)), uvMin, uvMax);
+      const uvAoE = clamp(uvC.add(vec2(aoStep.x, 0.0)), uvMin, uvMax);
 
       const gc = this._gbufTexNode.sample(uvC);
       const gn = this._gbufTexNode.sample(uvN);
@@ -997,245 +1070,423 @@ export class AnimePostNode extends TempNode {
       const gw = this._gbufTexNode.sample(uvW);
       const ge = this._gbufTexNode.sample(uvE);
 
-      const dc = this._depthTexNode.sample(uvC);
-      const dn = this._depthTexNode.sample(uvN);
-      const ds = this._depthTexNode.sample(uvS);
-      const dw = this._depthTexNode.sample(uvW);
-      const de = this._depthTexNode.sample(uvE);
+      const dc = this._depthTexNode.sample(uvC).r;
+      const dn = this._depthTexNode.sample(uvN).r;
+      const ds = this._depthTexNode.sample(uvS).r;
+      const dw = this._depthTexNode.sample(uvW).r;
+      const de = this._depthTexNode.sample(uvE).r;
+
+      const dAoN = this._depthTexNode.sample(uvAoN).r;
+      const dAoS = this._depthTexNode.sample(uvAoS).r;
+      const dAoW = this._depthTexNode.sample(uvAoW).r;
+      const dAoE = this._depthTexNode.sample(uvAoE).r;
 
       const rawLin = max(this.inputNode.sample(uvC).rgb, vec3(0.0)).toVar();
       const cls0 = gc.a;
       const nightT = clamp(u.uNightT, 0.0, 1.0);
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
+      const zc = invViewZ(dc);
+      const distM = float(1.0).div(max(zc, 1e-5));
+      const maxCls = max(cls0, max(max(gn.a, gs.a), max(gw.a, ge.a)));
 
-      // Unify untouched glTF hero buildings (cls ~ 0.44) into the 80s Gouache pigment & cerulean-cobalt shadow palette
-      // purely in screen space without mutating any glTF material property.
+      // 1. Unify untouched glTF hero buildings (Highrise House & The Stack, cls ~ 0.44) into crisp Cel-Anime
+      //    cerulean-cobalt shadows, warm sunlit cel planes, and Shinkai sky-blue aerial perspective (even in Overview at 850 m!)
       const isHeroPixel = abs(cls0.sub(0.44)).lessThan(0.012);
       If(isHeroPixel, () => {
         const ncHero = normalize(gc.rgb.mul(2.0).sub(1.0));
         const ndlHero = dot(ncHero, normalize(u.uKeyDir));
-        const linLuma = dot(rawLin, vec3(0.2126, 0.7152, 0.0722));
+        const linLuma = dot(rawLin, LUMA_VEC);
         const linPeak = max(rawLin.r, max(rawLin.g, rawLin.b));
-        // Preserve warm glowing interior suites (The Stack 64 circuits & Highrise House rooms) untouched
-        const roomGlowKeep = smoothstep(0.32, 0.95, linPeak).mul(mix(0.25, 0.92, nightT));
-        const gouacheLin = animeGouachePigment(rawLin, float(1.18));
-        const shdWeight = float(1.0).sub(smoothstep(-0.08, 0.34, ndlHero)).mul(float(1.0).sub(roomGlowKeep));
+        const roomGlowKeep = smoothstep(0.34, 0.95, linPeak).mul(mix(0.25, 0.94, nightT));
+
+        const gouacheLin = animePosterPigment(rawLin, float(1.26));
+        const celStep = smoothstep(0.04, 0.14, ndlHero);
         const heroShdTint = mix(
-          mix(vec3(0.76, 0.88, 1.24), vec3(0.84, 0.76, 1.22), afterglow),
-          vec3(0.68, 0.80, 1.26),
+          mix(vec3(0.58, 0.78, 1.32), vec3(0.66, 0.60, 1.28), afterglow),
+          vec3(0.52, 0.70, 1.30),
           nightT,
         );
-        const tintedHero = mix(gouacheLin, gouacheLin.mul(heroShdTint).add(vec3(0.004, 0.008, 0.022).mul(float(1.0).sub(linLuma))), shdWeight.mul(0.62));
-        rawLin.assign(mix(tintedHero, rawLin.mul(mix(vec3(1.0), vec3(1.10, 0.94, 0.78), nightT.mul(0.45))), roomGlowKeep));
+        const heroLitTint = mix(vec3(1.10, 1.05, 0.96), vec3(1.24, 0.92, 0.74), afterglow);
+        const shdCol = gouacheLin.mul(heroShdTint).add(vec3(0.010, 0.022, 0.058).mul(float(1.0).sub(linLuma)));
+        const litCol = gouacheLin.mul(heroLitTint);
+        const celHero = mix(shdCol, litCol, celStep).toVar();
+
+        // Apply matching Shinkai cerulean aerial perspective to distant hero towers (`120 m..2200 m`)
+        If(u.uFogEnabled.greaterThan(0.5), () => {
+          const span = max(u.uFogFar.mul(0.52).sub(110.0), 220.0);
+          const hazeT = clamp(distM.sub(110.0).div(span), 0.0, 0.62);
+          const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
+          const heroHaze = mix(
+            mix(mix(u.uFogColor, dayBlue, 0.62), u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)), clamp(afterglow.mul(0.64), 0.0, 0.68)),
+            vec3(0.022, 0.045, 0.140).add(u.uFogColor.mul(0.32)),
+            nightT.mul(0.80),
+          );
+          celHero.assign(mix(celHero, heroHaze, hazeT));
+        });
+
+        rawLin.assign(mix(celHero, rawLin.mul(mix(vec3(1.0), vec3(1.10, 0.94, 0.78), nightT.mul(0.42))), roomGlowKeep));
       });
 
-      const srcRgb = animeTonemapSRGBWithCarry(rawLin, u.uExposure);
-      const luma = dot(srcRgb, vec3(0.2126, 0.7152, 0.0722));
-      const peak = max(srcRgb.r, max(srcRgb.g, srcRgb.b));
+      // 2. Linear-HDR Screen-Space Puddle Mirror Reflections (SSR, `after-rain` `road.ts`)
+      const puddleReflMask = float(0.0).toVar();
+      const isGroundPixel = abs(cls0.sub(0.22)).lessThan(0.03);
+      If(u.uWetness.greaterThan(0.03).and(isGroundPixel).and(isBgDepth(dc).not()).and(distM.lessThan(185.0)), () => {
+        const worldN = normalize(gc.rgb.mul(2.0).sub(1.0));
+        If(worldN.y.greaterThan(0.88), () => {
+          const viewPos = viewPosFromDepth(uvC, dc).toVar();
+          const worldPos = this._uCamWorldMatrix.mul(vec4(viewPos, 1.0)).xyz.toVar();
+          const wp = worldPos.xz;
+
+          const puddleField = evalPuddleField(wp, worldN.y);
+          const puddle = smoothstep(0.475, 0.545, puddleField);
+
+          const microNx = animeVNoise(wp.mul(2.3).add(vec2(3.1, 7.4))).sub(0.5);
+          const microNz = animeVNoise(wp.mul(2.3).add(vec2(14.9, 2.3))).sub(0.5);
+          const roughJitter = mix(0.048, 0.0035, puddle);
+          const reflWorldN = normalize(
+            mix(worldN, vec3(0.0, 1.0, 0.0), puddle.mul(0.32))
+              .add(vec3(microNx.mul(roughJitter), 0.0, microNz.mul(roughJitter))),
+          );
+
+          const viewN = normalize(this._uViewMatrix.mul(vec4(reflWorldN, 0.0)).xyz);
+          const viewInc = normalize(viewPos);
+          const viewRefl = normalize(reflect(viewInc, viewN));
+          const ndotv = clamp(dot(viewN, viewInc.negate()), 0.001, 1.0);
+
+          const d1View = viewPos.add(viewRefl.mul(165.0)).toVar();
+          If(d1View.z.greaterThan(uNear.negate()), () => {
+            const tNear = uNear.negate().sub(viewPos.z).div(max(viewRefl.z, 1e-4));
+            d1View.assign(viewPos.add(viewRefl.mul(max(tNear, 0.05))));
+          });
+
+          const uvEndRaw = screenUvFromView(d1View).toVar();
+          const extent = uvEndRaw.sub(uvC).toVar();
+          const exitX = extent.x.greaterThanEqual(0.0)
+            .select(float(0.997).sub(uvC.x), uvC.x.sub(0.003))
+            .div(max(abs(extent.x), 1e-5));
+          const exitY = extent.y.greaterThanEqual(0.0)
+            .select(float(0.997).sub(uvC.y), uvC.y.sub(0.003))
+            .div(max(abs(extent.y), 1e-5));
+          const clipT = clamp(min(min(exitX, exitY), 1.0), 0.0, 1.0);
+          const uvClipEnd = uvC.add(extent.mul(clipT)).toVar();
+
+          const recipZ0 = float(1.0).div(viewPos.z);
+          const recipZ1Raw = float(1.0).div(d1View.z);
+          const recipZClip = mix(recipZ0, recipZ1Raw, clipT);
+
+          const foundHit = bool(false).toVar();
+          const hitSLo = float(0.0).toVar();
+          const hitSHi = float(0.0).toVar();
+          const hitUv = vec2(uvClipEnd).toVar();
+          const prevS = float(0.0).toVar();
+
+          If(length(uvClipEnd.sub(uvC)).greaterThan(0.004), () => {
+            Loop({ start: int(1), end: int(45), type: 'int', condition: '<' }, ({ i }) => {
+              const tStep = float(i).div(44.0);
+              const s = mix(tStep, tStep.mul(tStep), 0.30).toVar();
+              const uvStep = mix(uvC, uvClipEnd, s).toVar();
+              const dS = this._depthTexNode.sample(uvStep).r;
+              const rayZ = float(1.0).div(mix(recipZ0, recipZClip, s));
+
+              If(isBgDepth(dS).not(), () => {
+                const sceneZ = perspectiveDepthToViewZ(dS, uNear, uFar);
+                const pen = sceneZ.sub(rayZ);
+                const thick = mix(1.4, 16.0, s);
+                const hitCls = this._gbufTexNode.sample(uvStep).level(0).a;
+                const isSelfGround = abs(hitCls.sub(0.22)).lessThan(0.03).and(s.lessThan(0.14));
+
+                If(pen.greaterThan(0.03).and(pen.lessThan(thick)).and(isSelfGround.not()), () => {
+                  foundHit.assign(true);
+                  hitSLo.assign(prevS);
+                  hitSHi.assign(s);
+                  hitUv.assign(uvStep);
+                  Break();
+                });
+              });
+              prevS.assign(s);
+            });
+
+            If(foundHit, () => {
+              Loop({ start: int(0), end: int(5), type: 'int', condition: '<' }, () => {
+                const sMid = hitSLo.add(hitSHi).mul(0.5);
+                const uvMid = mix(uvC, uvClipEnd, sMid);
+                const dMid = this._depthTexNode.sample(uvMid).r;
+                const rayZMid = float(1.0).div(mix(recipZ0, recipZClip, sMid));
+                const sceneZMid = perspectiveDepthToViewZ(dMid, uNear, uFar);
+                If(isBgDepth(dMid).not().and(rayZMid.lessThanEqual(sceneZMid)), () => {
+                  hitSHi.assign(sMid);
+                  hitUv.assign(uvMid);
+                }).Else(() => {
+                  hitSLo.assign(sMid);
+                });
+              });
+            });
+
+            const endDepth = this._depthTexNode.sample(uvClipEnd).r;
+            const hitSky = foundHit.not().and(isBgDepth(endDepth));
+            const validSsr = foundHit.or(hitSky);
+            const sampleUv = foundHit.select(hitUv, uvClipEnd);
+
+            const roughBlur = float(1.0).sub(puddle);
+            const blurOff = vec2(texel.x.mul(2.4), texel.y.mul(7.5)).mul(roughBlur);
+            const cCenter = min(max(this.inputNode.sample(sampleUv).level(0).rgb, vec3(0.0)), vec3(7.5));
+            const cUp = min(max(this.inputNode.sample(clamp(sampleUv.add(blurOff), uvMin, uvMax)).level(0).rgb, vec3(0.0)), vec3(7.5));
+            const cDn = min(max(this.inputNode.sample(clamp(sampleUv.sub(blurOff), uvMin, uvMax)).level(0).rgb, vec3(0.0)), vec3(7.5));
+            const reflLin = mix(cCenter, cCenter.mul(0.45).add(cUp.add(cDn).mul(0.275)), roughBlur);
+
+            const edgeDist = min(
+              min(sampleUv.x, float(1.0).sub(sampleUv.x)),
+              min(sampleUv.y.mul(0.85), float(1.0).sub(sampleUv.y)),
+            );
+            const screenFade = validSsr.select(smoothstep(0.004, 0.080, edgeDist), float(0.0));
+
+            const fallbackSkyLin = mix(
+              mix(u.uHemiSky.mul(0.32), u.uGlowColor.mul(0.42).add(vec3(0.04, 0.03, 0.10)), afterglow.mul(0.80)),
+              vec3(0.015, 0.030, 0.085).add(vec3(0.18, 0.10, 0.04).mul(u.uGlowFactor)),
+              nightT,
+            );
+            const waterReflLin = mix(fallbackSkyLin, reflLin, screenFade);
+
+            const omv = float(1.0).sub(ndotv);
+            const puddleFres = mix(0.46, 0.88, pow(omv, 2.2));
+            const dampFres = mix(0.008, 0.085, pow(omv, 4.2)).mul(screenFade);
+            const reflStrength = mix(dampFres, puddleFres, puddle)
+              .mul(clamp(u.uWetness, 0.0, 1.0))
+              .mul(float(1.0).sub(smoothstep(125.0, 182.0, distM)));
+
+            puddleReflMask.assign(puddle.mul(clamp(u.uWetness, 0.0, 1.0)));
+            rawLin.assign(mix(rawLin, waterReflLin, clamp(reflStrength, 0.0, 0.88)));
+          });
+        });
+      });
+
+      const outLin = vec3(rawLin).toVar();
       const isLum = cls0.greaterThanEqual(0.88);
-      const lumBonus = isLum.and(peak.greaterThan(0.66)).select(float(0.42), float(0.0));
-      const halEnergy = clamp(smoothstep(0.80, 1.30, peak).mul(0.85).add(lumBonus), 0.0, 1.45);
 
-      const maxCls = max(cls0, max(max(gn.a, gs.a), max(gw.a, ge.a)));
-      const zc = invViewZ(dc);
-      const distM = float(1.0).div(max(zc, 1e-5));
+      // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to 2400 m for Overview!)
+      If(maxCls.greaterThanEqual(0.05).and(distM.lessThan(2450.0)), () => {
+        // 3a. Short-range concave Contact AO (`<44 m`)
+        const contactFade = float(1.0).sub(smoothstep(18.0, 44.0, distM));
+        If(contactFade.greaterThan(0.001).and(cls0.greaterThan(0.05)).and(isLum.not()).and(isBgDepth(dc).not()), () => {
+          const vpC = viewPosFromDepth(uvC, dc);
+          const worldNc = normalize(gc.rgb.mul(2.0).sub(1.0));
+          const viewNc = normalize(this._uViewMatrix.mul(vec4(worldNc, 0.0)).xyz);
 
-      const outRgb = vec3(srcRgb).toVar();
+          const evalConcaveTap = (tapUv, tapD) => {
+            const vpT = viewPosFromDepth(tapUv, tapD);
+            const diff = vpT.sub(vpC);
+            const dLen = max(length(diff), 1e-4);
+            const rangeGate = float(1.0).sub(smoothstep(0.08, 0.65, dLen));
+            const validTap = isBgDepth(tapD).not();
+            return validTap.select(
+              max(dot(viewNc, diff.div(dLen)).sub(0.14), 0.0).mul(rangeGate),
+              float(0.0),
+            );
+          };
 
-      If(maxCls.greaterThanEqual(0.05).and(distM.lessThan(355.0)), () => {
+          const occSum = evalConcaveTap(uvAoN, dAoN)
+            .add(evalConcaveTap(uvAoS, dAoS))
+            .add(evalConcaveTap(uvAoW, dAoW))
+            .add(evalConcaveTap(uvAoE, dAoE));
+          const aoFactor = clamp(occSum.mul(0.20), 0.0, 0.28).mul(contactFade).mul(float(1.0).sub(puddleReflMask));
+          outLin.mulAssign(mix(vec3(1.0), vec3(0.66, 0.72, 0.86), aoFactor));
+        });
+
+        // 3b. True 1-Pixel One-Sided Fine Anime Pen Hairlines:
+        //     - Foreground-owned depth silhouette (`2*zc - (zw+ze) > 0`) draws ONLY on the 1 foreground pixel!
+        //     - Forward-difference `[E, S]` 3D normal & class creases draw a crisp 1px line across both Street & Overview (`<=750 m`)!
         const zn = invViewZ(dn);
         const zs = invViewZ(ds);
         const zw = invViewZ(dw);
         const ze = invViewZ(de);
 
-        // Planar-compensated second-difference depth jump (zero false contours on angled streets & walls)
-        const lapH = abs(zw.add(ze).sub(zc.mul(2.0)));
-        const lapV = abs(zn.add(zs).sub(zc.mul(2.0)));
-        const zMax = max(zc, max(max(zn, zs), max(zw, ze)));
+        const fgLapH = max(zc.mul(2.0).sub(zw.add(ze)), 0.0);
+        const fgLapV = max(zc.mul(2.0).sub(zn.add(zs)), 0.0);
         const zMin = min(zc, min(min(zn, zs), min(zw, ze)));
-        const relLap = max(lapH, lapV).div(max(zMax, 1e-5));
-        const relSpan = zMax.sub(zMin).div(max(zMax, 1e-5));
+        const relLap = max(fgLapH, fgLapV).div(max(zc, 1e-5));
+        const relSpan = max(zc.sub(zMin), 0.0).div(max(zc, 1e-5));
 
-        const silhouette = smoothstep(0.055, 0.17, relLap).mul(smoothstep(0.08, 0.24, relSpan));
-        const bigSil = smoothstep(0.18, 0.48, relSpan);
+        const silhouette = smoothstep(0.032, 0.115, relLap).mul(smoothstep(0.045, 0.160, relSpan));
+        const bigSil = smoothstep(0.14, 0.40, relSpan);
 
-        // 3D geometric normal crease detection within <135 m
         const crease = float(0.0).toVar();
-        const creaseDistFade = float(1.0).sub(smoothstep(40.0, 135.0, distM));
+        const clsBorder = float(0.0).toVar();
+        const creaseDistFade = float(1.0).sub(smoothstep(180.0, 780.0, distM));
         If(creaseDistFade.greaterThan(0.001).and(cls0.greaterThan(0.05)), () => {
           const nc = normalize(gc.rgb.mul(2.0).sub(1.0));
           const nDiff = float(0.0).toVar();
-          If(gn.a.greaterThan(0.05), () => {
-            nDiff.assign(max(nDiff, float(1.0).sub(dot(nc, normalize(gn.rgb.mul(2.0).sub(1.0))))));
+          const cDiff = float(0.0).toVar();
+          If(ge.a.greaterThan(0.05), () => {
+            nDiff.assign(max(nDiff, float(1.0).sub(dot(nc, normalize(ge.rgb.mul(2.0).sub(1.0))))));
+            cDiff.assign(max(cDiff, abs(ge.a.sub(cls0))));
           });
           If(gs.a.greaterThan(0.05), () => {
             nDiff.assign(max(nDiff, float(1.0).sub(dot(nc, normalize(gs.rgb.mul(2.0).sub(1.0))))));
+            cDiff.assign(max(cDiff, abs(gs.a.sub(cls0))));
           });
-          If(gw.a.greaterThan(0.05), () => {
-            nDiff.assign(max(nDiff, float(1.0).sub(dot(nc, normalize(gw.rgb.mul(2.0).sub(1.0))))));
-          });
-          If(ge.a.greaterThan(0.05), () => {
-            nDiff.assign(max(nDiff, float(1.0).sub(dot(nc, normalize(ge.rgb.mul(2.0).sub(1.0))))));
-          });
-          crease.assign(smoothstep(0.34, 0.68, nDiff).mul(0.52).mul(creaseDistFade));
+
+          crease.assign(smoothstep(0.24, 0.52, nDiff).mul(0.80).mul(creaseDistFade));
+          clsBorder.assign(smoothstep(0.06, 0.14, cDiff).mul(0.66).mul(creaseDistFade));
         });
 
-        const edgeCel = maxCls.greaterThanEqual(0.62).and(maxCls.lessThan(0.88));
-        const edgeThin = cls0.greaterThan(0.05).and(cls0.lessThan(0.36)).and(maxCls.lessThan(0.60));
+        const edgeCel = cls0.greaterThanEqual(0.62).and(cls0.lessThan(0.88));
+        const isFoliageOrGround = cls0.greaterThan(0.05).and(cls0.lessThan(0.36));
 
-        const edge = max(silhouette.mul(float(0.72).add(bigSil.mul(0.28))), crease).toVar();
-        If(edgeThin, () => {
-          edge.mulAssign(0.44);
+        const edge = max(silhouette.mul(float(0.84).add(bigSil.mul(0.16))), max(crease, clsBorder)).toVar();
+        If(isFoliageOrGround, () => {
+          edge.assign(max(silhouette.mul(0.62), edge.mul(0.42)));
         });
         edge.assign(
           edgeCel.select(
-            clamp(edge.mul(1.08), 0.0, 1.0),
-            edge.mul(mix(0.62, 0.82, bigSil)),
+            clamp(edge.mul(1.10), 0.0, 1.0),
+            clamp(edge.mul(mix(0.80, 0.98, bigSil)), 0.0, 1.0),
           ),
         );
 
+        // Keeps 1px outlines crisp across Street (<150 m) AND Overview towers/blocks (400..1400 m), fading softly by 2300 m
         const farFade = float(1.0)
-          .sub(smoothstep(90.0, 320.0, distM).mul(0.86))
-          .mul(float(1.0).sub(smoothstep(310.0, 355.0, distM)));
+          .sub(smoothstep(280.0, 1450.0, distM).mul(0.65))
+          .mul(float(1.0).sub(smoothstep(1600.0, 2400.0, distM)));
+        const linPeak = max(outLin.r, max(outLin.g, outLin.b));
         const lumSuppress = float(1.0)
-          .sub(smoothstep(0.76, 1.16, max(luma, peak.mul(0.85))))
-          .mul(isLum.select(float(0.06), float(1.0)));
-        const maxEdge = edgeCel.select(float(0.90), float(0.66));
-        edge.assign(clamp(edge.mul(farFade).mul(lumSuppress), 0.0, maxEdge));
+          .sub(smoothstep(0.92, 1.70, linPeak))
+          .mul(isLum.select(float(0.04), float(1.0)));
+        const puddleSuppress = float(1.0).sub(puddleReflMask.mul(0.88));
+        const maxEdge = edgeCel.select(float(0.90), float(0.80));
+        edge.assign(clamp(edge.mul(farFade).mul(lumSuppress).mul(puddleSuppress), 0.0, maxEdge));
 
-        // Colored-pencil tinting on Gouache Background (70% local darkened paint) vs dark cel ink (20%)
-        const baseInk = mix(vec3(0.13, 0.10, 0.17), vec3(0.07, 0.09, 0.20), nightT);
-        const coloredPencil = min(srcRgb, vec3(1.0)).mul(vec3(0.36, 0.37, 0.52));
-        const inkCol = mix(baseInk, coloredPencil, edgeCel.select(float(0.20), float(0.70))).toVar();
+        const baseInkLin = mix(vec3(0.015, 0.014, 0.032), vec3(0.008, 0.012, 0.032), nightT);
+        const localTintedInk = min(outLin, vec3(0.85)).mul(vec3(0.16, 0.19, 0.32));
+        const inkLin = mix(baseInkLin, localTintedInk, edgeCel.select(float(0.12), float(0.28))).toVar();
+        const hazeBlend = smoothstep(220.0, 1500.0, distM).mul(0.68);
+        inkLin.assign(mix(inkLin, vec3(0.06, 0.14, 0.34).add(u.uFogColor.mul(0.22)), hazeBlend));
 
-        // Distant outlines dissolve softly into atmospheric haze color
-        const hazeSrgb = sRGBTransferOETF(clamp(u.uFogColor, vec3(0.0), vec3(1.0)));
-        const hazeBlend = smoothstep(70.0, 280.0, distM).mul(0.72);
-        inkCol.assign(mix(inkCol, hazeSrgb.mul(0.68).add(vec3(0.03, 0.05, 0.12)), hazeBlend));
-
-        outRgb.assign(mix(srcRgb, inkCol, edge));
+        outLin.assign(mix(outLin, inkLin, edge));
       });
 
-      return vec4(outRgb, halEnergy);
+      const lumTag = isLum.select(float(1.0), float(0.0));
+      return vec4(outLin, lumTag);
     });
 
-    // Pass 2: Half-Res 5-Tap Bilinear Gaussian Horizontal Blur
-    const extractGlow = Fn(([sampleUv]) => {
-      const s = this._inkTexNode.sample(sampleUv);
-      const peak = max(s.r, max(s.g, s.b));
-      const mistW = smoothstep(0.72, 1.18, peak);
-      const halW = max(s.a, smoothstep(0.88, 1.36, peak));
-      const rgb = min(s.rgb, vec3(1.7)).mul(mistW.mul(0.48).add(halW.mul(0.82)));
-      return vec4(rgb, halW);
-    });
-
-    const glowHPassFn = Fn(() => {
-      const dx = vec2(uTexel.x.mul(2.35), 0.0);
-      const uvMin = uTexel.mul(0.5);
+    const makeDownsampleFn = (srcTexNode, srcTexelUniform, isFirst) => Fn(() => {
+      const t = srcTexelUniform;
+      const uvMin = t.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
-      const uvC = clamp(uv(), uvMin, uvMax);
+      const st = clamp(uv(), uvMin, uvMax);
 
-      const acc = extractGlow(uvC).mul(0.227027).toVar();
-      acc.addAssign(extractGlow(clamp(uvC.add(dx.mul(1.461538)), uvMin, uvMax)).mul(0.316217));
-      acc.addAssign(extractGlow(clamp(uvC.sub(dx.mul(1.461538)), uvMin, uvMax)).mul(0.316217));
-      acc.addAssign(extractGlow(clamp(uvC.add(dx.mul(3.969231)), uvMin, uvMax)).mul(0.070270));
-      acc.addAssign(extractGlow(clamp(uvC.sub(dx.mul(3.969231)), uvMin, uvMax)).mul(0.070270));
-      return acc;
+      const sCenter = srcTexNode.sample(st);
+      const acc = sCenter.rgb.mul(4.0).toVar();
+      const lumAcc = sCenter.a.mul(4.0).toVar();
+
+      for (let i = 0; i < HEX_TAPS.length; i++) {
+        const tap = HEX_TAPS[i];
+        const sNear = srcTexNode.sample(clamp(st.add(t.mul(vec2(tap.nx, tap.ny))), uvMin, uvMax));
+        const sFar = srcTexNode.sample(clamp(st.add(t.mul(vec2(tap.fx, tap.fy))), uvMin, uvMax));
+        acc.addAssign(sNear.rgb.mul(2.0).add(sFar.rgb));
+        lumAcc.addAssign(sNear.a.mul(2.0).add(sFar.a));
+      }
+
+      const avg = acc.div(22.0).toVar();
+      const avgLumTag = lumAcc.div(22.0);
+
+      if (isFirst) {
+        const bright = max(avg.r, max(avg.g, avg.b));
+        const thresholdKnee = mix(float(0.96), float(0.70), avgLumTag);
+        const softExtract = smoothstep(thresholdKnee, thresholdKnee.add(1.35), bright).div(float(1.0).add(bright.mul(0.035)));
+        avg.assign(min(avg, vec3(12.0)).mul(softExtract));
+      }
+
+      return vec4(avg, avgLumTag);
     });
 
-    // Pass 3: Half-Res 5-Tap Bilinear Gaussian Vertical Blur + 8-Tap Tilted Cross-Starburst
-    const glowVPassFn = Fn(() => {
-      const dy = vec2(0.0, uTexel.y.mul(2.35));
-      const uvMin = uTexel.mul(0.5);
+    const makeUpsampleFn = (fineTexNode, coarseTexNode, coarseTexelUniform, fineWeight, coarseWeight, warmShift) => Fn(() => {
+      const t = coarseTexelUniform.mul(0.69);
+      const uvMin = coarseTexelUniform.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
-      const uvC = clamp(uv(), uvMin, uvMax);
+      const st = clamp(uv(), uvMin, uvMax);
 
-      const acc = this._glowHTexNode.sample(uvC).mul(0.227027).toVar();
-      acc.addAssign(this._glowHTexNode.sample(clamp(uvC.add(dy.mul(1.461538)), uvMin, uvMax)).mul(0.316217));
-      acc.addAssign(this._glowHTexNode.sample(clamp(uvC.sub(dy.mul(1.461538)), uvMin, uvMax)).mul(0.316217));
-      acc.addAssign(this._glowHTexNode.sample(clamp(uvC.add(dy.mul(3.969231)), uvMin, uvMax)).mul(0.070270));
-      acc.addAssign(this._glowHTexNode.sample(clamp(uvC.sub(dy.mul(3.969231)), uvMin, uvMax)).mul(0.070270));
+      const wide = coarseTexNode.sample(st).rgb.mul(4.0).toVar();
+      wide.addAssign(coarseTexNode.sample(clamp(st.add(t), uvMin, uvMax)).rgb);
+      wide.addAssign(coarseTexNode.sample(clamp(st.sub(t), uvMin, uvMax)).rgb);
+      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x.negate(), t.y)), uvMin, uvMax)).rgb);
+      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x, t.y.negate())), uvMin, uvMax)).rgb);
+      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x, 0.0)), uvMin, uvMax)).rgb.mul(2.0));
+      wide.addAssign(coarseTexNode.sample(clamp(st.sub(vec2(t.x, 0.0)), uvMin, uvMax)).rgb.mul(2.0));
+      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(0.0, t.y)), uvMin, uvMax)).rgb.mul(2.0));
+      wide.addAssign(coarseTexNode.sample(clamp(st.sub(vec2(0.0, t.y)), uvMin, uvMax)).rgb.mul(2.0));
 
-      const dir1 = vec2(uTexel.x.mul(0.24), uTexel.y.mul(2.85));
-      const dir2 = vec2(uTexel.x.mul(2.85), uTexel.y.mul(-0.24));
-      const s1NearA = this._inkTexNode.sample(clamp(uvC.add(dir1.mul(3.36)), uvMin, uvMax));
-      const s1NearB = this._inkTexNode.sample(clamp(uvC.sub(dir1.mul(3.36)), uvMin, uvMax));
-      const s1FarA = this._inkTexNode.sample(clamp(uvC.add(dir1.mul(7.92)), uvMin, uvMax));
-      const s1FarB = this._inkTexNode.sample(clamp(uvC.sub(dir1.mul(7.92)), uvMin, uvMax));
-      const s2NearA = this._inkTexNode.sample(clamp(uvC.add(dir2.mul(2.38)), uvMin, uvMax));
-      const s2NearB = this._inkTexNode.sample(clamp(uvC.sub(dir2.mul(2.38)), uvMin, uvMax));
-      const s2FarA = this._inkTexNode.sample(clamp(uvC.add(dir2.mul(5.61)), uvMin, uvMax));
-      const s2FarB = this._inkTexNode.sample(clamp(uvC.sub(dir2.mul(5.61)), uvMin, uvMax));
-
-      const star = s1NearA.rgb.mul(s1NearA.a).add(s1NearB.rgb.mul(s1NearB.a)).mul(0.154)
-        .add(s1FarA.rgb.mul(s1FarA.a).add(s1FarB.rgb.mul(s1FarB.a)).mul(0.066))
-        .add(s2NearA.rgb.mul(s2NearA.a).add(s2NearB.rgb.mul(s2NearB.a)).mul(0.0955))
-        .add(s2FarA.rgb.mul(s2FarA.a).add(s2FarB.rgb.mul(s2FarB.a)).mul(0.0409));
-
-      return vec4(acc.rgb.add(star), acc.a);
+      const fine = fineTexNode.sample(st);
+      const wideTinted = wide.div(16.0).mul(warmShift);
+      return vec4(fine.rgb.mul(fineWeight).add(wideTinted.mul(coarseWeight)), fine.a);
     });
 
-    // Pass 4: 1980s Rostrum Stand & 35mm Fujicolor Film Halation Composite
+    // Final Pass: Linear-HDR 4-Octave Bloom Composite + Vibrant Anime Color-Preserving Tonemap
     const standPassFn = Fn(() => {
       const texel = uTexel;
       const uvMin = texel.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
       const uvC = clamp(uv(), uvMin, uvMax);
-      const nightT = clamp(u.uNightT, 0.0, 1.0);
 
-      // 1. Subtle peripheral lens chromatic warmth (sampled in uniform control flow, gated to r2 > 0.06)
-      const centered = uvC.sub(vec2(0.5));
-      const r2 = dot(centered, centered);
-      const c0 = this._inkTexNode.sample(uvC);
-      const caOff = centered.mul(r2.mul(0.60)).mul(texel);
-      const cr = this._inkTexNode.sample(clamp(uvC.add(caOff), uvMin, uvMax)).r;
-      const cb = this._inkTexNode.sample(clamp(uvC.sub(caOff), uvMin, uvMax)).b;
-      const caRgb = vec3(mix(c0.r, cr, 0.35), c0.g, mix(c0.b, cb, 0.35));
-      const col = r2.greaterThan(0.06).select(caRgb, c0.rgb).toVar();
+      const p = uvC.mul(2.0).sub(1.0);
+      const r2 = dot(p, p);
 
-      // 2. Rostrum stand acrylic micro-softness via 2 diagonal bilinear taps
-      const sOff = texel.mul(0.55);
-      const n1 = this._inkTexNode.sample(clamp(uvC.add(sOff), uvMin, uvMax)).rgb;
-      const n2 = this._inkTexNode.sample(clamp(uvC.sub(sOff), uvMin, uvMax)).rgb;
-      col.assign(mix(col, n1.add(n2).mul(0.5), 0.10));
+      const c0 = this._hdrSceneTexNode.sample(uvC);
+      const fringe = p.mul(texel).mul(r2.mul(0.42));
+      const cr = this._hdrSceneTexNode.sample(clamp(uvC.add(fringe), uvMin, uvMax)).r;
+      const cb = this._hdrSceneTexNode.sample(clamp(uvC.sub(fringe), uvMin, uvMax)).b;
+      const hdrCol = vec3(
+        mix(c0.r, cr, 0.36),
+        c0.g,
+        mix(c0.b, cb, 0.36),
+      ).toVar();
 
-      // 3. 80s Film Halation (inner warm amber -> outer crimson-red film-base bounce) + Pro-Mist diffusion
-      const gInner = this._glowVTexNode.sample(uvC);
-      const hStep = texel.mul(4.6);
-      const gWide = this._glowVTexNode.sample(clamp(uvC.add(hStep), uvMin, uvMax))
-        .add(this._glowVTexNode.sample(clamp(uvC.sub(hStep), uvMin, uvMax)))
-        .mul(0.5);
+      // Add 4-octave linear-HDR lens bloom + subtle warm amber film halation
+      const glowTight = this._downTexNodes[0].sample(uvC).rgb;
+      const glowMulti = this._upTexNodes[2].sample(uvC).rgb;
+      const bloomLin = glowTight.mul(0.040).add(glowMulti.mul(0.44)).mul(u.uHalationEnabled);
+      hdrCol.addAssign(bloomLin);
 
-      const selfMask = clamp(c0.a.mul(0.85), 0.0, 0.82);
-      const halAmber = gInner.a.mul(vec3(1.00, 0.56, 0.20)).mul(0.18);
-      const halCrimson = gWide.a.mul(vec3(0.96, 0.20, 0.16)).mul(0.22);
-      const proMist = gInner.rgb.mul(0.17).add(gWide.rgb.mul(0.12))
-        .mul(mix(vec3(1.0, 0.97, 0.94), vec3(0.92, 0.95, 1.04), nightT));
-      const opticalAdd = halAmber.add(halCrimson).mul(float(1.0).sub(selfMask))
-        .add(proMist.mul(float(1.0).sub(selfMask.mul(0.45))))
-        .mul(u.uHalationEnabled);
+      const vignette = float(1.0).sub(r2.mul(0.09));
+      const exposedLin = hdrCol.mul(u.uExposure.mul(0.96)).mul(vignette);
 
-      col.addAssign(opticalAdd.mul(float(1.0).sub(clamp(col, vec3(0.0), vec3(1.0)).mul(0.58))));
+      // Vibrant Anime Color-Preserving Tonemap (luminous cerulean blues, clean whites, lush greens, zero ACES mud!)
+      const printSrgb = animeColorTonemapSRGB(exposedLin).toVar();
 
-      // 4. Vintage 80s Fujicolor cobalt-violet shadow floor lift + warm vignette
-      const lift = mix(vec3(0.010, 0.012, 0.026), vec3(0.014, 0.015, 0.034), nightT);
-      col.addAssign(lift.mul(float(1.0).sub(clamp(col, vec3(0.0), vec3(1.0)))));
+      // Delicate Fujicolor cobalt shadow cushion
+      const lift = mix(vec3(0.005, 0.009, 0.022), vec3(0.008, 0.012, 0.030), clamp(u.uNightT, 0.0, 1.0));
+      printSrgb.addAssign(lift.mul(float(1.0).sub(printSrgb)));
+      printSrgb.assign(clamp(printSrgb, vec3(0.0), vec3(1.0)));
 
-      const vig = float(1.0).sub(smoothstep(0.18, 0.78, r2).mul(0.16));
-      col.assign(clamp(col.mul(vig), vec3(0.0), vec3(1.0)));
-
-      return vec4(col, 1.0);
+      return vec4(printSrgb, 1.0);
     });
 
     const sharedCtx = builder.getSharedContext();
-    this._inkMaterial.fragmentNode = inkPassFn().context(sharedCtx);
-    this._inkMaterial.needsUpdate = true;
+    this._hdrSceneMaterial.fragmentNode = hdrScenePassFn().context(sharedCtx);
+    this._hdrSceneMaterial.needsUpdate = true;
 
-    this._glowHMaterial.fragmentNode = glowHPassFn().context(sharedCtx);
-    this._glowHMaterial.needsUpdate = true;
+    for (let i = 0; i < this._downMaterials.length; i++) {
+      const srcNode = i === 0 ? this._hdrSceneTexNode : this._downTexNodes[i - 1];
+      this._downMaterials[i].fragmentNode = makeDownsampleFn(srcNode, this._uDownTexels[i], i === 0)().context(sharedCtx);
+      this._downMaterials[i].needsUpdate = true;
+    }
 
-    this._glowVMaterial.fragmentNode = glowVPassFn().context(sharedCtx);
-    this._glowVMaterial.needsUpdate = true;
+    const upConfigs = [
+      { fineIdx: 2, coarseNode: this._downTexNodes[3], fineW: 0.24, coarseW: 0.34, tint: vec3(1.06, 0.94, 0.88) },
+      { fineIdx: 1, coarseNode: this._upTexNodes[0], fineW: 0.22, coarseW: 0.88, tint: vec3(1.04, 0.97, 0.92) },
+      { fineIdx: 0, coarseNode: this._upTexNodes[1], fineW: 0.16, coarseW: 0.90, tint: vec3(1.02, 0.99, 0.96) },
+    ];
+    for (let i = 0; i < this._upMaterials.length; i++) {
+      const cfg = upConfigs[i];
+      this._upMaterials[i].fragmentNode = makeUpsampleFn(
+        this._downTexNodes[cfg.fineIdx],
+        cfg.coarseNode,
+        this._uUpCoarseTexels[i],
+        cfg.fineW,
+        cfg.coarseW,
+        cfg.tint,
+      )().context(sharedCtx);
+      this._upMaterials[i].needsUpdate = true;
+    }
 
     this._standMaterial.fragmentNode = standPassFn().context(sharedCtx);
     this._standMaterial.needsUpdate = true;
@@ -1245,13 +1496,13 @@ export class AnimePostNode extends TempNode {
 
   dispose() {
     this._gbufRT.dispose();
-    this._inkRT.dispose();
-    this._glowHRT.dispose();
-    this._glowVRT.dispose();
+    this._hdrSceneRT.dispose();
+    for (const rt of this._downRTs) rt.dispose();
+    for (const rt of this._upRTs) rt.dispose();
     this._finalRT.dispose();
-    this._inkMaterial.dispose();
-    this._glowHMaterial.dispose();
-    this._glowVMaterial.dispose();
+    this._hdrSceneMaterial.dispose();
+    for (const m of this._downMaterials) m.dispose();
+    for (const m of this._upMaterials) m.dispose();
     this._standMaterial.dispose();
     for (const m of this._opaqueGBufMats.values()) m.dispose();
     this._opaqueGBufMats.clear();
@@ -1260,10 +1511,10 @@ export class AnimePostNode extends TempNode {
 
 // ------------------------------------------------------------------ High-Level System Factory
 
-export function createAnimeStyleSystem({ scene, camera, scenePassColor, placed, sharedUniforms }) {
+export function createAnimeStyleSystem({ scene, camera, scenePassColor, bloomNode = null, placed, sharedUniforms }) {
   const u = sharedUniforms ?? createAnimeSharedUniforms();
   const applyAerialHaze = buildAnimeAerialHazeFn(u);
-  const rawPostNode = new AnimePostNode(scene, camera, nodeObject(scenePassColor), u, placed);
+  const rawPostNode = new AnimePostNode(scene, camera, nodeObject(scenePassColor), u, placed, bloomNode ? nodeObject(bloomNode) : null);
   const postNode = nodeObject(rawPostNode);
   let enabled = false;
 
