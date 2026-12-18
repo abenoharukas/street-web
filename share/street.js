@@ -1889,7 +1889,7 @@ function addManholeOnCurve(mats, sampleFn, t, offset = 0, yRoad = 0.10, followCr
   const nz = -c.tx;
   const wx = c.x + nx * offset;
   const wz = c.z + nz * offset;
-  const wy = (followCrossTerrain ? terrainHeightAt(wx, wz) : c.y) + yRoad + 0.004;
+  const wy = (followCrossTerrain ? terrainHeightAt(wx, wz) : c.y) + yRoad + 0.018;
   const slopePitch = -Math.atan2(c1.y - c0.y, Math.hypot(c1.x - c0.x, c1.z - c0.z));
   const yaw = Math.atan2(c.tx, c.tz);
   mats.manholeCover.add(PROTO_MANHOLE_DISC.clone(), wx, wy, wz, slopePitch, yaw, 0);
@@ -1967,11 +1967,11 @@ function addRibbonCrosswalk(mats, sampleFn, centerT, roadWidth, {
 
   for (let i = 0; i < stripeCount; i++) {
     const u = start + i * pitch;
-    const g = ribbonBoxGeometry(sampleFn, t0, t1, 0.85, {
+    const g = ribbonBoxGeometry(sampleFn, t0, t1, 0.80, {
       offset: u,
       width: 0.44,
-      yBottom: yRoad - 0.012,
-      yTop: yRoad + 0.013,
+      yBottom: yRoad - 0.008,
+      yTop: yRoad + 0.026,
       followCrossTerrain,
     });
     if (g) mats.roadPaint.add(g);
@@ -1984,8 +1984,8 @@ function addRibbonCrosswalk(mats, sampleFn, centerT, roadWidth, {
     const stopGeo = ribbonBoxGeometry(sampleFn, stopT - 0.18, stopT + 0.18, 0.18, {
       offset: laneOffset,
       width: laneW,
-      yBottom: yRoad - 0.012,
-      yTop: yRoad + 0.013,
+      yBottom: yRoad - 0.008,
+      yTop: yRoad + 0.026,
       followCrossTerrain,
     });
     if (stopGeo) mats.roadPaint.add(stopGeo);
@@ -1995,7 +1995,7 @@ function addRibbonCrosswalk(mats, sampleFn, centerT, roadWidth, {
       const tomareGeo = roadSurfaceDecalGeometry(sampleFn, tBack, tFront, {
         offset: laneOffset,
         width: Math.min(1.52, laneW * 0.62),
-        yTop: yRoad + 0.015,
+        yTop: yRoad + 0.030,
         followCrossTerrain,
       });
       mats.roadTomare.add(tomareGeo);
@@ -2012,7 +2012,8 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
   crossZs = [],
 } = {}) {
   if (z1 - z0 <= 2) return;
-  const stepLen = promenade ? 3.5 : 5.0;
+  // Finer 2.2-2.4 m curve/slope tessellation prevents asphalt chords from bulging above crosswalks on hillside crests!
+  const stepLen = promenade ? 2.2 : 2.4;
 
   // Chunk-subdivided carriageway ribbons (outer edges tucked 4 cm inside the solid
   // concrete curb so carriageway & curb vertical walls are never coplanar at roadHalf).
@@ -2057,14 +2058,14 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
 
       if (!promenade) {
         const edgeLine = ribbonBoxGeometry(sampleFn, sz0 + 1.0, sz1 - 1.0, stepLen, {
-          offset: s * (roadHalf - 0.55), width: 0.14, yBottom: 0.095, yTop: 0.118, followCrossTerrain: true,
+          offset: s * (roadHalf - 0.55), width: 0.14, yBottom: 0.095, yTop: 0.125, followCrossTerrain: true,
         });
         if (edgeLine) mats.roadPaint.add(edgeLine);
       }
 
       if (tactile) {
         const tac = ribbonBoxGeometry(sampleFn, sz0 + 0.5, sz1 - 0.5, stepLen, {
-          offset: s * (roadHalf + 0.82), width: 0.28, yBottom: 0.195, yTop: 0.218, followCrossTerrain: !promenade,
+          offset: s * (roadHalf + 0.82), width: 0.28, yBottom: 0.195, yTop: 0.224, followCrossTerrain: !promenade,
         });
         if (tac) mats.tactileYellow.add(tac);
       }
@@ -2077,7 +2078,7 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
             offset: s * (roadHalf - 0.155),
             width: 0.33,
             yBottom: 0.09,
-            yTop: 0.126,
+            yTop: 0.130,
             tileW: 0.33,
             tileL: 1.15,
             followCrossTerrain: true,
@@ -2092,7 +2093,7 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
           offset: u,
           width: 0.28,
           yBottom: 0.105,
-          yTop: 0.132,
+          yTop: 0.138,
           tileW: 0.28,
           tileL: 0.86,
           followCrossTerrain: !promenade,
@@ -2112,11 +2113,11 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
   if (!promenade) {
     for (let z = z0 + 9; z < z1 - 9; z += 9.5) {
       if (actualCrossZs.some((cz) => Math.abs(z - cz) < 6.8)) continue;
-      const dashGeo = ribbonBoxGeometry(sampleFn, z - 1.9, z + 1.9, 0.95, {
+      const dashGeo = ribbonBoxGeometry(sampleFn, z - 1.9, z + 1.9, 0.80, {
         offset: 0,
         width: 0.14,
         yBottom: 0.092,
-        yTop: 0.113,
+        yTop: 0.124,
         followCrossTerrain: true,
       });
       if (dashGeo) mats.roadPaint.add(dashGeo);
@@ -2127,21 +2128,23 @@ function addCurvedNorthSouthAvenue(mats, sampleFn, z0, z1, {
 function addEastWestAvenue(mats, baseZ, x0, x1, roadHalf = 4.2, walkW = 1.9, nsAvenueXs = []) {
   if (x1 - x0 <= 2) return;
   const sampleEW = (x) => sampleEWAvenueCenter(baseZ, x);
-  const stepLen = 5.5;
+  const stepLen = 2.5;
 
-  const promRoadCuts = [];
+  // Cut E-W asphalt cleanly at BOTH the Promenade AND secondary N-S avenues so two 9x9m asphalt sheets never overlap!
+  const allRoadCuts = [];
   const cuts = [];
   if (baseZ >= STREET.from - 6 && baseZ <= STREET.to + 8) {
     const px = intersectEWWithNS(baseZ, promenadeCenterX, promenadeCenterX(baseZ));
-    promRoadCuts.push([px - (STREET.road - 0.15), px + (STREET.road - 0.15)]);
+    allRoadCuts.push([px - (STREET.road - 0.04), px + (STREET.road - 0.04)]);
     cuts.push([px - (STREET.road + 0.5), px + (STREET.road + 0.5)]);
   }
   for (const ax of nsAvenueXs) {
     const sx = intersectEWWithNS(baseZ, (z) => secondaryAvenueX(ax, z), secondaryAvenueX(ax, baseZ));
+    allRoadCuts.push([sx - 4.36, sx + 4.36]);
     cuts.push([sx - 4.8, sx + 4.8]);
   }
 
-  for (const [rx0, rx1] of subtractSpans(x0, x1, promRoadCuts)) {
+  for (const [rx0, rx1] of subtractSpans(x0, x1, allRoadCuts)) {
     const roadGeo = ribbonBoxGeometry(sampleEW, rx0, rx1, stepLen, {
       offset: 0, width: roadHalf * 2 + 0.08, yBottom: -0.22, yTop: 0.095, followCrossTerrain: true,
     });
@@ -2163,7 +2166,7 @@ function addEastWestAvenue(mats, baseZ, x0, x1, roadHalf = 4.2, walkW = 1.9, nsA
       });
       if (curb) mats.concrete.add(curb);
       const edge = ribbonBoxGeometry(sampleEW, sx0 + 1.0, sx1 - 1.0, stepLen, {
-        offset: s * (roadHalf - 0.5), width: 0.14, yBottom: 0.085, yTop: 0.112, followCrossTerrain: true,
+        offset: s * (roadHalf - 0.5), width: 0.14, yBottom: 0.085, yTop: 0.120, followCrossTerrain: true,
       });
       if (edge) mats.roadPaint.add(edge);
     }
@@ -2171,11 +2174,11 @@ function addEastWestAvenue(mats, baseZ, x0, x1, roadHalf = 4.2, walkW = 1.9, nsA
 
   for (let x = x0 + 9; x < x1 - 9; x += 9.5) {
     if (cuts.some(([c0, c1]) => x > c0 - 5.8 && x < c1 + 5.8)) continue;
-    const dashGeo = ribbonBoxGeometry(sampleEW, x - 1.9, x + 1.9, 0.95, {
+    const dashGeo = ribbonBoxGeometry(sampleEW, x - 1.9, x + 1.9, 0.80, {
       offset: 0,
       width: 0.14,
       yBottom: 0.088,
-      yTop: 0.108,
+      yTop: 0.119,
       followCrossTerrain: true,
     });
     if (dashGeo) mats.roadPaint.add(dashGeo);
@@ -2186,7 +2189,7 @@ function addEastWestAvenue(mats, baseZ, x0, x1, roadHalf = 4.2, walkW = 1.9, nsA
 function addResidentialLaneEW(mats, laneZFn, x0, x1) {
   if (x1 - x0 <= 4) return;
   const sampleEW = (x) => sampleCurveEW(laneZFn, x);
-  const stepLen = 5.5;
+  const stepLen = 2.6;
   for (const [lx0, lx1] of subdivideSpans([[x0, x1]], 95.2)) {
     const laneGeo = ribbonBoxGeometry(sampleEW, lx0, lx1, stepLen, {
       offset: 0, width: 4.6, yBottom: -0.20, yTop: 0.07, followCrossTerrain: true,
@@ -2198,7 +2201,7 @@ function addResidentialLaneEW(mats, laneZFn, x0, x1) {
   for (const s of [-1, 1]) {
     for (const [ex0, ex1] of edgeSpans) {
       const stripe = ribbonBoxGeometry(sampleEW, ex0 + 0.2, ex1 - 0.2, stepLen, {
-        offset: s * 1.85, width: 0.11, yBottom: 0.068, yTop: 0.082, followCrossTerrain: true,
+        offset: s * 1.85, width: 0.11, yBottom: 0.068, yTop: 0.092, followCrossTerrain: true,
       });
       if (stripe) mats.roadPaint.add(stripe);
 
@@ -2207,7 +2210,7 @@ function addResidentialLaneEW(mats, laneZFn, x0, x1) {
           offset: s * 2.12,
           width: 0.36,
           yBottom: -0.12,
-          yTop: 0.076,
+          yTop: 0.088,
           tileW: 0.36,
           tileL: 1.16,
           followCrossTerrain: true,
@@ -4319,10 +4322,10 @@ export function buildStreet(scene, {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // 2. Flat Lowland Civic Plazas for all 9 Large Architectural Plots (non-overlapping borders to prevent z-fighting)
-  mats.plaza.add(box(300, 0.14, 250), 0, 0.05, 10);
-  mats.plazaBorder.add(box(304, 0.10, 4.0), 0, 0.03, 137);
-  mats.plazaBorder.add(box(304, 0.10, 4.0), 0, 0.03, -117);
+  // 2. Flat Lowland Civic Plazas for all 9 Large Architectural Plots (non-overlapping heights & borders)
+  mats.plaza.add(box(300, 0.12, 244), 0, 0.025, 8);
+  mats.plazaBorder.add(box(304, 0.10, 4.0), 0, 0.015, 132);
+  mats.plazaBorder.add(box(304, 0.10, 4.0), 0, 0.015, -116);
 
   for (let i = 1; i < PLOTS.length; i++) {
     const p = PLOTS[i];
@@ -4439,12 +4442,12 @@ export function buildStreet(scene, {
       });
     }
     const cProm = promenadeCenterX(zPromInt);
-    addRibbonCrosswalk(mats, sampleCrossEW, cProm - 8.6, 8.4, {
+    addRibbonCrosswalk(mats, sampleCrossEW, cProm - 9.0, 8.4, {
       yRoad: 0.095,
       followCrossTerrain: true,
       stopSide: -1,
     });
-    addRibbonCrosswalk(mats, sampleCrossEW, cProm + 8.6, 8.4, {
+    addRibbonCrosswalk(mats, sampleCrossEW, cProm + 9.0, 8.4, {
       yRoad: 0.095,
       followCrossTerrain: true,
       stopSide: 1,
@@ -4493,12 +4496,12 @@ export function buildStreet(scene, {
         });
       }
       const secX = secondaryAvenueX(cxBase, zSecInt);
-      addRibbonCrosswalk(mats, sampleCrossEW, secX - 8.2, 8.4, {
+      addRibbonCrosswalk(mats, sampleCrossEW, secX - 8.6, 8.4, {
         yRoad: 0.095,
         followCrossTerrain: true,
         stopSide: -1,
       });
-      addRibbonCrosswalk(mats, sampleCrossEW, secX + 8.2, 8.4, {
+      addRibbonCrosswalk(mats, sampleCrossEW, secX + 8.6, 8.4, {
         yRoad: 0.095,
         followCrossTerrain: true,
         stopSide: 1,
@@ -5463,50 +5466,49 @@ function buildLowPolyTownExpansion(
       roughness: 0.84,
       metalness: 0.12,
     }),
-    ground: new THREE.MeshStandardMaterial({
+    ground: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_urban_ground',
       color: 0x6b6f74,
       roughness: 0.92,
       metalness: 0.02,
-    }),
-    road: new THREE.MeshStandardMaterial({
+    })),
+    road: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_road_asphalt',
       color: 0x4b4f56,
       roughness: 0.86,
       metalness: 0.02,
       side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
-    winDark: new THREE.MeshStandardMaterial({
+    })),
+    winDark: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_win_dark',
       color: 0x1d2530,
       roughness: 0.18,
       metalness: 0.28,
-    }),
-    winWarm: new THREE.MeshStandardMaterial({
+    })),
+    winWarm: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_win_warm',
       color: 0x262e3a,
       emissive: 0xffc472,
       emissiveIntensity: 0,
       roughness: 0.24,
-    }),
-    winCool: new THREE.MeshStandardMaterial({
+    })),
+    winCool: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_win_cool',
       color: 0x262e3a,
       emissive: 0xc2d8ee,
       emissiveIntensity: 0,
       roughness: 0.24,
-    }),
-    lamp: new THREE.MeshStandardMaterial({
+    })),
+    lamp: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_street_lamp',
       color: 0x2a2d33,
       emissive: 0xffb354,
       emissiveIntensity: 0,
       roughness: 0.30,
-    }),
+    })),
   };
+  applyDepthLayer(sharedMats.body);
+  applyDepthLayer(sharedMats.roof);
 
   // Expose to atmosphere.js & anime-style.js so distant windows & streetlamps glow at dusk/night and stay hooked
   mats.distantWinLitList = [{ material: sharedMats.winWarm }, { material: sharedMats.winCool }];
@@ -6260,29 +6262,29 @@ function buildLowPolyTownExpansion(
     const baseRec = makeRecords();
     const padW = (pIdx === 1 || pIdx === 2) ? 234 : 212;
     const padD = (pIdx === 1 || pIdx === 2) ? 148 : 138;
-    baseRec.pads.push({ x: plot.x, y: 0.11, z: plot.z, sx: padW, sy: 0.06, sz: padD, ry: 0 });
+    baseRec.pads.push({ x: plot.x, y: 0.095, z: plot.z, sx: padW, sy: 0.05, sz: padD, ry: 0 });
 
-    // Primary E-W street through plot center connecting seamlessly to both West and East core N-S avenues
-    const xW = secondaryAvenueX(pb.westAx, plot.z);
-    const xE = secondaryAvenueX(pb.eastAx, plot.z);
-    baseRec.roads.push({ x: (xW + xE) * 0.5, y: 0.15, z: plot.z, sx: Math.max(10, xE - xW + 2.0), sy: 0.05, sz: 8.4, ry: 0 });
+    // Primary E-W street through plot center trimmed cleanly to the outer sidewalk edge of West/East core N-S avenues!
+    const xW = secondaryAvenueX(pb.westAx, plot.z) + 6.45;
+    const xE = secondaryAvenueX(pb.eastAx, plot.z) - 6.45;
+    baseRec.roads.push({ x: (xW + xE) * 0.5, y: 0.162, z: plot.z, sx: Math.max(10, xE - xW), sy: 0.04, sz: 8.4, ry: 0 });
 
     // For A2/A3 (south side bordered by z = 112 railway viaduct), add a southern collector road at z = plot.z + 68 (z = 90)
-    // linking west & east avenues so both N-S filler lanes terminate cleanly at T-junctions instead of dead-ending.
+    // trimmed cleanly between West & East core avenue sidewalks so it never punches into core roads or crosswalks!
     const southEdgeZ = pb.southZ === null ? (plot.z + 68) : null;
     if (southEdgeZ !== null) {
-      const sxW = secondaryAvenueX(pb.westAx, southEdgeZ);
-      const sxE = secondaryAvenueX(pb.eastAx, southEdgeZ);
-      baseRec.roads.push({ x: (sxW + sxE) * 0.5, y: 0.15, z: southEdgeZ, sx: Math.max(10, sxE - sxW + 2.0), sy: 0.05, sz: 7.4, ry: 0 });
+      const sxW = secondaryAvenueX(pb.westAx, southEdgeZ) + 6.45;
+      const sxE = secondaryAvenueX(pb.eastAx, southEdgeZ) - 6.45;
+      baseRec.roads.push({ x: (sxW + sxE) * 0.5, y: 0.162, z: southEdgeZ, sx: Math.max(10, sxE - sxW), sy: 0.04, sz: 7.4, ry: 0 });
     }
 
-    // Two N-S streets connecting cleanly from the North core E-W avenue to the South core E-W avenue (or collector)
+    // Two N-S streets trimmed cleanly between North & South core E-W avenue sidewalks (or southern collector)
     const nsOff = pb.nsOff;
     for (const s of [-1, 1]) {
       const rx = plot.x + s * nsOff;
-      const zN = ewAvenueZ(pb.northZ, rx);
-      const zS = pb.southZ !== null ? ewAvenueZ(pb.southZ, rx) : southEdgeZ;
-      baseRec.roads.push({ x: rx, y: 0.135, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.05, sz: Math.max(10, zS - zN + 2.0), ry: 0 });
+      const zN = ewAvenueZ(pb.northZ, rx) + 6.25;
+      const zS = pb.southZ !== null ? (ewAvenueZ(pb.southZ, rx) - 6.25) : (southEdgeZ - 3.6);
+      baseRec.roads.push({ x: rx, y: 0.144, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.04, sz: Math.max(10, zS - zN), ry: 0 });
     }
 
     const plotSubMap = new Map();
@@ -7275,8 +7277,9 @@ function buildLowPolyTownExpansion(
       const trackCenters = isFull4 ? [-6.10, -2.05, 2.05, 6.10] : [-2.05, 2.05];
       const halfGauge = 1.435 * 0.5;
       const wings = [];
-      if (fromX > -MAP_RAIL_LIMIT_X + 20) wings.push([-MAP_RAIL_LIMIT_X, fromX + 0.6]);
-      if (toX < MAP_RAIL_LIMIT_X - 20) wings.push([toX - 0.6, MAP_RAIL_LIMIT_X]);
+      // Clean zero-overlap butt-joint at fromX / toX (eliminating 60 cm double-mesh Z-fighting!)
+      if (fromX > -MAP_RAIL_LIMIT_X + 20) wings.push([-MAP_RAIL_LIMIT_X, fromX]);
+      if (toX < MAP_RAIL_LIMIT_X - 20) wings.push([toX, MAP_RAIL_LIMIT_X]);
 
       for (const [x0, x1] of wings) {
         const spanLen = x1 - x0;
@@ -7291,15 +7294,15 @@ function buildLowPolyTownExpansion(
             halfD: outerAbs + 2.42,
             topY: yDeck + 0.12,
           });
-          // Exact 3-tier concrete box-girder cross-section matching pcg-layers.js
+          // Exact non-coplanar 3-tier concrete box-girder matching pcg-layers.js (`deckSlab` tucked 6 cm inside `railParapet`!)
           addBoxItem(railRoofConcrete, cx, yDeck - 1.52, tz, spanLen, 0.48, (outerAbs + 0.20) * 2);
           addBoxItem(railConcrete, cx, yDeck - 0.83, tz, spanLen, 0.94, (outerAbs + 1.60) * 2);
-          addBoxItem(railConcrete, cx, yDeck - 0.19, tz, spanLen, 0.38, (outerAbs + 2.42) * 2);
+          addBoxItem(railConcrete, cx, yDeck - 0.19, tz, spanLen, 0.38, (outerAbs + 2.36) * 2);
           for (const side of [-1, 1]) {
             const pz = tz + side * (outerAbs + 2.29);
-            addBoxItem(railParapet, cx, yDeck + 0.36, pz, spanLen, 1.44, 0.26);
-            addBoxItem(railDarkMetal, cx, yDeck + 1.115, pz, spanLen, 0.07, 0.32);
-            addBoxItem(railGold, cx, yDeck - 0.11, tz + side * (outerAbs + 2.43), spanLen, 0.10, 0.04);
+            addBoxItem(railParapet, cx, yDeck + 0.35, pz, spanLen, 1.46, 0.26);
+            addBoxItem(railDarkMetal, cx, yDeck + 1.12, pz, spanLen, 0.075, 0.34);
+            addBoxItem(railGold, cx, yDeck - 0.11, tz + side * (outerAbs + 2.455), spanLen, 0.10, 0.05);
           }
         } else {
           addBoxItem(railGrass, cx, groundY - 0.055, tz, spanLen, 0.33, (outerAbs + 1.90) * 2);

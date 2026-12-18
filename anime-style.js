@@ -289,9 +289,9 @@ function buildAnimeAerialHazeFn(u) {
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
       const wet = clamp(u.uWetness, 0.0, 1.0);
 
-      // Gentle close range (<120 m stays crisp), rich anime sky-blue depth layering across 120 m..2200 m (Overview!)
-      const span = max(u.uFogFar.mul(0.52).sub(110.0), 220.0);
-      const rawT = clamp(dist.sub(110.0).div(span), 0.0, 0.78);
+      // Crisp foreground & mid-ground (<240 m stays 100% punchy), rich anime sky-blue depth layering across 240 m..2600 m!
+      const span = max(u.uFogFar.mul(0.58).sub(240.0), 320.0);
+      const rawT = clamp(dist.sub(240.0).div(span), 0.0, 0.66);
       // Subtle painted anime depth planes in far city sprawl
       const layeredT = mix(rawT, floor(rawT.mul(7.0).add(0.35)).div(7.0), 0.16);
 
@@ -1111,10 +1111,10 @@ export class AnimePostNode extends TempNode {
         const litCol = gouacheLin.mul(heroLitTint);
         const celHero = mix(shdCol, litCol, celStep).toVar();
 
-        // Apply matching Shinkai cerulean aerial perspective to distant hero towers (`120 m..2200 m`)
+        // Apply matching Shinkai cerulean aerial perspective to distant hero towers (`240 m..2600 m`)
         If(u.uFogEnabled.greaterThan(0.5), () => {
-          const span = max(u.uFogFar.mul(0.52).sub(110.0), 220.0);
-          const hazeT = clamp(distM.sub(110.0).div(span), 0.0, 0.62);
+          const span = max(u.uFogFar.mul(0.58).sub(240.0), 320.0);
+          const hazeT = clamp(distM.sub(240.0).div(span), 0.0, 0.44);
           const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
           const heroHaze = mix(
             mix(mix(u.uFogColor, dayBlue, 0.62), u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)), clamp(afterglow.mul(0.64), 0.0, 0.68)),

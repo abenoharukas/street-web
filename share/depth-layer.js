@@ -10,12 +10,12 @@
 
 const EXACT_DEPTH_LAYERS = new Map([
   // Base terrain & distant sprawl pads (lowest)
-  ['ground', -6],
-  ['distant_urban_ground', -5],
-  ['distant_road_asphalt', -5],
+  ['ground', -7],
+  ['distant_urban_ground', -6],
   ['lot_pad', -5],
 
   // Roads & parking aprons
+  ['distant_road_asphalt', -4],
   ['road_asphalt', -4],
   ['lane_asphalt', -4],
   ['asphalt_apron', -3],
@@ -23,20 +23,24 @@ const EXACT_DEPTH_LAYERS = new Map([
 
   // Decomposed granite / gravel & base concrete slabs
   ['park_gravel_ground', -2],
+  ['roof_concrete', -2],
+  ['charcoal_granite', -2],
   ['concrete', -1],
   ['stack_concrete', -1],
 
-  // Walkways & architectural glazing (sit cleanly above walls, door backings & concrete)
+  // Walkways, parapet stone & architectural glazing (sit cleanly above walls, deck slabs & concrete)
+  ['ivory_stone', 1],
+  ['dark_metal', 1],
   ['sidewalk', 1],
   ['win_dark', 1],
   ['glass_dark', 1],
   ['frosted_panel', 1],
   ['shop_glass', 1],
 
-  // Protruding wood/metal lattices & trims (sit cleanly in front of glazing)
+  // Protruding wood/metal lattices & trims (sit cleanly in front of parapets & glazing)
   ['wood_warm', 2],
   ['silver_metal', 2],
-  ['arch_gold_trim', 2],
+  ['arch_gold_trim', 3],
 
   // Lawns (sit cleanly above terrain, concrete, gravel, asphalt aprons & sidewalks)
   ['plaza_lawn', 3],
@@ -47,12 +51,13 @@ const EXACT_DEPTH_LAYERS = new Map([
 
   // Road markings, tactile paving, drainage & covers
   ['ditch_slab', 4],
-  ['manhole_cover', 4],
-  ['road_paint', 4],
-  ['tactile_yellow', 4],
+  ['manhole_cover', 5],
+  ['drain_grate', 5],
+  ['road_paint', 5],
+  ['tactile_yellow', 5],
 
   // Stencils & surface decals
-  ['road_tomare', 5],
+  ['road_tomare', 6],
 ]);
 
 const PREFIX_DEPTH_LAYERS = [
@@ -107,15 +112,16 @@ export function applyDepthLayer(material, explicitLayer = undefined) {
   material.userData.depthLayerApplied = true;
 
   if (layer !== 0) {
-    // Under Reversed-Z, Three.js r187 automatically negates polygonOffsetFactor/Units.
-    // 3 ULPs per layer keeps adjacent layers separated without visible bleed-through.
-    const nextFactor = -layer;
-    const nextUnits = -layer * 3;
+    // Under WebGPU Reversed-Z (`Depth32Float`, `z_ndc = near / -z_view`), 1 ULP at 50 m is only ~6 micrometers
+    // (1000x smaller than 24-bit unorm Z). 48 ULPs + 1.25 slope factor per layer (~0.3 mm at 15 m, ~4 cm at 600 m)
+    // cleanly breaks coplanar ties from eye-level walk views out to 2600 m Overview without shadow/wall bleed.
+    const nextFactor = -layer * 1.25;
+    const nextUnits = -layer * 48;
     if (!material.polygonOffset) {
       material.polygonOffset = true;
       material.polygonOffsetFactor = nextFactor;
       material.polygonOffsetUnits = nextUnits;
-    } else if (Math.abs(nextUnits) > Math.abs(material.polygonOffsetUnits || 0)) {
+    } else {
       material.polygonOffsetFactor = nextFactor;
       material.polygonOffsetUnits = nextUnits;
     }
@@ -189,7 +195,7 @@ function resolveAxisPlaneOverlaps(bounds, axisKey, minKey, maxKey, uMinKey, uMax
   for (let i = 0; i < bounds.length; i++) {
     if (nudges[i] === 0) continue;
     const pos = geomList[i].attributes.position;
-    const d = Math.min(nudges[i], 4) * 0.0008 * deltaSign;
+    const d = Math.min(nudges[i], 5) * 0.0024 * deltaSign;
     for (let v = 0; v < pos.count; v++) {
       setCoord(pos, v, d);
     }
@@ -202,10 +208,10 @@ function resolveAxisPlaneOverlaps(bounds, axisKey, minKey, maxKey, uMinKey, uMax
 /**
  * Resolves same-material coplanar overlaps inside a geometry batch before merging.
  * Detects geometries sharing the same outward plane (+Y, +X, -X, +Z, -Z within 0.5mm)
- * with overlapping 2D projections and applies a 0.8mm outward separation.
+ * with overlapping 2D projections and applies a 2.4mm outward separation.
  */
 export function resolveStaticCoplanarGeometries(geomList) {
-  if (!geomList || geomList.length < 2 || geomList.length > 512) return;
+  if (!geomList || geomList.length < 2 || geomList.length > 2400) return;
 
   const n = geomList.length;
   const bounds = new Array(n);

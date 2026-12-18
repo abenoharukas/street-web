@@ -866,9 +866,9 @@ function buildOverpassBridgeLayer(mats, _rnd, layer, spec, lampSpots) {
     lot.addBox(mats.tactileYellow, totalDeckLen - 0.6, 0.018, 0.28, 0, yDeck + 0.065, 0);
   }
 
-  lot.addBox(mats.archGoldTrim, totalDeckLen, 0.055, W + 0.26, 0, yDeck - 0.39, 0);
+  lot.addBox(mats.archGoldTrim, totalDeckLen, 0.055, W + 0.26, 0, yDeck - 0.42, 0);
   for (const lx of [-span * 0.22, span * 0.22]) {
-    lot.addBox(mats.warmLamp, 0.65, 0.06, 0.22, lx, yDeck - 0.41, 0);
+    lot.addBox(mats.warmLamp, 0.65, 0.06, 0.22, lx, yDeck - 0.455, 0);
   }
   if (lampSpots) {
     lampSpots.push({
@@ -885,7 +885,7 @@ function buildOverpassBridgeLayer(mats, _rnd, layer, spec, lampSpots) {
     const bays = Math.max(8, Math.round(totalDeckLen / 1.55));
     const bayW = totalDeckLen / bays;
     for (const sz of [-1, 1]) {
-      const fz = sz * (halfW + 0.08);
+      const fz = sz * (halfW + 0.125);
       lot.addBox(mats.ivoryStone ?? mats.concrete, totalDeckLen, 0.34, 0.06, 0, yDeck - 0.18, fz);
       lot.addBox(mats.silverMetal, totalDeckLen, 0.065, 0.09, 0, yDeck + railH, fz);
       lot.addBox(mats.darkMetal, totalDeckLen, 0.05, 0.06, 0, yDeck + railH * 0.52, fz);
@@ -1448,10 +1448,12 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
     });
     if (upperSpine) mats.concrete.add(upperSpine);
 
+    // Tuck `deckSlab` 6 cm inside `wallGeo` outer plane (`2.36` vs `2.42`) so the concrete slab
+    // and ivory parapet outer vertical faces are NEVER coplanar!
     const deckSlab = extrudePathRibbon(samples, 0, totalLength, {
       stepLen: deckStep,
       offset: 0,
-      width: (s) => (outerTrackAbsAt(s) + 2.42) * 2,
+      width: (s) => (outerTrackAbsAt(s) + 2.36) * 2,
       yBottom: deckH - 0.38,
       yTop: deckH,
       withBottom: true,
@@ -1486,7 +1488,7 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
           stepLen: deckStep,
           offset: (s) => side * (outerTrackAbsAt(s) + 2.29),
           width: 0.26,
-          yBottom: deckH - 0.36,
+          yBottom: deckH - 0.38,
           yTop: deckH + 1.08,
         });
         if (wallGeo) (mats.ivoryStone ?? mats.concrete).add(wallGeo);
@@ -1494,16 +1496,17 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
         const capGeo = extrudePathRibbon(samples, ps0, ps1, {
           stepLen: deckStep,
           offset: (s) => side * (outerTrackAbsAt(s) + 2.29),
-          width: 0.32,
-          yBottom: deckH + 1.08,
-          yTop: deckH + 1.15,
+          width: 0.34,
+          yBottom: deckH + 1.084,
+          yTop: deckH + 1.158,
         });
         if (capGeo) mats.darkMetal.add(capGeo);
 
+        // Side accent line placed 3.5 cm proud of the `2.42` parapet outer face (zero penetration or Overview flicker!)
         const stripeGeo = extrudePathRibbon(samples, ps0, ps1, {
           stepLen: deckStep,
-          offset: (s) => side * (outerTrackAbsAt(s) + 2.43),
-          width: 0.04,
+          offset: (s) => side * (outerTrackAbsAt(s) + 2.455),
+          width: 0.05,
           yBottom: deckH - 0.16,
           yTop: deckH - 0.06,
         });
@@ -1582,13 +1585,13 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
   for (const side of [-1, 1]) {
     const tc = side * expressAbs;
     const ballastGeo = extrudePathRibbon(samples, 0, totalLength, {
-      stepLen: 6.0, offset: tc, width: 2.48, yBottom: deckH - 0.02, yTop: deckH + 0.12,
+      stepLen: 6.0, offset: tc, width: 2.48, yBottom: deckH + 0.005, yTop: deckH + 0.128,
     });
     if (ballastGeo) mats.plazaBorder.add(ballastGeo);
 
     for (const rs of [-1, 1]) {
       const railGeo = extrudePathRibbon(samples, 0, totalLength, {
-        stepLen: 5.0, offset: tc + rs * halfGauge, width: 0.085, yBottom: deckH + 0.11, yTop: deckH + 0.25,
+        stepLen: 5.0, offset: tc + rs * halfGauge, width: 0.085, yBottom: deckH + 0.132, yTop: deckH + 0.260,
       });
       if (railGeo) mats.silverMetal.add(railGeo);
     }
@@ -1605,8 +1608,8 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
         stepLen: railStep,
         offset: (s) => side * sidingAbsAt(s),
         width: 2.48,
-        yBottom: deckH - 0.02,
-        yTop: deckH + 0.118,
+        yBottom: deckH + 0.005,
+        yTop: deckH + 0.114,
       });
       if (ballastGeo) mats.plazaBorder.add(ballastGeo);
 
@@ -1615,8 +1618,8 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
           stepLen: railStep,
           offset: (s) => side * sidingAbsAt(s) + rs * halfGauge,
           width: 0.085,
-          yBottom: deckH + 0.11,
-          yTop: deckH + 0.252,
+          yBottom: deckH + 0.132,
+          yTop: deckH + 0.268,
         });
         if (railGeo) mats.silverMetal.add(railGeo);
       }
@@ -1651,12 +1654,12 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
             return side * (expressAbs + (sidingMaxAbs - expressAbs) * blend);
           };
           const crossBallast = extrudePathRibbon(samples, a0, a1, {
-            stepLen: 2.2, offset: crossOff, width: 2.2, yBottom: deckH - 0.01, yTop: deckH + 0.116,
+            stepLen: 2.2, offset: crossOff, width: 2.2, yBottom: deckH + 0.005, yTop: deckH + 0.100,
           });
           if (crossBallast) mats.plazaBorder.add(crossBallast);
           for (const rs of [-1, 1]) {
             const crossRail = extrudePathRibbon(samples, a0, a1, {
-              stepLen: 2.2, offset: (s) => crossOff(s) + rs * halfGauge, width: 0.082, yBottom: deckH + 0.11, yTop: deckH + 0.251,
+              stepLen: 2.2, offset: (s) => crossOff(s) + rs * halfGauge, width: 0.082, yBottom: deckH + 0.132, yTop: deckH + 0.276,
             });
             if (crossRail) mats.silverMetal.add(crossRail);
           }
@@ -1671,17 +1674,17 @@ function buildElevatedTramLayer(mats, _rnd, layer, spec, lampSpots) {
     }
   }
 
-  // Precast concrete sleepers (`PC枕木`) across both Center Express tracks & Outer Passing Sidings
+  // Precast concrete sleepers (`PC枕木`) across both Center Express tracks & Outer Passing Sidings (cleanly proud of ballast, below rails)
   for (let s = 1.0; s <= totalLength - 1.0; s += 1.6) {
     const p = samplePathAtArc(samples, s);
     const sLot = new LotContext(p.x, p.z, p.yaw, p.y + deckH);
-    sLot.addBox(mats.concrete, 2.18, 0.09, 0.24, -expressAbs, 0.135, 0);
-    sLot.addBox(mats.concrete, 2.18, 0.09, 0.24, expressAbs, 0.135, 0);
+    sLot.addBox(mats.concrete, 2.18, 0.055, 0.24, -expressAbs, 0.148, 0);
+    sLot.addBox(mats.concrete, 2.18, 0.055, 0.24, expressAbs, 0.148, 0);
     if (isQuad) {
       const sAbs = sidingAbsAt(s);
       if (sAbs > expressAbs + 0.35) {
-        sLot.addBox(mats.concrete, 2.18, 0.09, 0.24, -sAbs, 0.135, 0);
-        sLot.addBox(mats.concrete, 2.18, 0.09, 0.24, sAbs, 0.135, 0);
+        sLot.addBox(mats.concrete, 2.18, 0.055, 0.24, -sAbs, 0.148, 0);
+        sLot.addBox(mats.concrete, 2.18, 0.055, 0.24, sAbs, 0.148, 0);
       }
     }
   }
