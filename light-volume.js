@@ -43,12 +43,12 @@ const _tmpCircuitCol = new THREE.Color();
 // Live-tunable global indoor GI uniforms (driven in real time by the Indoor GI Debug UI panel
 // at 60 FPS with zero shader recompilation!).
 export const INDOOR_GI_DEFAULTS = Object.freeze({
-  strength: 1.95,     // Overall room brightness multiplier
-  omniFill: 1.25,     // Multi-bounce room-filling omnidirectional radiosity tail
+  strength: 2.35,     // Overall room brightness multiplier
+  omniFill: 0.7,      // Multi-bounce room-filling omnidirectional radiosity tail
   dirContrast: 0.72,  // 6-face Valve Ambient Cube directional shading & under-desk shadow contrast
-  exposure: 18.5,     // Shadow/midtone room exposure gain
+  exposure: 7,        // Shadow/midtone room exposure gain
   shoulder: 4.6,      // Soft-knee highlight compression (higher = more even room fill, lower = hotter lamp wash)
-  ceilingLift: 0.85,  // Upward diffuser spill onto ceilings (-Y normal) around ceiling fixtures
+  ceilingLift: 0.4,   // Upward diffuser spill onto ceilings (-Y normal) around ceiling fixtures
   celThresh: 0.07,    // Cel-Anime window glow onset threshold (`uRoomGlowLo`)
 });
 
