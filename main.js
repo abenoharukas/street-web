@@ -43,6 +43,14 @@ import {
   phaseLabel,
 } from './atmosphere.js';
 import { createAnimeSharedUniforms, createAnimeStyleSystem } from './anime-style.js';
+import {
+  prefetchLightVolume,
+  disposeEntryLightVolume,
+  INDOOR_GI_DEFAULTS,
+  getIndoorGiParams,
+  setIndoorGiParams,
+  resetIndoorGiParams,
+} from './light-volume.js';
 
 const urlParams = new URLSearchParams(window.location.search);
 const isComfyEmbed = urlParams.get('embed') === 'comfy';
@@ -584,6 +592,9 @@ function formatBytesMB(bytes) {
 }
 
 function loadAsset(config, onProgress = null) {
+  if (config.lightVolume) {
+    prefetchLightVolume(config.lightVolume).catch(() => null);
+  }
   if (!assetCache.has(config.id)) {
     const callbacks = new Set();
     if (typeof onProgress === 'function') callbacks.add(onProgress);
@@ -672,13 +683,22 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
   setStatus(`Loading ${config.label}…`);
 
   try {
-    const source = await loadAsset(config, (ratio, pctText) => {
-      updateStreamTask(streamKey, {
-        label: `主楼 ${config.label}`,
-        stateText: pctText,
-        progress: 0.08 + ratio * 0.72,
-      });
-    });
+    const lightVolPromise = config.lightVolume
+      ? prefetchLightVolume(config.lightVolume).catch((err) => {
+          console.warn(`[light-volume] Could not load ${config.lightVolume}:`, err);
+          return null;
+        })
+      : Promise.resolve(null);
+    const [source, lightVolAsset] = await Promise.all([
+      loadAsset(config, (ratio, pctText) => {
+        updateStreamTask(streamKey, {
+          label: `主楼 ${config.label}`,
+          stateText: pctText,
+          progress: 0.08 + ratio * 0.72,
+        });
+      }),
+      lightVolPromise,
+    ]);
     updateStreamTask(streamKey, {
       label: `主楼 ${config.label}`,
       stateText: '构建网格与材质…',
@@ -759,6 +779,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
       group,
       plot: targetPlot,
       hidden: false,
+      lightVolAsset,
       _cullMeshes: cullMeshes,
       _floorIndex: null,
     };
@@ -803,6 +824,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
 }
 
 function removeEntry(entry, { silent = false } = {}) {
+  disposeEntryLightVolume(entry);
   scene.remove(entry.group);
   const index = placed.indexOf(entry);
   if (index >= 0) placed.splice(index, 1);
@@ -1403,6 +1425,89 @@ if (toggleRainEl) {
     scheduleAtmosUpdate({ final: true });
   });
 }
+
+// ------------------------------------------------------------------ Live Indoor GI Debug Panel
+const giSliderDefs = [
+  { id: 'gi-strength', valId: 'gi-strength-val', key: 'strength', digits: 2 },
+  { id: 'gi-omni', valId: 'gi-omni-val', key: 'omniFill', digits: 2 },
+  { id: 'gi-dir', valId: 'gi-dir-val', key: 'dirContrast', digits: 2 },
+  { id: 'gi-exposure', valId: 'gi-exposure-val', key: 'exposure', digits: 1 },
+  { id: 'gi-shoulder', valId: 'gi-shoulder-val', key: 'shoulder', digits: 2 },
+  { id: 'gi-ceiling', valId: 'gi-ceiling-val', key: 'ceilingLift', digits: 2 },
+  { id: 'gi-cel-thresh', valId: 'gi-cel-thresh-val', key: 'celThresh', digits: 2 },
+];
+
+function syncGiDebugUI() {
+  const cur = getIndoorGiParams(animeUniforms);
+  for (const def of giSliderDefs) {
+    const input = document.getElementById(def.id);
+    const label = document.getElementById(def.valId);
+    const v = cur[def.key] ?? INDOOR_GI_DEFAULTS[def.key];
+    if (input) input.value = String(v);
+    if (label) label.textContent = Number(v).toFixed(def.digits);
+  }
+}
+
+for (const def of giSliderDefs) {
+  const input = document.getElementById(def.id);
+  const label = document.getElementById(def.valId);
+  if (!input) continue;
+  input.addEventListener('input', () => {
+    const num = Number(input.value);
+    if (label) label.textContent = num.toFixed(def.digits);
+    setIndoorGiParams({ [def.key]: num }, animeUniforms);
+    markDirty(3);
+  });
+}
+
+const giDebugCollapseBtn = document.getElementById('gi-debug-collapse');
+const giDebugBody = document.getElementById('gi-debug-body');
+if (giDebugCollapseBtn && giDebugBody) {
+  giDebugCollapseBtn.addEventListener('click', () => {
+    const hidden = giDebugBody.toggleAttribute('hidden');
+    giDebugCollapseBtn.textContent = hidden ? '+' : '−';
+  });
+}
+
+const giResetBtn = document.getElementById('gi-reset-btn');
+if (giResetBtn) {
+  giResetBtn.addEventListener('click', () => {
+    resetIndoorGiParams(animeUniforms);
+    syncGiDebugUI();
+    markDirty(3);
+    showToast('Indoor GI params reset to defaults');
+  });
+}
+
+const giCopyBtn = document.getElementById('gi-copy-btn');
+if (giCopyBtn) {
+  giCopyBtn.addEventListener('click', async () => {
+    const json = JSON.stringify(getIndoorGiParams(animeUniforms), null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      showToast('Copied Indoor GI JSON to clipboard');
+    } catch {
+      console.log('[GI Params]', json);
+      showToast('Logged Indoor GI JSON to console');
+    }
+  });
+}
+syncGiDebugUI();
+window.__playground.giDebug = {
+  get: () => getIndoorGiParams(animeUniforms),
+  set: (p) => {
+    const next = setIndoorGiParams(p, animeUniforms);
+    syncGiDebugUI();
+    markDirty(3);
+    return next;
+  },
+  reset: () => {
+    const next = resetIndoorGiParams(animeUniforms);
+    syncGiDebugUI();
+    markDirty(3);
+    return next;
+  },
+};
 timePlayBtn.addEventListener('click', togglePlay);
 timeSpeedBtn.addEventListener('click', () => {
   speedIdx = (speedIdx + 1) % SPEEDS.length;

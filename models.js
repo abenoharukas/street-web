@@ -9,6 +9,7 @@ export const MODELS = [
     label: 'The Stack',
     meta: '301.8 m',
     asset: new URL('./assets/the_stack.optimized.glb', import.meta.url).href,
+    lightVolume: new URL('./lightvols/the_stack.lightvol', import.meta.url).href,
     yaw: Math.PI,
   },
   {
@@ -30,6 +31,7 @@ export const MODELS = [
     label: 'Highrise House',
     meta: 'residential',
     asset: new URL('./assets/highrise_house.optimized.glb', import.meta.url).href,
+    lightVolume: new URL('./lightvols/highrise_house.lightvol', import.meta.url).href,
     yaw: Math.PI,
     // Footprint centroid in glTF Y-up metres (Tower 1 is at origin, Tower 2 extends +X/-Z).
     centerOffset: { x: 56.7, z: -23.5 },

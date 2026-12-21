@@ -25,5 +25,5 @@ export default defineConfig({
   build: {
     target: 'esnext',
   },
-  assetsInclude: ['**/*.glb'],
+  assetsInclude: ['**/*.glb', '**/*.lightvol'],
 });

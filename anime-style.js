@@ -276,6 +276,8 @@ export function createAnimeSharedUniforms() {
     uExposure: uniform(0.75),
     uHalationEnabled: uniform(1.0),
     uTime: uniform(0.0),
+    uRoomGlowLo: uniform(0.07),
+    uRoomGlowHi: uniform(0.55),
   };
 }
 
@@ -1097,7 +1099,7 @@ export class AnimePostNode extends TempNode {
         const ndlHero = dot(ncHero, normalize(u.uKeyDir));
         const linLuma = dot(rawLin, LUMA_VEC);
         const linPeak = max(rawLin.r, max(rawLin.g, rawLin.b));
-        const roomGlowKeep = smoothstep(0.34, 0.95, linPeak).mul(mix(0.25, 0.94, nightT));
+        const roomGlowKeep = smoothstep(u.uRoomGlowLo, u.uRoomGlowHi, linPeak).mul(mix(0.62, 0.98, nightT));
 
         const gouacheLin = animePosterPigment(rawLin, float(1.26));
         const celStep = smoothstep(0.04, 0.14, ndlHero);

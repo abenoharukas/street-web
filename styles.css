@@ -523,6 +523,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   bottom: 22px;
   z-index: 2;
   width: 288px;
+  max-height: calc(100vh - 82px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -796,4 +798,39 @@ body.is-comfy-embed .env-panel {
   right: 10px;
   bottom: 10px;
   width: 264px;
+}
+
+/* ---------------------------------------------------------------- Indoor GI live debug panel */
+.gi-debug-block {
+  border-top: 1px solid rgba(233, 237, 226, 0.12);
+  padding-top: 12px;
+}
+.gi-debug-head {
+  align-items: center;
+  margin-bottom: 8px;
+}
+.gi-debug-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.gi-debug-body[hidden] {
+  display: none;
+}
+.gi-slider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gi-debug-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  margin-top: 4px;
+}
+.gi-debug-actions .cam-copy {
+  margin-top: 0;
+}
+.gi-reset-btn {
+  padding-inline: 12px;
 }

@@ -7,7 +7,8 @@
     "dev": "vite --port 8123",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "bake:lightvol": "node scripts/bake-light-volume.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

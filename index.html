@@ -141,6 +141,68 @@
             <span class="toggle-pill"></span>
           </label>
         </section>
+
+        <section id="gi-debug-block" class="block gi-debug-block">
+          <div class="section-head gi-debug-head">
+            <span>Indoor GI Debug · 室内光调参</span>
+            <button id="gi-debug-collapse" class="mini-btn" type="button" title="展开/收起室内光调试面板">−</button>
+          </div>
+          <div id="gi-debug-body" class="gi-debug-body">
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-strength" class="slider-label">总体强度 Strength</label>
+                <span id="gi-strength-val" class="slider-val">1.95</span>
+              </div>
+              <input id="gi-strength" class="ns-slider" type="range" min="0.20" max="5.00" step="0.05" value="1.95" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-omni" class="slider-label">全屋铺满度 Room Fill</label>
+                <span id="gi-omni-val" class="slider-val">1.25</span>
+              </div>
+              <input id="gi-omni" class="ns-slider" type="range" min="0.00" max="3.00" step="0.05" value="1.25" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-dir" class="slider-label">6向光影立体感 Dir Contrast</label>
+                <span id="gi-dir-val" class="slider-val">0.72</span>
+              </div>
+              <input id="gi-dir" class="ns-slider" type="range" min="0.00" max="2.00" step="0.04" value="0.72" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-exposure" class="slider-label">暗角提亮增益 Exposure</label>
+                <span id="gi-exposure-val" class="slider-val">18.5</span>
+              </div>
+              <input id="gi-exposure" class="ns-slider" type="range" min="2.0" max="40.0" step="0.5" value="18.5" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-shoulder" class="slider-label">高光均匀压缩 Soft Knee</label>
+                <span id="gi-shoulder-val" class="slider-val">4.60</span>
+              </div>
+              <input id="gi-shoulder" class="ns-slider" type="range" min="0.50" max="14.00" step="0.20" value="4.60" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-ceiling" class="slider-label">天花板补光 Ceiling Lift</label>
+                <span id="gi-ceiling-val" class="slider-val">0.85</span>
+              </div>
+              <input id="gi-ceiling" class="ns-slider" type="range" min="0.00" max="2.50" step="0.05" value="0.85" />
+            </div>
+            <div class="gi-slider-item">
+              <div class="slider-head">
+                <label for="gi-cel-thresh" class="slider-label">赛璐璐透光阈值 Cel Thresh</label>
+                <span id="gi-cel-thresh-val" class="slider-val">0.07</span>
+              </div>
+              <input id="gi-cel-thresh" class="ns-slider" type="range" min="0.01" max="0.55" step="0.01" value="0.07" />
+            </div>
+            <div class="gi-debug-actions">
+              <button id="gi-copy-btn" class="cam-copy" type="button">Copy GI JSON</button>
+              <button id="gi-reset-btn" class="cam-copy gi-reset-btn" type="button">Reset</button>
+            </div>
+          </div>
+        </section>
       </aside>
 
       <div id="toast" class="toast"></div>
