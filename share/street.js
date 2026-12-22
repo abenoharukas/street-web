@@ -975,15 +975,17 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     }),
   ];
 
-  const kawaraDark = stdPbr('roof_kawara_dark', createRoofPBR({ baseHex: 0x566478, style: 'kawara' }), { metalness: 0.14 });
-  const kawaraBrown = stdPbr('roof_kawara_brown', createRoofPBR({ baseHex: 0xa66544, style: 'kawara' }), { metalness: 0.08 });
-  const galvaCharcoal = stdPbr('roof_galva_charcoal', createRoofPBR({ baseHex: 0x4c5a6e, style: 'galvalume' }), { metalness: 0.38 });
-  const galvaNavy = stdPbr('roof_galva_navy', createRoofPBR({ baseHex: 0x3b6394, style: 'galvalume' }), { metalness: 0.34 });
-  const galvaWhite = stdPbr('roof_galva_white', createRoofPBR({ baseHex: 0xeef2f5, style: 'galvalume' }), { metalness: 0.20 });
-  const galvaSilver = stdPbr('roof_galva_silver', createRoofPBR({ baseHex: 0xc8d2dc, style: 'galvalume' }), { metalness: 0.30 });
-  const slateRoof = stdPbr('roof_slate', createRoofPBR({ baseHex: 0x6c7685, style: 'slate' }));
-  const slateWarm = stdPbr('roof_slate_warm', createRoofPBR({ baseHex: 0xc4b8a6, style: 'slate' }));
-  const solarRoof = stdPbr('roof_solar', createRoofPBR({ baseHex: 0x264c7d, style: 'solar' }), { metalness: 0.48 });
+  // Warm urban roof palette: ceramic/slate tones read as Japanese townhouses,
+  // while restrained metalness keeps large roofs from looking like factory sheds.
+  const kawaraDark = stdPbr('roof_kawara_dark', createRoofPBR({ baseHex: 0x4f5d6b, style: 'kawara' }), { metalness: 0.08 });
+  const kawaraBrown = stdPbr('roof_kawara_brown', createRoofPBR({ baseHex: 0xa96b50, style: 'kawara' }), { metalness: 0.05 });
+  const galvaCharcoal = stdPbr('roof_galva_charcoal', createRoofPBR({ baseHex: 0x59616a, style: 'galvalume' }), { metalness: 0.16 });
+  const galvaNavy = stdPbr('roof_galva_navy', createRoofPBR({ baseHex: 0x426985, style: 'galvalume' }), { metalness: 0.14 });
+  const galvaWhite = stdPbr('roof_galva_white', createRoofPBR({ baseHex: 0xe7e1d5, style: 'galvalume' }), { metalness: 0.10 });
+  const galvaSilver = stdPbr('roof_galva_silver', createRoofPBR({ baseHex: 0xb9b8b1, style: 'galvalume' }), { metalness: 0.14 });
+  const slateRoof = stdPbr('roof_slate', createRoofPBR({ baseHex: 0x666d75, style: 'slate' }));
+  const slateWarm = stdPbr('roof_slate_warm', createRoofPBR({ baseHex: 0xc9b99f, style: 'slate' }));
+  const solarRoof = stdPbr('roof_solar', createRoofPBR({ baseHex: 0x2f506f, style: 'solar' }), { metalness: 0.28 });
 
   const awningBurgundy = std('awning_burgundy', { color: 0xe03c35, roughness: 0.82 });
   const awningGreen = std('awning_green', { color: 0x2ea36f, roughness: 0.82 });
@@ -1004,7 +1006,7 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     metalness: 0.0,
   });
   // Realistic natural Japanese botanical greens inspired by forest-scene/src/toon.js (zero neon green!)
-  const foliageFresh = makeFoliage('foliage_fresh', 0x3b6e44, 0.88);
+  const foliageFresh = makeFoliage('foliage_fresh', 0x4c7a3e, 0.88);
   const foliageWarm = makeFoliage('foliage_warm', 0xb55a34, 0.88);
   const foliagePine = makeFoliage('foliage_pine', 0x2a5743, 0.90);
   const foliageShrub = makeFoliage('foliage_shrub', 0x467346, 0.86);
@@ -1681,8 +1683,8 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     roadPaint: std('road_paint', { color: 0xeae4d7, roughness: 0.68 }),
     tactileYellow: std('tactile_yellow', { color: 0xd9a826, roughness: 0.72 }),
     concrete: std('concrete', { color: 0xb2ada3, roughness: 0.88 }),
-    roofConcrete: std('roof_concrete', { color: 0x8a8c8f, roughness: 0.88 }),
-    roofWhite: std('roof_white', { color: 0xe3e0d8, roughness: 0.80 }),
+    roofConcrete: std('roof_concrete', { color: 0x99958b, roughness: 0.92 }),
+    roofWhite: std('roof_white', { color: 0xe8e1d3, roughness: 0.86 }),
     balconyWall: std('balcony_wall', { color: 0xdad5ca, roughness: 0.82 }),
     frostedPanel: std('frosted_panel', { color: 0x9ab4c2, roughness: 0.24, metalness: 0.15 }),
     carportRoof: std('carport_roof', { color: 0x526472, roughness: 0.32, metalness: 0.25 }),

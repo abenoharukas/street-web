@@ -241,49 +241,63 @@ function buildBotanicalCrownGeometry({
   // Zero intersecting cutout cards! Overlapping organically displaced rounded puffs with
   // smooth outward macro-crown normals lifted upward so each tree shades as lush soft clumps.
   const isRich = cards >= 11;
-  const lobes = pineMode
-    ? (isRich
-        ? [
-            { x: 0.00, y: 0.22, z: 0.00, rx: 0.72, ry: 0.34, rz: 0.72 },
-            { x: 0.44, y: 0.02, z: 0.22, rx: 0.56, ry: 0.28, rz: 0.54 },
-            { x: -0.42, y: 0.04, z: 0.18, rx: 0.58, ry: 0.28, rz: 0.54 },
-            { x: -0.06, y: 0.00, z: -0.42, rx: 0.55, ry: 0.26, rz: 0.55 },
-            { x: 0.18, y: -0.08, z: 0.38, rx: 0.48, ry: 0.24, rz: 0.46 },
-          ]
-        : [
-            { x: 0.00, y: 0.14, z: 0.00, rx: 0.78, ry: 0.34, rz: 0.76 },
-            { x: 0.34, y: -0.02, z: 0.16, rx: 0.52, ry: 0.26, rz: 0.50 },
-            { x: -0.34, y: -0.02, z: -0.14, rx: 0.52, ry: 0.26, rz: 0.50 },
-          ])
-    : rosetteMode
-      ? (isRich
-          ? [
-              { x: 0.00, y: 0.16, z: 0.00, rx: 0.68, ry: 0.54, rz: 0.68 },
-              { x: 0.38, y: 0.00, z: 0.18, rx: 0.50, ry: 0.42, rz: 0.48 },
-              { x: -0.36, y: 0.02, z: 0.20, rx: 0.48, ry: 0.40, rz: 0.48 },
-              { x: 0.04, y: 0.04, z: -0.38, rx: 0.50, ry: 0.42, rz: 0.46 },
-            ]
-          : [
-              { x: 0.00, y: 0.10, z: 0.00, rx: 0.68, ry: 0.46, rz: 0.68 },
-              { x: 0.32, y: -0.02, z: 0.12, rx: 0.46, ry: 0.34, rz: 0.46 },
-            ])
-      : (isRich
-          ? [
-              { x: 0.00, y: 0.28, z: 0.00, rx: 0.66, ry: 0.58, rz: 0.66 },
-              { x: 0.46, y: 0.04, z: 0.20, rx: 0.54, ry: 0.48, rz: 0.52 },
-              { x: -0.44, y: 0.08, z: 0.18, rx: 0.52, ry: 0.46, rz: 0.52 },
-              { x: 0.08, y: 0.02, z: -0.44, rx: 0.52, ry: 0.46, rz: 0.50 },
-              { x: -0.24, y: -0.14, z: 0.34, rx: 0.46, ry: 0.40, rz: 0.46 },
-              { x: 0.28, y: -0.16, z: -0.28, rx: 0.45, ry: 0.38, rz: 0.44 },
-            ]
-          : [
-              { x: 0.00, y: 0.22, z: 0.00, rx: 0.72, ry: 0.60, rz: 0.72 },
-              { x: 0.38, y: 0.00, z: 0.18, rx: 0.52, ry: 0.46, rz: 0.50 },
-              { x: -0.36, y: 0.02, z: -0.16, rx: 0.52, ry: 0.46, rz: 0.50 },
-            ]);
+  const seeded = (i, salt = 0) => {
+    const v = Math.sin((i + 1) * 12.9898 + salt * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  let lobes;
+  if (pineMode) {
+    lobes = isRich
+      ? [
+          { x: 0.00, y: 0.22, z: 0.00, rx: 0.72, ry: 0.34, rz: 0.72 },
+          { x: 0.44, y: 0.02, z: 0.22, rx: 0.56, ry: 0.28, rz: 0.54 },
+          { x: -0.42, y: 0.04, z: 0.18, rx: 0.58, ry: 0.28, rz: 0.54 },
+          { x: -0.06, y: 0.00, z: -0.42, rx: 0.55, ry: 0.26, rz: 0.55 },
+          { x: 0.18, y: -0.08, z: 0.38, rx: 0.48, ry: 0.24, rz: 0.46 },
+        ]
+      : [
+          { x: 0.00, y: 0.14, z: 0.00, rx: 0.78, ry: 0.34, rz: 0.76 },
+          { x: 0.34, y: -0.02, z: 0.16, rx: 0.52, ry: 0.26, rz: 0.50 },
+          { x: -0.34, y: -0.02, z: -0.14, rx: 0.52, ry: 0.26, rz: 0.50 },
+        ];
+  } else if (rosetteMode) {
+    lobes = isRich
+      ? [
+          { x: 0.00, y: 0.16, z: 0.00, rx: 0.68, ry: 0.54, rz: 0.68 },
+          { x: 0.38, y: 0.00, z: 0.18, rx: 0.50, ry: 0.42, rz: 0.48 },
+          { x: -0.36, y: 0.02, z: 0.20, rx: 0.48, ry: 0.40, rz: 0.48 },
+          { x: 0.04, y: 0.04, z: -0.38, rx: 0.50, ry: 0.42, rz: 0.46 },
+        ]
+      : [
+          { x: 0.00, y: 0.10, z: 0.00, rx: 0.68, ry: 0.46, rz: 0.68 },
+          { x: 0.32, y: -0.02, z: 0.12, rx: 0.46, ry: 0.34, rz: 0.46 },
+        ];
+  } else {
+    // Broadleaf crowns are built as many small overlapping leaf tufts rather than a few
+    // smooth boulders. The golden-angle shell keeps the silhouette dense but irregular,
+    // while deterministic size jitter prevents every tree from reading as the same blob.
+    const tuftCount = Math.max(7, cards);
+    lobes = [{ x: 0.00, y: 0.10, z: 0.00, rx: 0.62, ry: 0.52, rz: 0.62 }];
+    for (let i = 0; i < tuftCount - 1; i++) {
+      const u = (i + 0.65) / (tuftCount - 1);
+      const yy = 1.0 - u * 2.0;
+      const radial = Math.sqrt(Math.max(0.0, 1.0 - yy * yy));
+      const theta = i * golden + 0.42;
+      const shell = (isRich ? 0.67 : 0.64) * (0.88 + seeded(i, 1) * 0.22);
+      const tuft = (isRich ? 0.255 : 0.31) * (0.84 + seeded(i, 2) * 0.28);
+      lobes.push({
+        x: Math.cos(theta) * radial * shell,
+        y: yy * 0.50 + 0.04 + (seeded(i, 3) - 0.5) * 0.08,
+        z: Math.sin(theta) * radial * shell,
+        rx: tuft * (0.92 + seeded(i, 4) * 0.18),
+        ry: tuft * (0.82 + seeded(i, 5) * 0.20),
+        rz: tuft * (0.92 + seeded(i, 6) * 0.18),
+      });
+    }
+  }
 
-  const segU = isRich ? 18 : 12;
-  const segV = isRich ? 12 : 9;
+  const segU = isRich ? 9 : 8;
+  const segV = isRich ? 6 : 5;
   const _macroN = new THREE.Vector3();
   const _lobeN = new THREE.Vector3();
 
@@ -303,20 +317,28 @@ function buildBotanicalCrownGeometry({
         const ny = cosP;
         const nz = sinP * Math.sin(theta);
 
-        // Smooth multi-harmonic painterly puff displacement (soft clumpy anime tufts, zero faceted corners)
+        // Fine multi-frequency scalloping breaks each tuft into leaf-sized bumps. The
+        // higher-frequency terms are deliberately subtle so the crown keeps a clean
+        // anime silhouette instead of turning into noisy gravel.
         const puff = 1.0
-          + 0.058 * Math.sin(theta * 3.0 + phase) * sinP
-          + 0.042 * Math.cos(phi * 3.0 - theta * 2.0 + phase * 0.7)
-          + 0.022 * Math.sin(theta * 5.0 - phi * 2.0 + phase * 1.3) * sinP;
+          + 0.072 * Math.sin(theta * 3.0 + phase) * sinP
+          + 0.046 * Math.cos(phi * 3.0 - theta * 2.0 + phase * 0.7)
+          + 0.026 * Math.sin(theta * 5.0 - phi * 2.0 + phase * 1.3) * sinP
+          + (pineMode || rosetteMode ? 0.0 : 0.018 * Math.sin(theta * 11.0 + phase * 2.1) * sinP);
         const px = (lb.x + nx * lb.rx * puff) * radius;
         const py = (lb.y + ny * lb.ry * puff) * radius * heightScale;
         const pz = (lb.z + nz * lb.rz * puff) * radius;
         pos.push(px, py, pz);
 
-        // forest-scene `aMacroCrown` technique: smooth outward spherical normal lifted slightly upward
-        // blended 30% with local lobe normal so each tuft reads fluffy while the whole crown unifies!
+        // Smooth outward macro-crown normals lifted upward, blended with a slightly
+        // perturbed lobe normal so adjacent leaf tufts catch separate cel highlights.
         _macroN.set(px, py + 0.34 * radius * heightScale, pz).normalize();
-        _lobeN.set(nx, ny * 0.85 + 0.25, nz).normalize();
+        const facet = pineMode || rosetteMode ? 0.0 : 0.11;
+        _lobeN.set(
+          nx + facet * Math.sin(theta * 5.0 + phase),
+          ny * 0.85 + 0.25 + facet * Math.cos(phi * 4.0 - theta * 3.0 + phase),
+          nz + facet * Math.cos(theta * 4.0 + phase * 1.4),
+        ).normalize();
         _macroN.lerp(_lobeN, 0.30).normalize();
         norm.push(_macroN.x, _macroN.y, _macroN.z);
         uv.push(tu, tv);
@@ -332,6 +354,62 @@ function buildBotanicalCrownGeometry({
         if (iv !== 0) idx.push(a, d, b);
         if (iv !== segV - 1) idx.push(b, d, cVert);
       }
+    }
+  }
+
+  // Scatter small folded leaves over the tuft shell. These are real triangles, not
+  // alpha cards, so they break the crown silhouette into fine anime leaf-edge gaps.
+  if (!pineMode && !rosetteMode) {
+    const leafCount = isRich ? 144 : 72;
+    const leafUp = new THREE.Vector3(0, 1, 0);
+    const leafSide = new THREE.Vector3(1, 0, 0);
+    const leafN = new THREE.Vector3();
+    const leafT = new THREE.Vector3();
+    const leafB = new THREE.Vector3();
+    const leafAlt = new THREE.Vector3();
+    const leafP = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const leafRidge = new THREE.Vector3();
+    const leafE1 = new THREE.Vector3();
+    const leafE2 = new THREE.Vector3();
+    const leafCross = new THREE.Vector3();
+    const addLeafTriangle = (a, b, c, outward, offset) => {
+      leafE1.subVectors(b, a);
+      leafE2.subVectors(c, a);
+      leafCross.crossVectors(leafE1, leafE2);
+      if (leafCross.dot(outward) < 0) idx.push(offset + c, offset + b, offset + a);
+      else idx.push(offset + a, offset + b, offset + c);
+    };
+    for (let i = 0; i < leafCount; i++) {
+      const yy = 1.0 - 2.0 * (i + 0.5) / leafCount;
+      const radial = Math.sqrt(Math.max(0.0, 1.0 - yy * yy));
+      const theta = i * golden + seeded(i, 11) * 0.55;
+      leafN.set(Math.cos(theta) * radial, yy, Math.sin(theta) * radial).normalize();
+      leafAlt.copy(Math.abs(leafN.y) > 0.92 ? leafSide : leafUp);
+      leafT.crossVectors(leafAlt, leafN).normalize();
+      leafB.crossVectors(leafN, leafT).normalize();
+      const shell = 0.92 + seeded(i, 12) * 0.12;
+      const center = leafP[0].copy(leafN).multiplyScalar(shell);
+      center.y = leafN.y * 0.70 * shell + 0.06;
+      const length = (isRich ? 0.055 : 0.075) * (0.75 + seeded(i, 13) * 0.5);
+      const width = length * (0.32 + seeded(i, 14) * 0.14);
+      const baseVert = pos.length / 3;
+      leafP[1].copy(center).addScaledVector(leafT, length);
+      leafP[2].copy(center).addScaledVector(leafT, -length * 0.72).addScaledVector(leafB, width);
+      leafP[3].copy(center).addScaledVector(leafT, -length * 0.72).addScaledVector(leafB, -width);
+      const ny = leafN.y * 0.7 + 0.3;
+      const nLength = Math.hypot(leafN.x, ny, leafN.z);
+      for (const p of leafP) {
+        pos.push(p.x, p.y, p.z);
+        norm.push(leafN.x / nLength, ny / nLength, leafN.z / nLength);
+        uv.push(0.5, 0.5);
+      }
+      leafRidge.copy(center).addScaledVector(leafN, length * 0.24);
+      pos.push(leafRidge.x, leafRidge.y, leafRidge.z);
+      norm.push(leafN.x / nLength, ny / nLength, leafN.z / nLength);
+      uv.push(0.5, 0.5);
+      addLeafTriangle(leafP[1], leafP[2], leafRidge, leafN, baseVert);
+      addLeafTriangle(leafP[1], leafRidge, leafP[3], leafN, baseVert);
+      addLeafTriangle(leafP[2], leafP[3], leafRidge, leafN, baseVert);
     }
   }
 
@@ -1400,16 +1478,16 @@ function pickJapaneseRoofMat(mats, rnd, { preferModern = false } = {}) {
   const slateWarm = mats.slateWarm ?? mats.kawaraBrown;
   const roll = rnd();
   if (preferModern) {
-    if (roll < 0.28) return galvaWhite;
-    if (roll < 0.52) return galvaSilver;
-    if (roll < 0.70) return slateWarm;
-    if (roll < 0.85) return mats.galvaCharcoal;
+    if (roll < 0.24) return galvaWhite;
+    if (roll < 0.44) return slateWarm;
+    if (roll < 0.62) return galvaSilver;
+    if (roll < 0.80) return mats.galvaCharcoal;
     return mats.galvaNavy;
   }
-  if (roll < 0.22) return galvaWhite;
-  if (roll < 0.38) return galvaSilver;
-  if (roll < 0.52) return slateWarm;
-  if (roll < 0.68) return mats.kawaraBrown;
+  if (roll < 0.20) return galvaWhite;
+  if (roll < 0.34) return galvaSilver;
+  if (roll < 0.50) return slateWarm;
+  if (roll < 0.66) return mats.kawaraBrown;
   if (roll < 0.84) return mats.slateRoof;
   return mats.kawaraDark;
 }
@@ -1637,7 +1715,23 @@ export function addGardenTree(lot, mats, lx, lz, scale = 1.0, style = 'leafy', r
       const cl = clusters[i];
       const target = i === 0 ? subT1 : subT2;
       subT2.addLimb(mats.trunk, forkOrigin, [cl.p[0] * 0.88, cl.p[1] + 0.08 * scale, cl.p[2] * 0.88], 0.072 * scale);
+      if (rich) {
+        const bend = [cl.p[0] * 0.56, forkY + (cl.p[1] - forkY) * 0.56, cl.p[2] * 0.56];
+        for (const side of [-1, 1]) {
+          subT2.addLimb(
+            mats.trunk,
+            bend,
+            [cl.p[0] + side * 0.20 * scale, cl.p[1] + 0.13 * scale, cl.p[2] - side * 0.14 * scale],
+            0.032 * scale,
+          );
+        }
+      }
       target.addProto(foliage, i === 0 ? PROTO_LEAF_CROWN_LITE : crownProto, cl.p[0], cl.p[1], cl.p[2], cl.r, cl.r * 0.92, cl.r, 0, cl.ry, 0);
+    }
+    if (rich) {
+      const shrubMat = mats.foliageShrub ?? foliage;
+      subT2.addProto(shrubMat, PROTO_SHRUB_ROSETTE, 0.24 * scale, 0.24 * scale, -0.12 * scale, 0.30 * scale, 0.25 * scale, 0.30 * scale, 0, 1.2, 0);
+      subT2.addProto(shrubMat, PROTO_SHRUB_ROSETTE, -0.21 * scale, 0.20 * scale, 0.16 * scale, 0.26 * scale, 0.22 * scale, 0.26 * scale, 0, 3.4, 0);
     }
   }
 }
@@ -1697,8 +1791,21 @@ export function addBigParkTree(lot, mats, lx, lz, scale = 1.0, style = 'leafy') 
       const cl = clusters[i];
       const target = cl.tier === 1 ? subT1 : subT2;
       target.addLimb(mats.trunk, forkOrigin, [cl.p[0] * 0.80, cl.p[1] - 0.18 * scale, cl.p[2] * 0.80], (i < 4 ? 0.155 : 0.115) * scale);
+      const bend = [cl.p[0] * 0.52, forkY + (cl.p[1] - forkY) * 0.52, cl.p[2] * 0.52];
+      for (const side of [-1, 1]) {
+        subT2.addLimb(
+          mats.trunk,
+          bend,
+          [cl.p[0] + side * 0.38 * scale, cl.p[1] + 0.24 * scale, cl.p[2] - side * 0.26 * scale],
+          (i < 4 ? 0.065 : 0.048) * scale,
+        );
+      }
       target.addProto(foliage, i === 0 ? PROTO_LEAF_CROWN_LITE : PROTO_LEAF_CROWN_RICH, cl.p[0], cl.p[1], cl.p[2], cl.r, cl.r * 0.86, cl.r, 0, cl.ry, 0);
     }
+    const shrubMat = mats.foliageShrub ?? foliage;
+    subT2.addProto(shrubMat, PROTO_SHRUB_ROSETTE, 0.72 * scale, 0.42 * scale, 0.30 * scale, 0.72 * scale, 0.48 * scale, 0.72 * scale, 0, 0.8, 0);
+    subT2.addProto(shrubMat, PROTO_SHRUB_ROSETTE, -0.64 * scale, 0.36 * scale, 0.52 * scale, 0.62 * scale, 0.42 * scale, 0.62 * scale, 0, 2.7, 0);
+    subT2.addProto(shrubMat, PROTO_SHRUB_ROSETTE, 0.10 * scale, 0.32 * scale, -0.76 * scale, 0.58 * scale, 0.38 * scale, 0.58 * scale, 0, 4.4, 0);
   }
 }
 

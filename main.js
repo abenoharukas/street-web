@@ -663,6 +663,36 @@ function frameEntry(entry) {
   flyTo(position, center);
 }
 
+function applyHeroRoofPalette(root, modelId) {
+  // Hero GLBs are cached and cloned, so clone only the roof-related materials
+  // before tinting; changing the source would leak into every later placement.
+  const overrides = modelId === 'stack'
+    ? {
+        Stack_Core_Steel: { color: 0xc8c1b4, roughness: 0.68, metalness: 0.22 },
+        Stack_Core: { color: 0x9d9991, roughness: 0.90, metalness: 0.04 },
+      }
+    : {};
+  const clones = new Map();
+  root.traverse((object) => {
+    if (!object.isMesh) return;
+    const tint = (material) => {
+      const override = overrides[material?.name];
+      if (!override) return material;
+      if (!clones.has(material.uuid)) {
+        const copy = material.clone();
+        copy.color.setHex(override.color);
+        copy.roughness = override.roughness;
+        copy.metalness = override.metalness;
+        clones.set(material.uuid, copy);
+      }
+      return clones.get(material.uuid);
+    };
+    object.material = Array.isArray(object.material)
+      ? object.material.map(tint)
+      : tint(object.material);
+  });
+}
+
 async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = {}) {
   const config = MODELS.find((model) => model.id === id);
   if (!config) return null;
@@ -715,6 +745,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     });
     await nextPaint();
     const root = source.clone(true);
+    applyHeroRoofPalette(root, config.id);
 
     // Every study is authored with the ground at its own origin (the house
     // convention). Do not lift by the bounding box: two of the web exports
@@ -1840,7 +1871,10 @@ function animateFrame(now) {
 
   const atmosSig = `${atmosphere.state.hour.toFixed(3)}|${atmosphere.state.weather}|${atmosphere.state.intensity.toFixed(3)}`;
   const sceneVersion = `${currentGeomSig}|${placed.length}`;
+  const hasAmbientSkyMotion =
+    atmosphere.state.weather === 'clear' || atmosphere.state.weather === 'cloudy';
   const hasContinuousAnim =
+    hasAmbientSkyMotion ||
     atmosphere.state.playing ||
     atmosphere.state.weather === 'rain' ||
     atmosphere.state.weather === 'snow' ||
@@ -1859,9 +1893,13 @@ function animateFrame(now) {
     sceneVersion !== _lastSceneVersion;
 
   if (!needsRender && hasContinuousAnim) {
-    // Keep rain/snow/time-lapse smooth when focused, but throttle gently when unfocused
-    // so side-by-side windows (e.g. ComfyUI) keep full GPU headroom.
-    const minIntervalMs = document.hasFocus() ? 0 : 100;
+    // Keep rain/snow/time-lapse smooth, but render idle clear skies at a gentle
+    // 20 fps so cloud drift stays alive without burning the GPU on static frames.
+    const ambientSkyOnly = hasAmbientSkyMotion &&
+      atmosphere.state.weather !== 'rain' &&
+      atmosphere.state.weather !== 'snow' &&
+      !atmosphere.state.playing;
+    const minIntervalMs = document.hasFocus() ? (ambientSkyOnly ? 50 : 0) : 150;
     if (now - lastRenderedAt >= minIntervalMs) {
       needsRender = true;
     }
@@ -2115,15 +2153,18 @@ async function runPostBootStreaming() {
     });
   }
 
-  // Register upcoming hero building tasks upfront so total progress % is accurate from the start
+  // Register upcoming hero building tasks upfront so total progress % is accurate from the start.
+  // Use the exact plot keys addModel() will update; a mismatched placeholder can never finish.
   const requestedModelId = !initialComfySpec ? urlParams.get('model') : null;
+  const stackPlot = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'stack')?.plot ?? 0;
+  const housePlot = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'house')?.plot ?? 9;
   if (!initialComfySpec) {
     if (requestedModelId) {
       const requested = MODELS.find((m) => m.id === requestedModelId) ?? MODELS[0];
       updateStreamTask(`model_${requested.id}_0`, { label: `主楼 ${requested.label}`, stateText: '排队中', progress: 0 });
     } else {
-      updateStreamTask('model_stack_0', { label: '主楼 The Stack', stateText: '排队中', progress: 0 });
-      updateStreamTask('model_house_1', { label: '主楼 Highrise House', stateText: '排队中', progress: 0 });
+      updateStreamTask(`model_stack_${stackPlot}`, { label: '主楼 The Stack', stateText: '排队中', progress: 0 });
+      updateStreamTask(`model_house_${housePlot}`, { label: '主楼 Highrise House', stateText: '排队中', progress: 0 });
     }
   }
   updateStreamTask('vehicles_glb', { label: '街巷车辆 GLB 模型', stateText: '加载 4 款车型…', progress: 0.15 });
@@ -2154,11 +2195,9 @@ async function runPostBootStreaming() {
     if (stackCfg) loadAsset(stackCfg);
     if (houseCfg) loadAsset(houseCfg);
     heroPromise = (async () => {
-      const stackPlace = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'stack');
-      const housePlace = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'house');
-      await addModel('stack', { focus: false, plotIndex: stackPlace?.plot ?? 0 });
+      await addModel('stack', { focus: false, plotIndex: stackPlot });
       await nextPaint();
-      await addModel('house', { focus: false, plotIndex: housePlace?.plot ?? 9 });
+      await addModel('house', { focus: false, plotIndex: housePlot });
     })();
   }
 
