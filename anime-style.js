@@ -88,8 +88,8 @@ export const ANIME_KIND_GOUACHE_FOLIAGE = 2; // Garden pines, broadleaf clusters
 export const ANIME_KIND_CEL_SUBJECT = 3;     // Foreground vehicles, bicycles, vending machines, signs, street props
 export const ANIME_KIND_LUMINOUS = 4;        // Glowing lanterns, lamps, neon & vehicle lights (true linear HDR bloom)
 
-// Full 2600 m G-Buffer range (backed by Reversed-Z Float32 depth) so Overview & Mall View towers
-// and town blocks keep full 1px anime outlines, hero cel shading, and aerial perspective!
+// 2600 m G-Buffer range keeps Overview & foreground town blocks crisp with 1px anime outlines
+// while skipping the 1.2..4.5 km Far-Shell in G-Buffer & 14-tap outline post-processing for locked 60 FPS!
 const ANIME_GBUF_FAR = 2600.0;
 
 const LUMINOUS_KEYWORDS = [
@@ -267,7 +267,7 @@ export function createAnimeSharedUniforms() {
     uHemiGround: uniform(new THREE.Color('#2f2d2a')),
     uHemiIntensity: uniform(0.36),
     uFogColor: uniform(new THREE.Color('#bdd7ea')),
-    uFogFar: uniform(4800.0),
+    uFogFar: uniform(8600.0),
     uFogEnabled: uniform(1.0),
     uGlowColor: uniform(new THREE.Color('#fff4de')),
     uGlowStrength: uniform(0.44),
@@ -291,9 +291,9 @@ function buildAnimeAerialHazeFn(u) {
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
       const wet = clamp(u.uWetness, 0.0, 1.0);
 
-      // Crisp foreground & mid-ground (<240 m stays 100% punchy), rich anime sky-blue depth layering across 240 m..2600 m!
-      const span = max(u.uFogFar.mul(0.58).sub(240.0), 320.0);
-      const rawT = clamp(dist.sub(240.0).div(span), 0.0, 0.66);
+      // Crisp foreground & mid-ground (<260 m stays 100% punchy), clear Shinkai cerulean aerial layering across 260 m..5000 m!
+      const span = max(u.uFogFar.mul(0.58).sub(260.0), 320.0);
+      const rawT = clamp(dist.sub(260.0).div(span), 0.0, 0.60);
       // Subtle painted anime depth planes in far city sprawl
       const layeredT = mix(rawT, floor(rawT.mul(7.0).add(0.35)).div(7.0), 0.16);
 
@@ -851,7 +851,9 @@ export class AnimePostNode extends TempNode {
 
   _resolveGBufMaterial(object, material) {
     if (!object.isMesh || object.name === 'sky' || !material || !material.visible) return null;
-    if (object.userData?.skipAnimeGBuf || object.parent?.userData?.skipAnimeGBuf) return null;
+    for (let p = object; p; p = p.parent) {
+      if (p.userData?.skipAnimeGBuf) return null;
+    }
     if (material.transparent || (material.transmission ?? 0) > 0) return null;
     if (material.blending === THREE.AdditiveBlending) return null;
 
@@ -972,6 +974,27 @@ export class AnimePostNode extends TempNode {
     _savedRendererState = RendererUtils.resetRendererAndSceneState(renderer, scene, _savedRendererState);
 
     // 0. 1x Non-MSAA G-Buffer Pass (<=2600 m)
+    // Temporarily hide top-level `skipAnimeGBuf` subtrees (`distant_town_sprawl`) so Three.js
+    // skips 100% of CPU scene-graph traversal, matrix updates & frustum checks on the 48 km² sprawl!
+    const hiddenSprawlRoots = [];
+    for (let i = 0; i < scene.children.length; i++) {
+      const top = scene.children[i];
+      if (!top || !top.visible) continue;
+      if (top.userData?.skipAnimeGBuf) {
+        top.visible = false;
+        hiddenSprawlRoots.push(top);
+        continue;
+      }
+      const subs = top.children;
+      for (let j = 0; j < subs.length; j++) {
+        const sub = subs[j];
+        if (sub && sub.visible && sub.userData?.skipAnimeGBuf) {
+          sub.visible = false;
+          hiddenSprawlRoots.push(sub);
+        }
+      }
+    }
+
     scene.overrideMaterial = null;
     renderer.transparent = false;
     renderer.autoClear = true;
@@ -983,7 +1006,13 @@ export class AnimePostNode extends TempNode {
         renderer.renderObject(object, scn, cam, geometry, gMat, group, ...rest);
       }
     });
-    renderer.render(scene, gCam);
+    try {
+      renderer.render(scene, gCam);
+    } finally {
+      for (let i = 0; i < hiddenSprawlRoots.length; i++) {
+        hiddenSprawlRoots[i].visible = true;
+      }
+    }
 
     this._uProjMatrix.value.copy(gCam.projectionMatrix);
     this._uProjMatrixInverse.value.copy(gCam.projectionMatrixInverse);
@@ -1265,7 +1294,7 @@ export class AnimePostNode extends TempNode {
       const outLin = vec3(rawLin).toVar();
       const isLum = cls0.greaterThanEqual(0.88);
 
-      // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to 2400 m for Overview!)
+      // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to 2450 m; Far-Shell skips G-Buffer!)
       If(maxCls.greaterThanEqual(0.05).and(distM.lessThan(2450.0)), () => {
         // 3a. Short-range concave Contact AO (`<44 m`)
         const contactFade = float(1.0).sub(smoothstep(18.0, 44.0, distM));
@@ -1345,7 +1374,7 @@ export class AnimePostNode extends TempNode {
           ),
         );
 
-        // Keeps 1px outlines crisp across Street (<150 m) AND Overview towers/blocks (400..1400 m), fading softly by 2300 m
+        // Keeps 1px outlines crisp across Street (<150 m) AND Overview towers/blocks (400..1450 m), fading softly by 2350 m
         const farFade = float(1.0)
           .sub(smoothstep(280.0, 1450.0, distM).mul(0.65))
           .mul(float(1.0).sub(smoothstep(1600.0, 2400.0, distM)));

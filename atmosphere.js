@@ -1150,7 +1150,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
 
 
-  scene.fog = new THREE.Fog(0xb9cbe0, 900, 4200);
+  scene.fog = new THREE.Fog(0xb9cbe0, 1450, 8600);
 
   // ------------------------------------------------------------------ weather particles (camera-centered)
   const BOX_W = 130;
@@ -1341,8 +1341,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     let cloudCover = 0.24 + fireCloudFactor * 0.26;
     let cloudDarkness = 0.0;
     let sunDamp = 1.0;
-    let fogNear = 1150;
-    let fogFar = 4800;
+    let fogNear = 1450;
+    let fogFar = 8600;
     let wetness = 0.0;
     let snowCover = 0.0;
     let exposureBoost = 1.0;
@@ -1352,8 +1352,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       cloudCover = 0.46 + 0.18 * inten;
       cloudDarkness = 0.04 + 0.08 * inten;
       sunDamp = 1.0 - 0.16 * inten;
-      fogNear = 760;
-      fogFar = 3400;
+      fogNear = 960;
+      fogFar = 5800;
     } else if (w === 'rain') {
       cloudCover = 0.88 + 0.1 * inten;
       cloudDarkness = 0.56 + 0.24 * inten;

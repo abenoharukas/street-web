@@ -33,6 +33,11 @@ import {
 import { createWalkController } from './walk.js';
 import { createMeshFloorIndex } from './share/walk-surfaces.js';
 import { applyInteriorMapping } from './interior-mapping.js';
+import {
+  applyFarFacadeShader,
+  applyFarUnlitFacadeShader,
+  applyFarUnlitSurfaceShader,
+} from './far-city-shader.js';
 import { createCinematicTour } from './cinematic-tour.js';
 import {
   createAtmosphereSystem,
@@ -316,7 +321,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.minDistance = 4;
-controls.maxDistance = 2600;
+controls.maxDistance = 4800;
 
 // ------------------------------------------------------------------ walk mode
 const walkToggleBtn = document.querySelector('#walk-toggle');
@@ -362,12 +367,17 @@ const walk = createWalkController({
 walkToggleBtn.addEventListener('click', () => walk.toggle());
 
 // ------------------------------------------------------------------ the street (Stage 1 core foreground)
+const animeUniforms = createAnimeSharedUniforms();
 updateBootHeader('2/4 · 生成材质纹理与主商店街…', 26);
 let streetStepPct = 30;
 const streetOpts = {
   ...(initialComfySpec ? { spec: initialComfySpec } : {}),
   deferSecondary: true,
   applyInteriorMapping,
+  applyFarFacadeShader,
+  applyFarUnlitFacadeShader,
+  applyFarUnlitSurfaceShader,
+  farCityUniforms: animeUniforms,
   onStep: (label, dt) => {
     streetStepPct = Math.min(72, streetStepPct + 9);
     logBootStep(label, dt, streetStepPct);
@@ -472,7 +482,6 @@ function syncPlotFillers() {
   }
 }
 beginBootStep('3/4 · 初始化天空大气与赛璐璐管线', 78);
-const animeUniforms = createAnimeSharedUniforms();
 const atmosphere = createAtmosphereSystem({
   scene,
   renderer,
@@ -868,7 +877,14 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
     const t0 = performance.now();
     streetStreamToken += 1;
     disposeStreet(scene, streetGroup);
-    streetGroup = buildStreet(scene, { spec, applyInteriorMapping });
+    streetGroup = buildStreet(scene, {
+      spec,
+      applyInteriorMapping,
+      applyFarFacadeShader,
+      applyFarUnlitFacadeShader,
+      applyFarUnlitSurfaceShader,
+      farCityUniforms: animeUniforms,
+    });
     streetGroup.userData.onAsyncDirty = () => {
       atmosphere.requestShadowUpdate();
       markDirty(2);
