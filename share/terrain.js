@@ -19,6 +19,9 @@ export const PLOTS = [
   { x: -330, z: -620 },
   { x: 0, z: -620 },
   { x: 330, z: -620 },
+  // Southeast diagonal hero plot across the z = 124 elevated railway viaduct from The Stack (0, 60),
+  // clear of the x ≈ 0 commercial street and framed cleanly between the 182 / 460 avenues.
+  { x: 321, z: 232 },
 ];
 export const PLOT_CLEAR = 158;
 

@@ -595,8 +595,9 @@ function insideAnyPlotPlaza(x, z, pad = 6) {
   if (Math.abs(x) < 150 + pad && z > -115 - pad && z < 135 + pad) return true;
   for (let i = 1; i < PLOTS.length; i++) {
     const p = PLOTS[i];
-    const halfW = (i === 1 || i === 2) ? 130 : 120;
-    const halfD = (i === 1 || i === 2) ? 83 : 77;
+    const isLargePlot = i === 1 || i === 2 || i === 9;
+    const halfW = isLargePlot ? 130 : 120;
+    const halfD = isLargePlot ? 83 : 77;
     if (Math.abs(x - p.x) < halfW + pad && Math.abs(z - p.z) < halfD + pad) return true;
   }
   if (insidePcgExclusionZone(x, z, pad)) return true;
@@ -4651,22 +4652,27 @@ export function buildStreet(scene, {
 
   for (let i = 1; i < PLOTS.length; i++) {
     const p = PLOTS[i];
-    const pw = (i === 1 || i === 2) ? 256 : 236;
-    const pd = (i === 1 || i === 2) ? 162 : 150;
+    const isLargePlot = i === 1 || i === 2 || i === 9;
+    const pw = isLargePlot ? 256 : 236;
+    const pd = isLargePlot ? 162 : 150;
     const halfW = pw * 0.5;
     const halfD = pd * 0.5;
-    mats.plaza.add(box(pw, 0.12, pd), p.x, 0.04, p.z);
+    const plotBaseY = terrainHeightAt(p.x, p.z);
+    if (plotBaseY > 0.15) {
+      mats.concrete.add(box(pw + 4, plotBaseY + 0.5, pd + 4), p.x, plotBaseY * 0.5 - 0.27, p.z);
+    }
+    mats.plaza.add(box(pw, 0.12, pd), p.x, plotBaseY + 0.04, p.z);
     // Four non-overlapping perimeter border strips (never a coplanar slab underneath!)
-    mats.plazaBorder.add(box(pw + 6, 0.10, 3.0), p.x, 0.01, p.z + halfD + 1.5);
-    mats.plazaBorder.add(box(pw + 6, 0.10, 3.0), p.x, 0.01, p.z - halfD - 1.5);
-    mats.plazaBorder.add(box(3.0, 0.10, pd), p.x + halfW + 1.5, 0.01, p.z);
-    mats.plazaBorder.add(box(3.0, 0.10, pd), p.x - halfW - 1.5, 0.01, p.z);
+    mats.plazaBorder.add(box(pw + 6, 0.10, 3.0), p.x, plotBaseY + 0.01, p.z + halfD + 1.5);
+    mats.plazaBorder.add(box(pw + 6, 0.10, 3.0), p.x, plotBaseY + 0.01, p.z - halfD - 1.5);
+    mats.plazaBorder.add(box(3.0, 0.10, pd), p.x + halfW + 1.5, plotBaseY + 0.01, p.z);
+    mats.plazaBorder.add(box(3.0, 0.10, pd), p.x - halfW - 1.5, plotBaseY + 0.01, p.z);
     const treeSpanX = halfW - 10;
     const treeZOff = halfD - 2;
     for (let tx = p.x - treeSpanX; tx <= p.x + treeSpanX + 0.1; tx += 27) {
       for (const tz of [p.z - treeZOff, p.z + treeZOff]) {
         if (insidePcgExclusionZone(tx, tz, 4)) continue;
-        const treeLot = new LotContext(tx, tz, 0, 0);
+        const treeLot = new LotContext(tx, tz, 0, plotBaseY);
         addGardenTree(treeLot, mats, 0, 0, 1.25, 'leafy');
       }
     }
@@ -6940,22 +6946,26 @@ function buildLowPolyTownExpansion(
     6: { westAx: -460, eastAx: -182, northZ: -714, southZ: -538, nsOff: 38 },
     7: { westAx: -182, eastAx: 182, northZ: -714, southZ: -538, nsOff: 52 },
     8: { westAx: 182, eastAx: 460, northZ: -714, southZ: -538, nsOff: 38 },
+    9: { westAx: 182, eastAx: 460, northZ: 144, southZ: 324, nsOff: 38 },
   };
   const plotFillers = new Map();
   for (let pIdx = 1; pIdx < PLOTS.length; pIdx++) {
     const plot = PLOTS[pIdx];
     const pb = PLOT_BOUNDS[pIdx];
+    if (!pb) continue;
     const plotGroup = new THREE.Group();
     plotGroup.name = `plot_filler_${pIdx}`;
     const baseRec = makeRecords();
-    const padW = (pIdx === 1 || pIdx === 2) ? 234 : 212;
-    const padD = (pIdx === 1 || pIdx === 2) ? 148 : 138;
-    baseRec.pads.push({ x: plot.x, y: 0.095, z: plot.z, sx: padW, sy: 0.05, sz: padD, ry: 0 });
+    const isLargePlot = pIdx === 1 || pIdx === 2 || pIdx === 9;
+    const padW = isLargePlot ? 234 : 212;
+    const padD = isLargePlot ? 148 : 138;
+    const basePadY = terrainHeightAt(plot.x, plot.z);
+    baseRec.pads.push({ x: plot.x, y: basePadY + 0.095, z: plot.z, sx: padW, sy: 0.05, sz: padD, ry: 0 });
 
     // Primary E-W street through plot center trimmed cleanly to the outer sidewalk edge of West/East core N-S avenues!
     const xW = secondaryAvenueX(pb.westAx, plot.z) + 6.45;
     const xE = secondaryAvenueX(pb.eastAx, plot.z) - 6.45;
-    baseRec.roads.push({ x: (xW + xE) * 0.5, y: 0.162, z: plot.z, sx: Math.max(10, xE - xW), sy: 0.04, sz: 8.4, ry: 0 });
+    baseRec.roads.push({ x: (xW + xE) * 0.5, y: basePadY + 0.162, z: plot.z, sx: Math.max(10, xE - xW), sy: 0.04, sz: 8.4, ry: 0 });
 
     // For A2/A3 (south side bordered by z = 112 railway viaduct), add a southern collector road at z = plot.z + 68 (z = 90)
     // trimmed cleanly between West & East core avenue sidewalks so it never punches into core roads or crosswalks!
@@ -6963,7 +6973,7 @@ function buildLowPolyTownExpansion(
     if (southEdgeZ !== null) {
       const sxW = secondaryAvenueX(pb.westAx, southEdgeZ) + 6.45;
       const sxE = secondaryAvenueX(pb.eastAx, southEdgeZ) - 6.45;
-      baseRec.roads.push({ x: (sxW + sxE) * 0.5, y: 0.162, z: southEdgeZ, sx: Math.max(10, sxE - sxW), sy: 0.04, sz: 7.4, ry: 0 });
+      baseRec.roads.push({ x: (sxW + sxE) * 0.5, y: basePadY + 0.162, z: southEdgeZ, sx: Math.max(10, sxE - sxW), sy: 0.04, sz: 7.4, ry: 0 });
     }
 
     // Two N-S streets trimmed cleanly between North & South core E-W avenue sidewalks (or southern collector)
@@ -6972,7 +6982,7 @@ function buildLowPolyTownExpansion(
       const rx = plot.x + s * nsOff;
       const zN = ewAvenueZ(pb.northZ, rx) + 6.25;
       const zS = pb.southZ !== null ? (ewAvenueZ(pb.southZ, rx) - 6.25) : (southEdgeZ - 3.6);
-      baseRec.roads.push({ x: rx, y: 0.144, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.04, sz: Math.max(10, zS - zN), ry: 0 });
+      baseRec.roads.push({ x: rx, y: basePadY + 0.144, z: (zN + zS) * 0.5, sx: 7.4, sy: 0.04, sz: Math.max(10, zS - zN), ry: 0 });
     }
 
     const plotSubMap = new Map();

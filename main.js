@@ -2154,9 +2154,11 @@ async function runPostBootStreaming() {
     if (stackCfg) loadAsset(stackCfg);
     if (houseCfg) loadAsset(houseCfg);
     heroPromise = (async () => {
-      await addModel('stack', { focus: false, plotIndex: 0 });
+      const stackPlace = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'stack');
+      const housePlace = DEFAULT_TOWN_SPEC.plots.placements.find((pl) => pl.model === 'house');
+      await addModel('stack', { focus: false, plotIndex: stackPlace?.plot ?? 0 });
       await nextPaint();
-      await addModel('house', { focus: false, plotIndex: 1 });
+      await addModel('house', { focus: false, plotIndex: housePlace?.plot ?? 9 });
     })();
   }
 

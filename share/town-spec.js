@@ -19,7 +19,9 @@ export const DEFAULT_TOWN_SPEC = Object.freeze({
     undulationScale: 1.0,
     ridgeGroves: true,
   }),
-  terrainModifiers: Object.freeze([]),
+  terrainModifiers: Object.freeze([
+    Object.freeze({ kind: 'flattenDisc', x: 321, z: 232, innerRadius: 152, outerRadius: 196, deltaY: 0 }),
+  ]),
   roads: Object.freeze({
     promenadeWidth: 4.8,
     sidewalkWidth: 2.3,
@@ -58,7 +60,7 @@ export const DEFAULT_TOWN_SPEC = Object.freeze({
   plots: Object.freeze({
     placements: Object.freeze([
       Object.freeze({ plot: 0, model: 'stack', yawDeg: 180 }),
-      Object.freeze({ plot: 1, model: 'house', yawDeg: 180 }),
+      Object.freeze({ plot: 9, model: 'house', yawDeg: 180 }),
     ]),
   }),
   pcgLayers: Object.freeze([
@@ -323,8 +325,8 @@ export function normalizeTownSpec(input = {}) {
     for (const raw of p.placements) {
       if (!raw || typeof raw !== 'object') continue;
       const model = String(raw.model || '').toLowerCase();
-      const plot = Math.round(num(raw.plot, -1, 0, 8));
-      if (!VALID_MODELS.has(model) || plot < 0 || plot > 8 || seenPlots.has(plot)) continue;
+      const plot = Math.round(num(raw.plot, -1, 0, 9));
+      if (!VALID_MODELS.has(model) || plot < 0 || plot > 9 || seenPlots.has(plot)) continue;
       seenPlots.add(plot);
       placements.push({
         plot,
