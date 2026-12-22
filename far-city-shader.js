@@ -2,10 +2,9 @@
 // for 48+ km² Metropolitan Far-City (TSL / WebGPURenderer).
 //
 // Features sleek modernist Japanese horizontal ribbon windows (`横長連窓 / リボンウィンドウ`)
-// with layered daytime architectural glass depth (recessed top-lintel drop shadow, deep cool
-// interior cavity with room-partition modulation, angled sky/sun glass reflection sheen, and
-// sunlit lower window-sill highlight), plus multi-scale far-distance ribbon octave crossfade
-// so buildings from 180 m out to 3.5+ km never collapse into featureless white/colored blocks.
+// with clean, streak-free daytime architectural glass depth (recessed top-lintel drop shadow,
+// deep cool interior cavity with room-partition modulation, pure Fresnel + vertical sky reflection
+// gradient with ZERO diagonal stripes, and sunlit lower window-sill highlight).
 //
 // Two execution tiers:
 //   1. `applyFarFacadeShader(material)`:
@@ -254,18 +253,17 @@ function evalFarRibbonFacadeLayers() {
     const lintelDrop = smoothstep(0.66, 0.94, winLocalV).mul(mix(0.72, 0.35, farOctaveT));
     const topRevealShadow = clamp(max(lintelDrop, mullionLine.mul(0.85)), 0.0, 0.92);
 
-    // 2. Angled architectural sky/sun glass reflection sheen (`斜めガラス反射ハイライト`) + Fresnel:
+    // 2. Pure view-Fresnel + vertical sky-elevation glass reflection (ZERO diagonal stripes!):
     const toEye = normalize(cameraPosition.sub(positionWorld));
     const omv = float(1.0).sub(clamp(dot(N, toEye), 0.0, 1.0));
-    const fresnel = pow(omv, 1.85);
-    const diagPhase = fract(u.mul(0.065).add(v.mul(0.115)).add(seed.mul(3.7)));
-    const diagStreak = smoothstep(0.18, 0.42, diagPhase).mul(float(1.0).sub(smoothstep(0.56, 0.82, diagPhase)));
-    const skyElev = clamp(v.div(58.0), 0.0, 1.0);
+    const fresnel = pow(omv, 2.0);
+    const skyElev = clamp(v.div(64.0), 0.0, 1.0);
+    const paneVertGrad = float(1.0).sub(winLocalV).mul(0.18);
     const skySheen = clamp(
-      float(0.20)
+      float(0.16)
         .add(fresnel.mul(0.46))
-        .add(diagStreak.mul(0.34))
         .add(skyElev.mul(0.24))
+        .add(paneVertGrad)
         .mul(float(1.0).sub(lintelDrop.mul(0.65))),
       0.0,
       1.0,
@@ -429,22 +427,18 @@ function buildDualModeAnalyticalShadeFn(u, { isWetGround = false, isLuminous = f
       const celSurface = mix(mix(shadowRgb, midRgb, band1), brightRgb, band2).toVar();
 
       if (hasRibbonGlass) {
-        // Shinkai Anime Architectural Glass:
-        // Deep cobalt-navy recessed room interior + dark upper lintel drop-shadow + crisp two-tone cel glass reflection!
-        const roomCavity = vec3(0.026, 0.058, 0.132)
+        // Clean Shinkai Anime Architectural Glass (ZERO diagonal streaks!):
+        // Deep cobalt-navy recessed room interior + upper lintel drop-shadow + smooth vertical/Fresnel sky tint.
+        const roomCavity = vec3(0.028, 0.062, 0.138)
           .mul(interiorDepth)
           .mul(mix(0.28, 1.0, dayVis));
         const animeSkyRefl = mix(
-          mix(vec3(0.24, 0.56, 0.98), vec3(0.88, 0.52, 0.58), afterglow.mul(0.78)),
+          mix(vec3(0.22, 0.52, 0.94), vec3(0.82, 0.50, 0.56), afterglow.mul(0.76)),
           vec3(0.05, 0.10, 0.24),
           nightT,
         );
-        // Crisp cel-shaded specular glass highlight band inside the ribbon window
-        const celGlintBand = smoothstep(0.54, 0.66, skySheen);
-        const glintTint = mix(vec3(0.52, 0.80, 1.08), u.uKeyColor.mul(0.85).add(vec3(0.25)), max(ndl, 0.0).mul(0.65));
         const glassCel = roomCavity
-          .add(animeSkyRefl.mul(skySheen.mul(mix(0.18, 0.48, dayVis))))
-          .add(glintTint.mul(celGlintBand.mul(0.26).mul(dayVis)))
+          .add(animeSkyRefl.mul(skySheen.mul(mix(0.18, 0.44, dayVis))))
           .mul(float(1.0).sub(topRevealShadow.mul(0.60)));
         celSurface.assign(mix(celSurface, glassCel, winMask));
       }
