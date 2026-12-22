@@ -46,6 +46,7 @@ import {
   createFoliageClusterTextureSet,
   createChochinTextureSet,
   createPromenadePaverPBR,
+  createCobbleFanPBR,
   createCoveGlowTextureSet,
   createDotonboriFasciaSet,
   createTowerSignTextureSet,
@@ -995,21 +996,17 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
 
   const trunk = stdPbr('tree_trunk', createBarkPBR(), { normalScale: new THREE.Vector2(1.0, 1.0) });
   const hedge = stdPbr('hedge_green', createHedgePBR(), { normalScale: new THREE.Vector2(1.15, 1.15) });
-  const makeFoliage = (name, variant, roughness = 0.70) => {
-    const set = createFoliageClusterTextureSet(variant);
-    return std(name, {
-      map: set.map,
-      normalMap: set.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness,
-      alphaTest: 0.46,
-      side: THREE.DoubleSide,
-    });
-  };
-  const foliageFresh = makeFoliage('foliage_fresh', 'zelkova', 0.68);
-  const foliageWarm = makeFoliage('foliage_warm', 'maple', 0.70);
-  const foliagePine = makeFoliage('foliage_pine', 'pine', 0.74);
-  const foliageShrub = makeFoliage('foliage_shrub', 'shrub', 0.62);
+  // Solid volumetric anime clump foliage materials (ZERO flat alphaTest cutout cards!)
+  const makeFoliage = (name, hex, roughness = 0.88) => std(name, {
+    color: hex,
+    roughness,
+    metalness: 0.0,
+  });
+  // Realistic natural Japanese botanical greens inspired by forest-scene/src/toon.js (zero neon green!)
+  const foliageFresh = makeFoliage('foliage_fresh', 0x3b6e44, 0.88);
+  const foliageWarm = makeFoliage('foliage_warm', 0xb55a34, 0.88);
+  const foliagePine = makeFoliage('foliage_pine', 0x2a5743, 0.90);
+  const foliageShrub = makeFoliage('foliage_shrub', 0x467346, 0.86);
 
   const chochinCore = std('chochin_core', {
     color: 0xfff6de,
@@ -1675,11 +1672,11 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     lane: std('lane_asphalt', { color: 0x616875, roughness: 0.85 }),
     asphaltApron: std('asphalt_apron', { color: 0x6e7582, roughness: 0.86 }),
     sidewalk: std('sidewalk', { color: 0xc8c3ba, roughness: 0.86 }),
-    plaza: std('plaza_lawn', { map: createSimulatedGrassTexture(0x3b71a2, 18), roughness: 0.92 }),
-    plazaBorder: std('plaza_border', { color: 0x7e7971, roughness: 0.82 }),
-    lotPad: std('lot_pad', { map: createSimulatedGrassTexture(0x61c327, 2), roughness: 0.92 }),
-    parkGrass: std('park_grass', { map: createSimulatedGrassTexture(0x52a91b, 2), roughness: 0.90 }),
-    parkGravel: std('park_gravel_ground', { color: 0xc2b59b, roughness: 0.94 }),
+    plaza: stdPbr('plaza_lawn', createCobbleFanPBR({ repeatX: 1, repeatY: 1 }), { color: 0xf6f1e6, roughness: 1.0, normalScale: new THREE.Vector2(1.15, 1.15) }),
+    plazaBorder: std('plaza_border', { color: 0x9c968b, roughness: 0.82 }),
+    lotPad: stdPbr('lot_pad', createCobbleFanPBR({ repeatX: 1, repeatY: 1 }), { color: 0xf2ece0, roughness: 1.0, normalScale: new THREE.Vector2(1.15, 1.15) }),
+    parkGrass: std('park_grass', { map: createSimulatedGrassTexture(0x4c7a3a, 2), roughness: 0.92 }),
+    parkGravel: stdPbr('park_gravel_ground', createCobbleFanPBR({ repeatX: 1, repeatY: 1 }), { color: 0xf0eadb, roughness: 1.0, normalScale: new THREE.Vector2(1.2, 1.2) }),
     roadPaint: std('road_paint', { color: 0xeae4d7, roughness: 0.68 }),
     tactileYellow: std('tactile_yellow', { color: 0xd9a826, roughness: 0.72 }),
     concrete: std('concrete', { color: 0xb2ada3, roughness: 0.88 }),
@@ -2790,8 +2787,10 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
   // Compact curved-road wedge / micro-pocket green corner
   if (w < 5.6 || d < 5.6) {
     lot.addBox(mats.concrete, w, 0.16, d, 0, 0.08, 0);
-    lot.addBox(mats.parkGrass, w - 0.36, 0.08, d - 0.36, 0, 0.20, 0);
-    lot.addBox(mats.hedge, w - 0.55, 0.65, 0.44, 0, 0.48, -d * 0.5 + 0.38);
+    lot.addBox(gravelMat, w - 0.36, 0.07, d - 0.36, 0, 0.195, 0);
+    const pitW = Math.min(2.6, w - 0.9);
+    const pitD = Math.min(2.6, d - 0.9);
+    { const gr = Math.min(pitW, pitD) * 0.46; lot.add(mats.parkGrass, new THREE.CylinderGeometry(gr, gr, 0.06, 20), 0, 0.225, -d * 0.08); }
     const flowerMat = mats.flowers[Math.floor(rnd() * mats.flowers.length)];
     lot.addBox(flowerMat, w - 0.85, 0.18, 0.46, 0, 0.28, d * 0.5 - 0.52);
     const style = rnd() < 0.72 ? 'leafy' : (rnd() < 0.55 ? 'autumn' : 'pine');
@@ -2859,12 +2858,7 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     // 1. Concrete curb + generous sunlit decomposed-granite open central plaza + wrapping lush green lawn zones
     lot.addBox(mats.concrete, w, 0.18, d, 0, 0.09, 0);
     lot.addBox(gravelMat, w - 0.44, 0.07, d - 0.44, 0, 0.205, 0);
-    // Lush lawn mounds flanking the west, east & tree corners while keeping a wide open sunlit center
-    const lawnSideW = Math.min(6.2, w * 0.28);
-    const lawnBackD = Math.min(6.4, d * 0.34);
-    lot.addBox(mats.parkGrass, lawnSideW, 0.07, d - 1.4, -w * 0.5 + 0.42 + lawnSideW * 0.5, 0.23, 0);
-    lot.addBox(mats.parkGrass, lawnSideW * 0.85, 0.07, lawnBackD, w * 0.5 - 0.42 - lawnSideW * 0.425, 0.23, fzBack + 0.4 + lawnBackD * 0.5);
-    lot.addBox(mats.parkGrass, w * 0.44, 0.07, Math.min(4.0, d * 0.22), -w * 0.14, 0.23, fzBack + 0.35 + Math.min(2.0, d * 0.11));
+    // Sunlit stone-chip / tiled open plaza; small green grass beds appear directly under each tree
 
     // Paved pedestrian walkway connecting south (and north when back-to-back) lane entrances
     lot.addBox(mats.sidewalk, entryW * 0.72, 0.06, dualEntrance ? (d - 0.6) : (d * 0.55), 0, 0.225, dualEntrance ? 0 : d * 0.20);
@@ -2906,7 +2900,7 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     const heroScale = 1.24 + rnd() * 0.26;
     const ringR = 1.85;
     lot.addBox(mats.concrete, ringR * 2, 0.40, ringR * 2, heroX, 0.40, heroZ);
-    lot.addBox(mats.parkGrass, ringR * 1.72, 0.09, ringR * 1.72, heroX, 0.62, heroZ);
+    { const gr = ringR * 0.82; lot.add(mats.parkGrass, new THREE.CylinderGeometry(gr, gr, 0.09, 20), heroX, 0.62, heroZ); }
     for (const s of [-1, 1]) {
       lot.addBox(mats.woodWarm, ringR * 2.08, 0.08, 0.40, heroX, 0.62, heroZ + s * (ringR - 0.12));
       lot.addBox(mats.woodWarm, 0.40, 0.08, ringR * 1.56, heroX + s * (ringR - 0.12), 0.62, heroZ);
@@ -2916,12 +2910,26 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     // 2–3 Companion shade trees tucked into opposite lawn corners so the park reads as a lush green oasis
     const compStyleA = heroStyle === 'leafy' ? (rnd() < 0.45 ? 'autumn' : 'leafy') : 'leafy';
     const compStyleB = rnd() < 0.72 ? 'leafy' : 'pine';
-    addBigParkTree(lot, mats, -heroSide * Math.min(w * 0.34, 7.8), fzBack + 3.2, 0.86 + rnd() * 0.22, compStyleA);
+    const cAx = -heroSide * Math.min(w * 0.34, 7.8);
+    const cAz = fzBack + 3.2;
+    lot.addBox(mats.concrete, 3.0, 0.12, 3.0, cAx, 0.24, cAz);
+    lot.add(mats.parkGrass, new THREE.CylinderGeometry(1.18, 1.18, 0.07, 20), cAx, 0.29, cAz);
+    addBigParkTree(lot, mats, cAx, cAz, 0.86 + rnd() * 0.22, compStyleA);
     if (dualEntrance) {
-      addBigParkTree(lot, mats, heroSide * Math.min(w * 0.34, 7.6), fzFront - 3.6, 0.80 + rnd() * 0.20, compStyleB);
-      addGardenTree(lot, mats, -heroSide * Math.min(w * 0.36, 8.2), fzFront - 3.2, 1.25 + rnd() * 0.30, 'leafy', true);
+      const cBx = heroSide * Math.min(w * 0.34, 7.6);
+      const cBz = fzFront - 3.6;
+      lot.addBox(mats.concrete, 2.8, 0.12, 2.8, cBx, 0.24, cBz);
+      lot.add(mats.parkGrass, new THREE.CylinderGeometry(1.08, 1.08, 0.07, 20), cBx, 0.29, cBz);
+      addBigParkTree(lot, mats, cBx, cBz, 0.80 + rnd() * 0.20, compStyleB);
+      const cCx = -heroSide * Math.min(w * 0.36, 8.2);
+      const cCz = fzFront - 3.2;
+      lot.add(mats.parkGrass, new THREE.CylinderGeometry(0.95, 0.95, 0.06, 20), cCx, 0.24, cCz);
+      addGardenTree(lot, mats, cCx, cCz, 1.25 + rnd() * 0.30, 'leafy', true);
     } else {
-      addGardenTree(lot, mats, -heroSide * Math.min(w * 0.36, 8.2), -d * 0.18, 1.35 + rnd() * 0.30, compStyleB, true);
+      const cCx = -heroSide * Math.min(w * 0.36, 8.2);
+      const cCz = -d * 0.18;
+      lot.add(mats.parkGrass, new THREE.CylinderGeometry(1.0, 1.0, 0.06, 20), cCx, 0.24, cCz);
+      addGardenTree(lot, mats, cCx, cCz, 1.35 + rnd() * 0.30, compStyleB, true);
     }
 
     // 4. Wooden shade pergola (`パーゴラ`) + 3–4 park benches around the sunlit courtyard
@@ -3000,8 +3008,6 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
   // Standard compact mini pocket park fallback (`5.6 m .. 17.4 m`):
   lot.addBox(mats.concrete, w, 0.16, d, 0, 0.08, 0);
   lot.addBox(gravelMat, w - 0.40, 0.07, d - 0.40, 0, 0.195, 0);
-  const rearLawnD = Math.min(3.4, d * 0.34);
-  lot.addBox(mats.parkGrass, w - 0.52, 0.06, rearLawnD, 0, 0.22, -d * 0.5 + 0.26 + rearLawnD * 0.5);
   const entryW = Math.min(3.4, w * 0.36);
   lot.addBox(mats.sidewalk, entryW, 0.06, 1.55, 0, 0.215, d * 0.5 - 0.92);
 
@@ -3035,7 +3041,7 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
   const bigScale = (w >= 12.5 ? 1.04 : 0.90) + rnd() * 0.22;
   const ringR = 1.25;
   lot.addBox(mats.concrete, ringR * 2, 0.38, ringR * 2, treeX, 0.38, treeZ);
-  lot.addBox(mats.parkGrass, ringR * 1.66, 0.08, ringR * 1.66, treeX, 0.58, treeZ);
+  { const gr = ringR * 0.78; lot.add(mats.parkGrass, new THREE.CylinderGeometry(gr, gr, 0.08, 20), treeX, 0.58, treeZ); }
   for (const s of [-1, 1]) {
     lot.addBox(mats.woodWarm, ringR * 2.08, 0.07, 0.34, treeX, 0.58, treeZ + s * (ringR - 0.10));
     lot.addBox(mats.woodWarm, 0.34, 0.07, ringR * 1.56, treeX + s * (ringR - 0.10), 0.58, treeZ);
@@ -3060,10 +3066,8 @@ function placeVacantOpenLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
   const d = lotD - 0.34;
   const gravelMat = mats.parkGravel ?? mats.sidewalk;
 
-  // Gravel clearing surface + 2 irregular patchy wild grass islands
+  // Clean stone-chip / small paver clearing surface (grass only under planted corner tree)
   lot.addBox(gravelMat, w, 0.09, d, 0, 0.145, 0);
-  lot.addBox(mats.parkGrass, w * 0.46, 0.05, d * 0.36, -w * 0.20, 0.195, -d * 0.22);
-  lot.addBox(mats.parkGrass, w * 0.34, 0.05, d * 0.28, w * 0.24, 0.195, d * 0.14);
 
   // Low pipe-and-rail boundary markers along sides & front edge (with wide open center gap)
   const fx = w * 0.5 - 0.18;
@@ -3092,7 +3096,10 @@ function placeVacantOpenLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
     lot.addBox(mats.darkMetal, 0.52, 0.50, 1.99, px, 1.18, pz);
   } else if (detailRoll < 0.74) {
     const sx = rnd() < 0.5 ? -1 : 1;
-    addGardenTree(lot, mats, sx * (w * 0.28), -d * 0.24, 1.15 + rnd() * 0.35, rnd() < 0.75 ? 'leafy' : 'autumn', true);
+    const tx = sx * (w * 0.28);
+    const tz = -d * 0.24;
+    lot.add(mats.parkGrass, new THREE.CylinderGeometry(1.0, 1.0, 0.05, 20), tx, 0.195, tz);
+    addGardenTree(lot, mats, tx, tz, 1.15 + rnd() * 0.35, rnd() < 0.75 ? 'leafy' : 'autumn', true);
   }
 }
 
@@ -4628,11 +4635,10 @@ export function buildStreet(scene, {
     { x: 42, y: 6.0, z: 72, groundY: 0.12, radius: 28 },
   ];
 
-  // 1. Sculpted 3D hillside & flat lowland basin terrain mesh (simulated green grass turf)
-  const grassTex = createSimulatedGrassTexture(0x2a9f41, 1);
+  // 1. Sculpted 3D hillside & flat lowland basin terrain mesh (clean muted urban stone base — grass only under trees!)
   const ground = new THREE.Mesh(
     buildHillsideTerrainGeometry(),
-    applyDepthLayer(new THREE.MeshStandardMaterial({ name: 'ground', map: grassTex, roughness: 0.94 })),
+    applyDepthLayer(new THREE.MeshStandardMaterial({ name: 'ground', color: 0x8e8b84, roughness: 0.94 })),
   );
   ground.name = 'ground';
   ground.receiveShadow = true;

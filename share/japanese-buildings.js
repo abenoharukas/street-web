@@ -237,75 +237,101 @@ function buildBotanicalCrownGeometry({
   const _uAxis = new THREE.Vector3();
   const _vAxis = new THREE.Vector3();
   const _nCard = new THREE.Vector3();
-  const _up = new THREE.Vector3(0, 1, 0);
-  const _pt = new THREE.Vector3();
-  const _sph = new THREE.Vector3();
+  // Volumetric sculpted multi-lobe anime foliage clumps (`一团一团`, inspired by forest-scene):
+  // Zero intersecting cutout cards! Overlapping organically displaced rounded puffs with
+  // smooth outward macro-crown normals lifted upward so each tree shades as lush soft clumps.
+  const isRich = cards >= 11;
+  const lobes = pineMode
+    ? (isRich
+        ? [
+            { x: 0.00, y: 0.22, z: 0.00, rx: 0.72, ry: 0.34, rz: 0.72 },
+            { x: 0.44, y: 0.02, z: 0.22, rx: 0.56, ry: 0.28, rz: 0.54 },
+            { x: -0.42, y: 0.04, z: 0.18, rx: 0.58, ry: 0.28, rz: 0.54 },
+            { x: -0.06, y: 0.00, z: -0.42, rx: 0.55, ry: 0.26, rz: 0.55 },
+            { x: 0.18, y: -0.08, z: 0.38, rx: 0.48, ry: 0.24, rz: 0.46 },
+          ]
+        : [
+            { x: 0.00, y: 0.14, z: 0.00, rx: 0.78, ry: 0.34, rz: 0.76 },
+            { x: 0.34, y: -0.02, z: 0.16, rx: 0.52, ry: 0.26, rz: 0.50 },
+            { x: -0.34, y: -0.02, z: -0.14, rx: 0.52, ry: 0.26, rz: 0.50 },
+          ])
+    : rosetteMode
+      ? (isRich
+          ? [
+              { x: 0.00, y: 0.16, z: 0.00, rx: 0.68, ry: 0.54, rz: 0.68 },
+              { x: 0.38, y: 0.00, z: 0.18, rx: 0.50, ry: 0.42, rz: 0.48 },
+              { x: -0.36, y: 0.02, z: 0.20, rx: 0.48, ry: 0.40, rz: 0.48 },
+              { x: 0.04, y: 0.04, z: -0.38, rx: 0.50, ry: 0.42, rz: 0.46 },
+            ]
+          : [
+              { x: 0.00, y: 0.10, z: 0.00, rx: 0.68, ry: 0.46, rz: 0.68 },
+              { x: 0.32, y: -0.02, z: 0.12, rx: 0.46, ry: 0.34, rz: 0.46 },
+            ])
+      : (isRich
+          ? [
+              { x: 0.00, y: 0.28, z: 0.00, rx: 0.66, ry: 0.58, rz: 0.66 },
+              { x: 0.46, y: 0.04, z: 0.20, rx: 0.54, ry: 0.48, rz: 0.52 },
+              { x: -0.44, y: 0.08, z: 0.18, rx: 0.52, ry: 0.46, rz: 0.52 },
+              { x: 0.08, y: 0.02, z: -0.44, rx: 0.52, ry: 0.46, rz: 0.50 },
+              { x: -0.24, y: -0.14, z: 0.34, rx: 0.46, ry: 0.40, rz: 0.46 },
+              { x: 0.28, y: -0.16, z: -0.28, rx: 0.45, ry: 0.38, rz: 0.44 },
+            ]
+          : [
+              { x: 0.00, y: 0.22, z: 0.00, rx: 0.72, ry: 0.60, rz: 0.72 },
+              { x: 0.38, y: 0.00, z: 0.18, rx: 0.52, ry: 0.46, rz: 0.50 },
+              { x: -0.36, y: 0.02, z: -0.16, rx: 0.52, ry: 0.46, rz: 0.50 },
+            ]);
 
-  for (let c = 0; c < cards; c++) {
-    const frac = (c + 0.5) / cards;
-    const az = c * golden;
-    let polar;
-    if (rosetteMode) {
-      polar = 0.30 + frac * 1.05;
-    } else if (pineMode) {
-      polar = 0.42 + frac * 0.88;
-    } else {
-      polar = 0.22 + Math.pow(frac, 0.82) * 1.24;
-    }
+  const segU = isRich ? 18 : 12;
+  const segV = isRich ? 12 : 9;
+  const _macroN = new THREE.Vector3();
+  const _lobeN = new THREE.Vector3();
 
-    const dirX = Math.sin(polar) * Math.cos(az);
-    const dirY = Math.cos(polar);
-    const dirZ = Math.sin(polar) * Math.sin(az);
-    _vAxis.set(dirX, pineMode ? dirY * 0.45 + 0.18 : dirY * 0.85 + 0.24, dirZ).normalize();
-
-    _uAxis.crossVectors(_up, _vAxis);
-    if (_uAxis.lengthSq() < 1e-4) _uAxis.set(1, 0, 0);
-    _uAxis.normalize();
-
-    // Twist each branchlet card slightly around its growth axis so no cards align edge-on
-    const twist = ((c % 5) - 2) * 0.21;
-    const ct = Math.cos(twist);
-    const st = Math.sin(twist);
-    _nCard.crossVectors(_uAxis, _vAxis).normalize();
-    const uTwisted = _uAxis.clone().multiplyScalar(ct).addScaledVector(_nCard, st).normalize();
-    const nTwisted = _nCard.clone().multiplyScalar(ct).addScaledVector(_uAxis, -st).normalize();
-    if (nTwisted.y < 0) nTwisted.negate();
-
-    const anchorR = rosetteMode ? radius * 0.06 : radius * (pineMode ? 0.22 : 0.20);
-    const ax = dirX * anchorR;
-    const ay = (dirY * anchorR) * heightScale - (rosetteMode ? radius * 0.15 : 0);
-    const azPos = dirZ * anchorR;
-
-    const cW = cardSize * radius * (0.86 + ((c * 7) % 5) * 0.07);
-    const cH = cardSize * radius * (pineMode ? 0.82 : 0.96);
+  for (let li = 0; li < lobes.length; li++) {
+    const lb = lobes[li];
     const baseVert = pos.length / 3;
+    const phase = li * 2.17;
+    for (let iv = 0; iv <= segV; iv++) {
+      const tv = iv / segV;
+      const phi = tv * Math.PI;
+      const sinP = Math.sin(phi);
+      const cosP = Math.cos(phi);
+      for (let iu = 0; iu <= segU; iu++) {
+        const tu = iu / segU;
+        const theta = tu * Math.PI * 2;
+        const nx = sinP * Math.cos(theta);
+        const ny = cosP;
+        const nz = sinP * Math.sin(theta);
 
-    // 3x2 V-cambered vertex grid (2 quads = 4 tris/card) for 3D leaf-arch volume at half the triangle cost
-    for (let iv = 0; iv <= 1; iv++) {
-      const tv = iv; // 0 = twig base, 1 = outer leaf tip
-      const droop = tv * (pineMode ? 0.10 : 0.15) * radius;
-      for (let iu = 0; iu <= 2; iu++) {
-        const tu = iu / 2;
-        const su = (tu - 0.5) * cW;
-        const camber = (1.0 - (tu - 0.5) * (tu - 0.5) * 4.0) * 0.13 * radius;
-        _pt.set(ax, ay - droop, azPos)
-          .addScaledVector(uTwisted, su)
-          .addScaledVector(_vAxis, tv * cH)
-          .addScaledVector(nTwisted, camber);
+        // Smooth multi-harmonic painterly puff displacement (soft clumpy anime tufts, zero faceted corners)
+        const puff = 1.0
+          + 0.058 * Math.sin(theta * 3.0 + phase) * sinP
+          + 0.042 * Math.cos(phi * 3.0 - theta * 2.0 + phase * 0.7)
+          + 0.022 * Math.sin(theta * 5.0 - phi * 2.0 + phase * 1.3) * sinP;
+        const px = (lb.x + nx * lb.rx * puff) * radius;
+        const py = (lb.y + ny * lb.ry * puff) * radius * heightScale;
+        const pz = (lb.z + nz * lb.rz * puff) * radius;
+        pos.push(px, py, pz);
 
-        pos.push(_pt.x, _pt.y, _pt.z);
-        _sph.set(_pt.x, _pt.y + 0.18 * radius, _pt.z).normalize();
-        _sph.lerp(nTwisted, 0.24).normalize();
-        norm.push(_sph.x, _sph.y, _sph.z);
+        // forest-scene `aMacroCrown` technique: smooth outward spherical normal lifted slightly upward
+        // blended 30% with local lobe normal so each tuft reads fluffy while the whole crown unifies!
+        _macroN.set(px, py + 0.34 * radius * heightScale, pz).normalize();
+        _lobeN.set(nx, ny * 0.85 + 0.25, nz).normalize();
+        _macroN.lerp(_lobeN, 0.30).normalize();
+        norm.push(_macroN.x, _macroN.y, _macroN.z);
         uv.push(tu, tv);
       }
     }
-    for (let iu = 0; iu < 2; iu++) {
-      const a = baseVert + iu;
-      const b = a + 1;
-      const cVert = a + 4;
-      const d = a + 3;
-      idx.push(a, b, cVert, a, cVert, d);
+    const stride = segU + 1;
+    for (let iv = 0; iv < segV; iv++) {
+      for (let iu = 0; iu < segU; iu++) {
+        const a = baseVert + iv * stride + iu;
+        const b = a + 1;
+        const cVert = a + stride + 1;
+        const d = a + stride;
+        if (iv !== 0) idx.push(a, d, b);
+        if (iv !== segV - 1) idx.push(b, d, cVert);
+      }
     }
   }
 

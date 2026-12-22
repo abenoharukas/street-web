@@ -342,6 +342,21 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     (nl.includes('lantern') || nl.includes('chochin') || nl.includes('fugu_glow')) &&
     !nl.includes('chochin_core');
 
+  // Sample European fan-arc cobblestones in TRUE world meters (0.38 tile/m => ~1.3 m fan arcs, ~9-10 cm bricks)
+  // so 6 m pocket parks, 12 m vacant lots, and 300 m plazas ALL share crisp real-world brick proportions!
+  const isCobbleFan =
+    (nl === 'plaza_lawn' || nl === 'lot_pad' || nl === 'park_gravel_ground') &&
+    Boolean(material.map);
+  if (isCobbleFan) {
+    const cobbleTex = material.map;
+    const cobbleTint = material.color ? material.color.clone() : new THREE.Color(0xffffff);
+    material.colorNode = texture(cobbleTex, positionWorld.xz.mul(0.38)).rgb.mul(uniform(cobbleTint));
+    material.map = null;
+    material.normalMap = null;
+    material.roughnessMap = null;
+    material.roughness = 0.88;
+  }
+
   material.userData.animeHooked = true;
   material.userData.animeKind = kind;
   material.userData.animeWetGround = isWetGround;
@@ -435,22 +450,28 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
       const smoothArchBase = (!isCel && !isFoliage && !isGround && !isLuminous)
         ? mix(rawBase, vec3(baseLuma).mul(mix(vec3(1.0), rawBase.div(max(baseLuma, 0.05)), 1.06)), 0.78)
         : rawBase;
-      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.48 : (isFoliage ? 1.50 : 1.42))).toVar();
+      // Keep buildings bright & punchy while keeping foliage & grass natural and earthy (never neon!)
+      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.48 : (isFoliage ? 0.86 : 1.42))).toVar();
 
-      // Studio Ghibli / Shinkai 3-Tone Painted Leaf & Lawn Clusters (ONLY on foliage/grass, NEVER on building walls!)
+      // Volumetric Anime Clump Foliage Shading (`一团一团`, inspired by forest-scene/src/toon.js):
+      // Smoothly shaded rounded puffs with deep teal-emerald shadow pockets, rich midtone body,
+      // warm sunlit chartreuse/amber crown cap, and soft backlit silhouette rim.
       if (isFoliage) {
-        const leafAa = float(1.0).sub(smoothstep(0.22, 0.85, wuvFw));
-        If(leafAa.greaterThan(0.001), () => {
-          const leafDab = mix(
-            0.48,
-            animeFbm3(wuv.mul(1.45).add(vec2(positionWorld.y.mul(0.65), 2.3))),
-            leafAa,
-          );
-          const dabHi = smoothstep(0.51, 0.57, leafDab);
-          const dabLo = float(1.0).sub(smoothstep(0.37, 0.43, leafDab));
-          albedo.assign(mix(albedo, albedo.mul(vec3(1.28, 1.34, 0.80)).add(vec3(0.02, 0.04, 0.0)), dabHi.mul(0.58)));
-          albedo.assign(mix(albedo, albedo.mul(vec3(0.56, 0.74, 0.98)), dabLo.mul(0.48)));
-        });
+        const clumpN = normalize(geomN.add(vec3(0.0, 0.28, 0.0)));
+        const crownLit = clamp(dot(clumpN, toKeyTop).mul(0.58).add(0.42).add(clumpN.y.mul(0.14)), 0.0, 1.0);
+        const leafDab = animeFbm3(positionWorld.xz.mul(1.15).add(vec2(positionWorld.y.mul(0.95), 2.3)));
+        const clumpVal = clamp(crownLit.add(leafDab.sub(0.48).mul(0.22)), 0.0, 1.0);
+        const cBand1 = smoothstep(0.24, 0.36, clumpVal);
+        const cBand2 = smoothstep(0.56, 0.70, clumpVal);
+        // Calibrated to forest-scene/src/toon.js: cool muted teal-green shadows,
+        // calm earthy midtone, soft warm olive-sage sunlit crown (zero neon green boost!)
+        const colDeep = albedo.mul(vec3(0.42, 0.56, 0.58));
+        const colMid = albedo.mul(vec3(0.88, 0.94, 0.86));
+        const colTop = albedo.mul(vec3(1.12, 1.08, 0.82));
+        const clumpCol = mix(mix(colDeep, colMid, cBand1), colTop, cBand2);
+        const fres = float(1.0).sub(clamp(abs(dot(clumpN, viewDir)), 0.0, 1.0));
+        const rimGlow = pow(fres, 2.6).mul(max(clumpN.y, 0.0)).mul(0.18);
+        albedo.assign(mix(clumpCol, colTop.mul(1.04), rimGlow));
       }
 
       const hemi = clamp(geomN.y.mul(0.5).add(0.5), 0.0, 1.0);

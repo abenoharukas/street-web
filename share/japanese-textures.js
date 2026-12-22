@@ -3793,3 +3793,140 @@ export function createElectricMeterTexture() {
 }
 
 
+
+/**
+ * Seamless 512x512 fine-scale European concentric fan-arc cobblestone (Bogenpflaster / 欧式细碎扇形石砖).
+ * Sampled in world meters (0.38 tile/m => 2.63 m/tile => ~1.3 m fan arc, ~9-10 cm real cobbles).
+ * Uses clean staggered shingle arcs with zero jagged seam cuts.
+ */
+export function createCobbleFanPBR({ repeatX = 1, repeatY = 1 } = {}) {
+  const S = 512;
+  const hField = new Float32Array(S * S);
+  const rField = new Float32Array(S * S);
+  const canvas = makeCanvas(S, S);
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  const data = img.data;
+
+  // 2x2 staggered overlapping fans spanning S = 512px (~2.63 m world width)
+  const cols = 2;
+  const rows = 4;
+  const colW = S / cols; // 256px (~1.31 m)
+  const rowH = S / rows; // 128px (~0.66 m)
+  const fanR = colW * 0.68; // generous arch overlap so no empty triangles or sharp cuts
+  const ringStep = 14.5; // ~7.5-9.5 cm stone ring thickness at world scale
+  const targetBrickW = 15.5;
+  const mortar = 1.8;
+
+  const palette = [
+    [192, 184, 168], // warm limestone
+    [179, 172, 157], // aged cream stone
+    [164, 157, 146], // weathered grey-beige
+    [149, 145, 139], // cool slate granite
+    [186, 173, 154], // muted sandstone
+    [170, 159, 147], // dusty taupe porphyry
+    [154, 148, 140], // charcoal-warm basalt
+  ];
+
+  // Build wrapped fan centers with wide margin so edges tile 100% seamlessly
+  const fanCenters = [];
+  for (let r = -2; r <= rows + 2; r++) {
+    const offset = (r & 1) ? colW * 0.5 : 0;
+    for (let c = -2; c <= cols + 2; c++) {
+      // Deterministic wrapped id so wrapped copies have identical brick colors
+      const wr = ((r % rows) + rows) % rows;
+      const wc = ((c % cols) + cols) % cols;
+      fanCenters.push({
+        cx: c * colW + offset,
+        cy: r * rowH,
+        id: (wr * 17 + wc * 37) & 0xffff,
+      });
+    }
+  }
+
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      // Clean shingle overlap: pick the topmost fan (largest cy) covering (x, y)
+      let hit = null;
+      let bestCy = -1e9;
+      for (let i = 0; i < fanCenters.length; i++) {
+        const f = fanCenters[i];
+        const dx = x - f.cx;
+        const dy = y - f.cy;
+        if (dy > 0.5 || dy < -fanR) continue;
+        const dist = Math.hypot(dx, dy);
+        if (dist > fanR) continue;
+        if (f.cy > bestCy) {
+          bestCy = f.cy;
+          hit = { f, dx, dy, dist };
+        }
+      }
+
+      const idx = y * S + x;
+      const p4 = idx * 4;
+      const fine = (hash2(x, y, 701) - 0.5) * 9;
+
+      if (!hit) {
+        data[p4] = 92;
+        data[p4 + 1] = 88;
+        data[p4 + 2] = 82;
+        data[p4 + 3] = 255;
+        hField[idx] = 0.14;
+        rField[idx] = 0.96;
+        continue;
+      }
+
+      const { f, dx, dy, dist } = hit;
+      const ringIdx = Math.floor(dist / ringStep);
+      const rLocal = dist - ringIdx * ringStep;
+
+      // Keep stones squarish around every concentric ring
+      const angle = Math.atan2(dx, -dy);
+      const ringMidR = Math.max(ringStep * 0.55, (ringIdx + 0.5) * ringStep);
+      const bricksInHalf = Math.max(2, Math.round((Math.PI * ringMidR) / targetBrickW));
+      const angStep = Math.PI / bricksInHalf;
+      const stagger = (ringIdx & 1) ? angStep * 0.5 : 0;
+      const aNorm = angle + Math.PI * 0.5 + stagger;
+      const brickIdx = Math.floor(aNorm / angStep);
+      const aLocal = (aNorm - brickIdx * angStep) * ringMidR;
+      const brickW = angStep * ringMidR;
+
+      const dRad = Math.min(rLocal, ringStep - rLocal);
+      const dTan = Math.min(aLocal, brickW - aLocal);
+      const dEdge = Math.min(dRad, dTan);
+
+      if (dEdge < mortar * 0.55) {
+        const mTone = 86 + (hash2(x >> 1, y >> 1, 733) - 0.5) * 12;
+        data[p4] = Math.round(mTone + 2);
+        data[p4 + 1] = Math.round(mTone - 1);
+        data[p4 + 2] = Math.round(mTone - 4);
+        data[p4 + 3] = 255;
+        hField[idx] = 0.12;
+        rField[idx] = 0.95;
+      } else {
+        const hSeed = hash2(ringIdx * 31 + brickIdx, f.id, 757);
+        const pal = palette[Math.floor(hSeed * palette.length) % palette.length];
+        const shade = (hash2(brickIdx, ringIdx + f.id * 7, 773) - 0.5) * 18;
+        const bevel = Math.min(1.0, (dEdge - mortar * 0.55) / 2.8);
+        const pillow = 0.89 + 0.11 * bevel;
+
+        data[p4] = Math.max(64, Math.min(232, Math.round((pal[0] + shade + fine) * pillow)));
+        data[p4 + 1] = Math.max(62, Math.min(226, Math.round((pal[1] + shade + fine) * pillow)));
+        data[p4 + 2] = Math.max(58, Math.min(218, Math.round((pal[2] + shade + fine * 0.9) * pillow)));
+        data[p4 + 3] = 255;
+        hField[idx] = 0.28 + 0.62 * bevel + fine * 0.004;
+        rField[idx] = Math.max(0.70, Math.min(0.92, 0.82 - bevel * 0.05 + (hSeed - 0.5) * 0.08));
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const map = finalizeTexture(canvas, { repeat: true, srgb: true });
+  const { normalMap, roughnessMap } = buildNormalAndRoughnessMaps(S, S, hField, rField, { strength: 1.35, repeat: true });
+  if (repeatX !== 1 || repeatY !== 1) {
+    map.repeat.set(repeatX, repeatY);
+    normalMap.repeat.set(repeatX, repeatY);
+    roughnessMap.repeat.set(repeatX, repeatY);
+  }
+  return { map, normalMap, roughnessMap };
+}
