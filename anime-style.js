@@ -988,9 +988,19 @@ export class AnimePostNode extends TempNode {
       const subs = top.children;
       for (let j = 0; j < subs.length; j++) {
         const sub = subs[j];
-        if (sub && sub.visible && sub.userData?.skipAnimeGBuf) {
+        if (!sub || !sub.visible) continue;
+        if (sub.userData?.skipAnimeGBuf) {
           sub.visible = false;
           hiddenSprawlRoots.push(sub);
+        } else if (sub.name === 'distant_town_sprawl') {
+          const grand = sub.children;
+          for (let k = 0; k < grand.length; k++) {
+            const gc = grand[k];
+            if (gc && gc.visible && gc.userData?.skipAnimeGBuf) {
+              gc.visible = false;
+              hiddenSprawlRoots.push(gc);
+            }
+          }
         }
       }
     }

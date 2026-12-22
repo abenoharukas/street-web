@@ -1273,6 +1273,38 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   };
 
   let lastShadowHour = -99;
+  const activeKeyDir = new THREE.Vector3(0.4, 0.7, 0.5);
+  let shadowAnchorX = 0;
+  let shadowAnchorY = 32;
+  let shadowAnchorZ = 285;
+
+  function syncShadowCameraToViewer() {
+    if (!camera) return false;
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    let nextX = 0;
+    let nextY = 32;
+    let nextZ = 285;
+    // Inside the core Shotengai / hero district, preserve the exact artistic hero shadow framing.
+    // Outside the core across the 48 km² city, snap in 64 m steps around the viewer so upgraded 3D buildings always cast shadows!
+    if (Math.abs(cx) > 250 || cz < -40 || cz > 540) {
+      nextX = Math.round(cx / 64) * 64;
+      nextZ = Math.round(cz / 64) * 64;
+      nextY = Math.max(0, Math.min(220, Math.round(camera.position.y * 0.35)));
+    }
+    if (nextX === shadowAnchorX && nextZ === shadowAnchorZ && Math.abs(nextY - shadowAnchorY) < 24) {
+      return false;
+    }
+    shadowAnchorX = nextX;
+    shadowAnchorY = nextY;
+    shadowAnchorZ = nextZ;
+    sunLight.target.position.set(shadowAnchorX, shadowAnchorY, shadowAnchorZ);
+    sunLight.position.copy(activeKeyDir).multiplyScalar(1800).add(sunLight.target.position);
+    sunLight.updateMatrixWorld();
+    sunLight.target.updateMatrixWorld();
+    sunLight.shadow.needsUpdate = true;
+    return true;
+  }
 
 
   function applyAtmosphere({ forceEnv = false, interactive = false, deferShadow = false } = {}) {
@@ -1433,7 +1465,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
     // Directional Sun / Blue-Hour Sky Key / Crisp Moonlight — punchy golden-hour bath at Sunset/Dawn
     if (sunElevDeg > -1.5) {
-      sunLight.position.copy(sunDir).multiplyScalar(1800);
+      activeKeyDir.copy(sunDir).normalize();
       sunLight.color.copy(kf.sunColor);
       const goldenBoost = 1.0 + goldenHourFactor * 0.65;
       sunLight.intensity = (1.25 + 3.85 * sunUpFactor) * goldenBoost * sunDamp;
@@ -1443,15 +1475,17 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         THREE.MathUtils.degToRad(90 - 25),
         THREE.MathUtils.degToRad(-112),
       );
-      sunLight.position.copy(twilightDir).multiplyScalar(1800);
+      activeKeyDir.copy(twilightDir).normalize();
       sunLight.color.setHex(0x7aaeff);
       sunLight.intensity = THREE.MathUtils.lerp(0.48 * moonUpFactor, 0.78, blueHourFactor) * sunDamp;
     } else {
       // Subtle cool moonlight rim so roofs & hills stay readable without washing out night contrast
-      sunLight.position.copy(moonDir).multiplyScalar(1800);
+      activeKeyDir.copy(moonDir).normalize();
       sunLight.color.setHex(0x8eb4eb);
       sunLight.intensity = 0.48 * moonUpFactor * sunDamp;
     }
+    sunLight.target.position.set(shadowAnchorX, shadowAnchorY, shadowAnchorZ);
+    sunLight.position.copy(activeKeyDir).multiplyScalar(1800).add(sunLight.target.position);
     sunLight.updateMatrixWorld();
     sunLight.target.updateMatrixWorld();
 
@@ -1672,7 +1706,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
     skyMaterial.uniforms.uNightT.value = nightFactor;
     if (animeUniforms) {
-      animeUniforms.uKeyDir.value.copy(sunLight.position).normalize();
+      animeUniforms.uKeyDir.value.copy(activeKeyDir);
       animeUniforms.uKeyColor.value.copy(sunLight.color);
       animeUniforms.uKeyIntensity.value = sunLight.intensity;
       animeUniforms.uSkySunDir.value.copy(skySunDir).normalize();
@@ -1718,6 +1752,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       state.hour = (state.hour + dt * 0.32 * state.speed) % 24;
       applyAtmosphere();
     }
+    syncShadowCameraToViewer();
     updateNearestLampLights(false);
 
     const cx = camera.position.x;

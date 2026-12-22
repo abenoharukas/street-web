@@ -100,6 +100,7 @@ import {
   buildMonthlyParkingLot,
   buildHilltopRadioTower,
   classifyPieceTier,
+  windowPaneBox,
 } from './japanese-buildings.js';
 import { buildPcgLayers } from './pcg-layers.js';
 import { createWalkSurfaceIndex, registerWorldSurface } from './walk-surfaces.js';
@@ -677,13 +678,18 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     0x46352a, // espresso dark brown (深咖棕)
     0x2a2e34, // dark slate black (炭黑)
     0xb7b4ad, // architectural concrete grey (水泥灰)
+    0x525c68, // steel blue-slate (青灰鋼色)
+    0x394452, // deep indigo-slate (紺青スレート)
+    0xa17762, // muted terracotta clay (弁柄土)
   ];
-  const mansionWalls = mansionPalette.map((hex, i) =>
-    stdPbr(
+  const mansionWalls = mansionPalette.map((hex, i) => {
+    const b = stdPbr(
       `mansion_wall_${i}`,
       createWallCladdingPBR({ baseHex: hex, style: 'concrete', seed: 1409 + i * 83 }),
-    ),
-  );
+    );
+    b._swatchColor = new THREE.Color(hex);
+    return b;
+  });
 
   // 3. True 3D Recessed Window Panes (Single-quad 3D Parallax Interior Mapping)
   const windowUnlit = std('window_unlit', {
@@ -2690,7 +2696,7 @@ function clampResidentialSpanAtZ(x0, x1, z, nsAvenueXs = [-600, -460, -182, 182,
   return [a, b];
 }
 
-function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
+function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, targetH = null) {
   let baseY = 0;
   let retainDepth = 0;
   let walkYL;
@@ -2729,7 +2735,7 @@ function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ) {
       rampDepth: Math.abs(cz - laneZ) > 1.0 ? 0.80 : 0,
     });
   }
-  buildRandomIkkodate(lot, mats, rnd, { lotW, lotD, tier });
+  buildRandomIkkodate(lot, mats, rnd, { lotW, lotD, tier, targetH });
 }
 
 /**
@@ -3526,7 +3532,7 @@ function populateIkkodateBlock(mats, rnd, {
                   lotD,
                   w: Math.max(8.0, lotW - 0.8),
                   d: Math.max(7.0, lotD - 0.9),
-                  h: storeys * 3.15,
+                  h: 3.55 + Math.max(3, storeys - 1) * 2.88 - 0.55,
                   yaw,
                   isMidRise: true,
                 });
@@ -3554,7 +3560,10 @@ function populateIkkodateBlock(mats, rnd, {
                   lazyCollector.set(key, rec);
                 }
                 const yaw = row.baseYaw - c.angle;
-                rec.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: c.z });
+                const is3F = rnd() < 0.14;
+                const proxyEaveH = is3F ? (7.9 + rnd() * 0.5) : (5.5 + rnd() * 0.5);
+                const targetH = is3F ? 9.5 : 7.3;
+                rec.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: c.z, targetH });
                 rec.proxies.push({
                   cx,
                   cz,
@@ -3562,7 +3571,7 @@ function populateIkkodateBlock(mats, rnd, {
                   lotD,
                   w: Math.max(6.0, lotW - 1.35),
                   d: Math.max(5.8, lotD - 1.65),
-                  h: 5.8 + rnd() * 2.6,
+                  h: proxyEaveH,
                   yaw,
                   isMidRise: false,
                 });
@@ -3638,7 +3647,10 @@ function populateIkkodateBlock(mats, rnd, {
                 lazyCollector.set(key, rec);
               }
               const yaw = -c.angle;
-              rec.items.push({ kind: 'ikkodate', cx: midX, cz: c.z, yaw, lotW, lotD, baseZ: c.z });
+              const is3F = rnd() < 0.14;
+              const proxyEaveH = is3F ? (7.9 + rnd() * 0.5) : (5.5 + rnd() * 0.5);
+              const targetH = is3F ? 9.5 : 7.3;
+              rec.items.push({ kind: 'ikkodate', cx: midX, cz: c.z, yaw, lotW, lotD, baseZ: c.z, targetH });
               rec.proxies.push({
                 cx: midX,
                 cz: c.z,
@@ -3646,7 +3658,7 @@ function populateIkkodateBlock(mats, rnd, {
                 lotD,
                 w: Math.max(6.0, lotW - 1.35),
                 d: Math.max(5.8, lotD - 1.65),
-                h: 5.8 + rnd() * 2.6,
+                h: proxyEaveH,
                 yaw,
                 isMidRise: false,
               });
@@ -3881,6 +3893,224 @@ function cloneMatsForLazyChunk(baseMats, chunkSeed = 1337) {
   return { tempMats, buckets };
 }
 
+// Exact 1:1 high-poly upgrade for stepped skyline towers & tall urban blocks:
+// Preserves the exact low-poly proxy position, footprint (w, d), stepped tiers, and height (targetH)
+// while adding real 3D parallax lit/unlit horizontal ribbon-window rooms (`windowLitList`),
+// illuminated 1F storefronts/lobbies & Japanese signage, setback parapets, and rooftop beacons.
+function placeDetailedSkylineTower(mats, rnd, h) {
+  if (insidePcgExclusionZone(h.cx, h.cz, Math.max(h.lotW || 20, h.lotD || 20) * 0.55)) return;
+  const baseY = terrainHeightAt(h.cx, h.cz);
+  const tiers = h.tiers || [];
+  if (!tiers.length) return;
+  const seedInt = Math.abs((h.seed || 1) | 0);
+  const tRnd = mulberry32(((seedInt * 2654435761) ^ 0x9e3779b9) >>> 0);
+  const totalH = h.targetH || tiers[tiers.length - 1]?.y1 || 24;
+  const preferOffice = totalH >= 28.0;
+  const fallbackWall = (seedInt % 3 === 0)
+    ? (mats.balconyWall ?? mats.concrete)
+    : (seedInt % 3 === 1 ? (mats.roofWhite ?? mats.concrete) : mats.concrete);
+  const trimBucket = (seedInt % 2 === 0) ? mats.darkMetal : mats.silverMetal;
+  const roofBucket = mats.roofConcrete ?? mats.concrete;
+
+  const resolveTierWallBucket = (col) => {
+    if (!col || !Array.isArray(mats.mansionWalls) || !mats.mansionWalls.length) return fallbackWall;
+    let best = fallbackWall;
+    let bestDist = Infinity;
+    const candidates = [
+      ...mats.mansionWalls,
+      ...(mats.concrete ? [mats.concrete] : []),
+      ...(mats.balconyWall ? [mats.balconyWall] : []),
+      ...(mats.roofWhite ? [mats.roofWhite] : []),
+    ];
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const b = candidates[ci];
+      const sc = b._swatchColor ?? b.material?.color;
+      if (!sc) continue;
+      const dr = col.r - sc.r;
+      const dg = col.g - sc.g;
+      const db = col.b - sc.b;
+      const d2 = dr * dr + dg * dg + db * db;
+      if (d2 < bestDist) {
+        bestDist = d2;
+        best = b;
+      }
+    }
+    return best;
+  };
+
+  const pickTowerRoomMat = (litProb, forceWarm = false) => {
+    if (tRnd() < litProb) {
+      if (forceWarm) {
+        return tRnd() < 0.72 ? (mats.windowLitWarm ?? mats.warmLamp) : (mats.windowLitModern ?? mats.warmLamp);
+      }
+      const r = tRnd();
+      if (preferOffice) {
+        return r < 0.40
+          ? (mats.windowLitOffice ?? mats.windowLitModern)
+          : (r < 0.74 ? (mats.windowLitModern ?? mats.windowLitWarm) : (mats.windowLitWarm ?? mats.warmLamp));
+      }
+      return r < 0.54
+        ? (mats.windowLitWarm ?? mats.warmLamp)
+        : (r < 0.84 ? (mats.windowLitModern ?? mats.windowLitWarm) : (mats.windowLitOffice ?? mats.windowLitWarm));
+    }
+    return preferOffice ? (mats.windowUnlitBlinds ?? mats.glassDark) : (mats.windowUnlit ?? mats.glassDark);
+  };
+
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const t = tiers[ti];
+    const wallBucket = resolveTierWallBucket(t.color ?? h.color);
+    const spanH = t.y1 - t.y0;
+    if (spanH <= 1.0 || t.w <= 2.0 || t.d <= 2.0) continue;
+    const lot = new LotContext(t.x, t.z, h.yaw, baseY);
+    const w = t.w;
+    const d = t.d;
+    const y0 = t.y0;
+    const y1 = t.y1;
+    const isGroundTier = y0 <= 0.5;
+    const pierS = Math.min(1.10, Math.max(0.52, Math.min(w, d) * 0.06));
+    const innerW = Math.max(1.6, w - pierS * 1.85);
+    const innerD = Math.max(1.6, d - pierS * 1.85);
+    const nColsX = Math.max(1, Math.min(8, Math.round(innerW / 4.8)));
+    const nColsZ = Math.max(1, Math.min(6, Math.round(innerD / 4.8)));
+    const bayW = innerW / nColsX;
+    const bayD = innerD / nColsZ;
+
+    // 1. Light-blocking interior structural core recessed behind the 3D window panes
+    lot.addBox(mats.darkMetal, Math.max(1.2, w - 0.52), spanH - 0.14, Math.max(1.2, d - 0.52), 0, y0 + spanH * 0.5, 0);
+
+    const emitRibbonBand = (bandMidY, bandH, litProb, floorIdx, forceWarm = false) => {
+      if (bandH < 0.55) return;
+      const cellYX = Math.round(Math.min(Math.max((bayW - 0.14) / bandH, 0.5), 3.6) * 10);
+      const cellYZ = Math.round(Math.min(Math.max((bayD - 0.14) / bandH, 0.5), 3.6) * 10);
+      const zFace = d * 0.5 - 0.15;
+      const xFace = w * 0.5 - 0.15;
+      for (let bx = 0; bx < nColsX; bx++) {
+        const lx = -innerW * 0.5 + (bx + 0.5) * bayW;
+        const paneW = Math.max(0.45, bayW - 0.14);
+        const cFront = (seedInt * 17 + floorIdx * 29 + bx * 13) & 127;
+        const cBack = (seedInt * 17 + floorIdx * 31 + bx * 19 + 41) & 127;
+        lot.add(pickTowerRoomMat(litProb, forceWarm), windowPaneBox(paneW, bandH, 0.036, cFront, cellYX), lx, bandMidY, zFace, 0, 0, 0);
+        lot.add(pickTowerRoomMat(litProb, forceWarm), windowPaneBox(paneW, bandH, 0.036, cBack, cellYX), lx, bandMidY, -zFace, 0, Math.PI, 0);
+      }
+      for (let bz = 0; bz < nColsZ; bz++) {
+        const lz = -innerD * 0.5 + (bz + 0.5) * bayD;
+        const paneD = Math.max(0.45, bayD - 0.14);
+        const cRight = (seedInt * 23 + floorIdx * 37 + bz * 17 + 11) & 127;
+        const cLeft = (seedInt * 23 + floorIdx * 43 + bz * 23 + 67) & 127;
+        lot.add(pickTowerRoomMat(litProb, forceWarm), windowPaneBox(paneD, bandH, 0.036, cRight, cellYZ), xFace, bandMidY, lz, 0, Math.PI * 0.5, 0);
+        lot.add(pickTowerRoomMat(litProb, forceWarm), windowPaneBox(paneD, bandH, 0.036, cLeft, cellYZ), -xFace, bandMidY, lz, 0, -Math.PI * 0.5, 0);
+      }
+    };
+
+    // 2. Ground-floor illuminated storefronts, lobby glazing, glowing canopy soffit & commercial signage
+    const floorH = 3.32;
+    const spandrelH = 1.18;
+    let curBandBot = y0 + 0.72;
+    if (isGroundTier && spanH >= 4.8) {
+      const lobbyH = Math.min(4.1, spanH * 0.38);
+      lot.addBox(mats.concrete, w + 0.16, 0.42, d + 0.16, 0, y0 + 0.21, 0);
+      const gfPaneH = Math.max(1.4, lobbyH - 1.05);
+      const gfMidY = y0 + 0.42 + gfPaneH * 0.5;
+      emitRibbonBand(gfMidY, gfPaneH, 0.88, 0, true);
+      // Transfer spandrel above 1F lobby/retail
+      lot.addBox(wallBucket, w + 0.08, 0.88, d + 0.08, 0, y0 + lobbyH, 0);
+      // Entrance canopy with warm glowing recessed soffit light
+      const canopyW = Math.min(w * 0.48, 12.0);
+      lot.addBox(mats.darkMetal, canopyW, 0.20, 1.75, 0, y0 + lobbyH - 0.12, d * 0.5 + 0.70);
+      lot.addBox(mats.silverMetal, canopyW + 0.18, 0.07, 1.85, 0, y0 + lobbyH, d * 0.5 + 0.70);
+      lot.addBox(mats.coveWarm ?? mats.warmLamp, Math.max(1.2, canopyW - 0.5), 0.08, 1.15, 0, y0 + lobbyH - 0.23, d * 0.5 + 0.68);
+      // Illuminated 1F Japanese storefront fascia signboards & vertical sleeve sign
+      if (Array.isArray(mats.fasciasAll) && mats.fasciasAll.length > 0 && tRnd() < 0.76) {
+        const fasciaBucket = mats.fasciasAll[(seedInt + ti) % mats.fasciasAll.length];
+        const signW = Math.min(innerW * 0.72, 9.6);
+        lot.addBox(fasciaBucket, signW, 0.74, 0.14, 0, y0 + lobbyH + 0.02, d * 0.5 + 0.08);
+        if (tRnd() < 0.55) {
+          lot.addBox(mats.fasciasAll[(seedInt + 5) % mats.fasciasAll.length], signW * 0.85, 0.72, 0.14, 0, y0 + lobbyH + 0.02, -d * 0.5 - 0.08);
+        }
+      }
+      if (Array.isArray(mats.sleeveSigns) && mats.sleeveSigns.length > 0 && totalH <= 46.0 && tRnd() < 0.52) {
+        addSleeveSign(lot, mats, seedInt % mats.sleeveSigns.length, {
+          x: w * 0.5 - 0.25,
+          y: Math.min(spanH - 2.2, y0 + lobbyH + 3.4),
+          z: d * 0.5 + 0.42,
+        });
+      }
+      curBandBot = y0 + lobbyH + 0.44;
+    } else {
+      lot.addBox(wallBucket, w, 0.72, d, 0, y0 + 0.36, 0);
+    }
+
+    // 3. Upper-storey horizontal ribbon window bands + spandrel slabs (coherent night occupancy ~60%!)
+    let fIdx = 1;
+    while (curBandBot + 1.45 < y1 - 0.45) {
+      const nextSpandrelMid = curBandBot + (floorH - spandrelH) + spandrelH * 0.5;
+      const hasNextSpandrel = nextSpandrelMid + spandrelH * 0.5 < y1 - 0.55;
+      const bandTop = hasNextSpandrel ? (nextSpandrelMid - spandrelH * 0.5) : (y1 - 0.38);
+      const bandH = bandTop - curBandBot;
+      const bandRoll = tRnd();
+      const floorLitProb = bandRoll < 0.28 ? 0.86 : (bandRoll < 0.78 ? 0.62 : 0.26);
+      emitRibbonBand(curBandBot + bandH * 0.5, bandH, floorLitProb, fIdx, false);
+      if (!hasNextSpandrel) break;
+      lot.addBox(wallBucket, w, spandrelH, d, 0, nextSpandrelMid, 0);
+      lot.addBox(mats.concrete, w + 0.16, 0.13, d + 0.16, 0, nextSpandrelMid - spandrelH * 0.5 - 0.04, 0);
+      curBandBot = nextSpandrelMid + spandrelH * 0.5;
+      fIdx += 1;
+    }
+
+    // 4. Corner structural piers & vertical window mullions around all 4 facades
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        lot.addBox(wallBucket, pierS, spanH, pierS, sx * (w * 0.5 - pierS * 0.46), y0 + spanH * 0.5, sz * (d * 0.5 - pierS * 0.46));
+      }
+    }
+    for (let cxIdx = 1; cxIdx < nColsX; cxIdx++) {
+      const mx = -innerW * 0.5 + cxIdx * bayW;
+      lot.addBox(trimBucket, 0.14, spanH, 0.16, mx, y0 + spanH * 0.5, d * 0.5 - 0.09);
+      lot.addBox(trimBucket, 0.14, spanH, 0.16, mx, y0 + spanH * 0.5, -d * 0.5 + 0.09);
+    }
+    for (let czIdx = 1; czIdx < nColsZ; czIdx++) {
+      const mz = -innerD * 0.5 + czIdx * bayD;
+      lot.addBox(trimBucket, 0.16, spanH, 0.14, w * 0.5 - 0.09, y0 + spanH * 0.5, mz);
+      lot.addBox(trimBucket, 0.16, spanH, 0.14, -w * 0.5 + 0.09, y0 + spanH * 0.5, mz);
+    }
+
+    // 5. Roof / setback slab + perimeter parapet + coping
+    lot.addBox(roofBucket, w - 0.08, 0.36, d - 0.08, 0, y1 - 0.18, 0);
+    const paraH = h.hasPenthouse === false ? 0.56 : 0.78;
+    lot.addBox(wallBucket, w, paraH, 0.30, 0, y1 + paraH * 0.5, d * 0.5 - 0.15);
+    lot.addBox(wallBucket, w, paraH, 0.30, 0, y1 + paraH * 0.5, -d * 0.5 + 0.15);
+    lot.addBox(wallBucket, 0.30, paraH, d, w * 0.5 - 0.15, y1 + paraH * 0.5, 0);
+    lot.addBox(wallBucket, 0.30, paraH, d, -w * 0.5 + 0.15, y1 + paraH * 0.5, 0);
+    lot.addBox(mats.darkMetal, w + 0.08, 0.08, 0.36, 0, y1 + paraH + 0.04, d * 0.5 - 0.15);
+    lot.addBox(mats.darkMetal, w + 0.08, 0.08, 0.36, 0, y1 + paraH + 0.04, -d * 0.5 + 0.15);
+
+    // 6. Rooftop mechanical penthouse + warm service light + aviation beacon on top tier (1:1 matched to proxy crown)
+    if (ti === tiers.length - 1 && w >= 7.5 && d >= 7.0) {
+      if (h.hasPenthouse !== false) {
+        const phW = Math.min(w * 0.40, 10.5);
+        const phD = Math.min(d * 0.36, 8.5);
+        const phH = Math.min(2.6, Math.max(1.8, spanH * 0.11));
+        lot.addBox(wallBucket, phW, phH, phD, -w * 0.10, y1 + phH * 0.5, -d * 0.08);
+        lot.addBox(mats.darkMetal, phW + 0.12, 0.12, phD + 0.12, -w * 0.10, y1 + phH + 0.06, -d * 0.08);
+        if (mats.windowLitWarm && tRnd() < 0.65) {
+          lot.addBox(mats.windowLitWarm, Math.min(2.2, phW * 0.45), 0.72, 0.08, -w * 0.10, y1 + phH * 0.55, -d * 0.08 + phD * 0.5 + 0.03);
+        }
+        lot.addBox(mats.acUnit, Math.min(3.0, w * 0.18), 1.15, Math.min(2.2, d * 0.16), w * 0.22, y1 + 0.58, d * 0.16);
+        if (y1 >= 36.0 && mats.towerBeacon) {
+          lot.addBox(mats.darkMetal, 0.15, 1.05, 0.15, -w * 0.10, y1 + phH + 0.58, -d * 0.08);
+          lot.addBox(mats.towerBeacon, 0.56, 0.56, 0.56, -w * 0.10, y1 + phH + 1.10, -d * 0.08);
+        }
+      } else {
+        lot.addBox(mats.acUnit, Math.min(2.6, w * 0.16), 0.78, Math.min(2.0, d * 0.15), w * 0.18, y1 + 0.39, d * 0.14);
+        if (y1 >= 36.0 && mats.towerBeacon) {
+          lot.addBox(mats.darkMetal, 0.15, 0.82, 0.15, 0, y1 + 0.41, 0);
+          lot.addBox(mats.towerBeacon, 0.54, 0.54, 0.54, 0, y1 + 0.95, 0);
+        }
+      }
+    }
+  }
+}
+
 function buildLazyDetailChunk(baseMats, entry) {
   const seed = entry.seed || 1337;
   const { tempMats, buckets } = cloneMatsForLazyChunk(baseMats, seed);
@@ -3888,7 +4118,9 @@ function buildLazyDetailChunk(baseMats, entry) {
   const items = entry.items || entry.houses || [];
   for (let i = 0; i < items.length; i++) {
     const h = items[i];
-    if (h.kind === 'mansion') {
+    if (h.kind === 'skyline_tower') {
+      placeDetailedSkylineTower(tempMats, chunkRnd, h);
+    } else if (h.kind === 'mansion') {
       placeTerracedMansion(
         tempMats,
         chunkRnd,
@@ -3919,7 +4151,7 @@ function buildLazyDetailChunk(baseMats, entry) {
     } else if (h.kind === 'lamp') {
       placeLazyAvenueLamp(tempMats, h);
     } else {
-      placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ);
+      placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.targetH ?? null);
     }
   }
   const detailGroup = new THREE.Group();
@@ -4073,14 +4305,14 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
   let activeDetailChunks = 0;
   const dynamicLodSectors = streetGroup.userData?.dynamicLodSectors;
   if (dynamicLodSectors && dynamicLodSectors.length) {
-    const DETAIL_ENTER_SQ = 175.0 * 175.0;
-    const DETAIL_EXIT_SQ = 195.0 * 195.0;
-    const SECTOR_EXPAND_SQ = 205.0 * 205.0;
-    const SECTOR_COLLAPSE_SQ = 225.0 * 225.0;
+    const DETAIL_ENTER_SQ = 195.0 * 195.0;
+    const DETAIL_EXIT_SQ = 225.0 * 225.0;
+    const SECTOR_EXPAND_SQ = 255.0 * 255.0;
+    const SECTOR_COLLAPSE_SQ = 295.0 * 295.0;
     const GBUF_PROXY_SQ = 240.0 * 240.0;
-    const MAX_LIVE_DETAIL_CHUNKS = 44;
-    const MAX_BUILDS_PER_FRAME = 3;
-    const BUILD_BUDGET_MS = 10.0;
+    const MAX_LIVE_DETAIL_CHUNKS = 52;
+    const MAX_BUILDS_PER_FRAME = 4;
+    const BUILD_BUDGET_MS = 12.0;
 
     const lodFrame = (streetGroup.userData._lodFrame = (streetGroup.userData._lodFrame || 0) + 1);
     let liveDetailSet = streetGroup.userData._liveDetailChunks;
@@ -4101,20 +4333,43 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
       }
     };
 
+    const collapseSector = (sector) => {
+      hideSectorSubChunks(sector);
+      sector.expanded = false;
+      if (sector.subProxiesBuilt && typeof sector.collapseSubProxies === 'function') {
+        const subs = sector.subChunks;
+        for (let j = 0; j < subs.length; j++) {
+          const sub = subs[j];
+          if (sub.detailGroup) {
+            disposeLazyDetailGroup(sub.detailGroup);
+            sub.detailGroup = null;
+            sub.showingDetail = false;
+            liveDetailSet.delete(sub);
+          }
+        }
+        sector.collapseSubProxies();
+        sector.subProxiesBuilt = false;
+      }
+    };
+
     for (let i = 0; i < dynamicLodSectors.length; i++) {
       const sector = dynamicLodSectors[i];
       if (sector.parentGroup && !sector.parentGroup.visible) {
         if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
-        if (sector.expanded) {
-          hideSectorSubChunks(sector);
-          sector.expanded = false;
-        }
+        if (sector.expanded) collapseSector(sector);
         continue;
       }
 
       if (!_cullFrustum.intersectsBox(sector.box3)) {
         if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
-        if (sector.expanded) hideSectorSubChunks(sector);
+        if (sector.expanded) {
+          const outDistSq = pointToBoxDistSq(ex, ey, ez, sector.box3);
+          if (outDistSq > SECTOR_COLLAPSE_SQ) {
+            collapseSector(sector);
+          } else {
+            hideSectorSubChunks(sector);
+          }
+        }
         continue;
       }
 
@@ -4125,7 +4380,13 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
           isOccludedByHeroBoxes(ex, ey, ez, sector.box3, secDistSq, occluderBoxes))
       ) {
         if (sector.coarseProxyGroup) sector.coarseProxyGroup.visible = false;
-        if (sector.expanded) hideSectorSubChunks(sector);
+        if (sector.expanded) {
+          if (secDistSq > SECTOR_COLLAPSE_SQ) {
+            collapseSector(sector);
+          } else {
+            hideSectorSubChunks(sector);
+          }
+        }
         continue;
       }
 
@@ -4135,8 +4396,7 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
 
       if (!wantExpanded) {
         if (sector.expanded) {
-          hideSectorSubChunks(sector);
-          sector.expanded = false;
+          collapseSector(sector);
         }
         if (sector.coarseProxyGroup) {
           sector.coarseProxyGroup.visible = true;
@@ -5343,6 +5603,7 @@ export function buildStreet(scene, {
       lazyResCollector,
       dynamicResidentialLod,
       farShaderOpts,
+      lampSpots,
     );
     plotFillers = res.plotFillers;
     dynamicLodSectors = res.dynamicLodSectors;
@@ -5364,6 +5625,7 @@ export function buildStreet(scene, {
           null,
           dynamicResidentialLod,
           farShaderOpts,
+          lampSpots,
         );
         plotFillers = res.plotFillers;
         dynamicLodSectors = res.dynamicLodSectors;
@@ -5437,6 +5699,7 @@ function buildLowPolyTownExpansion(
   lazyResCollector = null,
   enableDynamicLod = true,
   farShaderArg = null,
+  lampSpots = null,
 ) {
   const _expT0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const applyFarFacadeShader = typeof farShaderArg === 'function'
@@ -6017,6 +6280,9 @@ function buildLowPolyTownExpansion(
       const ry = it.ry || 0;
       const cos = ry === 0 ? 1 : Math.cos(ry);
       const sin = ry === 0 ? 0 : Math.sin(ry);
+      const rz = it.rz || 0;
+      const cosP = rz === 0 ? 1 : Math.cos(rz);
+      const sinP = rz === 0 ? 0 : Math.sin(rz);
 
       const vBase = i * vPer;
       const pBase = vBase * 3;
@@ -6039,8 +6305,10 @@ function buildLowPolyTownExpansion(
         const rawPx = srcPos[v3];
         const rawPy = srcPos[v3 + 1];
         const rawPz = srcPos[v3 + 2];
-        const lx = rawPx * sx;
-        const ly = rawPy * sy;
+        const sxLx = rawPx * sx;
+        const syLy = rawPy * sy;
+        const lx = rz === 0 ? sxLx : (sxLx * cosP - syLy * sinP);
+        const ly = rz === 0 ? syLy : (sxLx * sinP + syLy * cosP);
         const lz = rawPz * sz;
         const o3 = pBase + v3;
         outPos[o3] = tx + lx * cos + lz * sin;
@@ -6054,8 +6322,10 @@ function buildLowPolyTownExpansion(
         const sny = rawNy * invSy;
         const snz = rawNz * invSz;
         const invLen = 1 / Math.sqrt(snx * snx + sny * sny + snz * snz || 1);
-        const nx = snx * invLen;
-        const ny = sny * invLen;
+        const nx0 = snx * invLen;
+        const ny0 = sny * invLen;
+        const nx = rz === 0 ? nx0 : (nx0 * cosP - ny0 * sinP);
+        const ny = rz === 0 ? ny0 : (nx0 * sinP + ny0 * cosP);
         const nz = snz * invLen;
         outNorm[o3] = nx * cos + nz * sin;
         outNorm[o3 + 1] = ny;
@@ -6309,6 +6579,10 @@ function buildLowPolyTownExpansion(
     const subRnd = mulberry32((sub.seed ^ 0x5f3759df) >>> 0);
     for (let i = 0; i < sub.proxies.length; i++) {
       const b = sub.proxies[i];
+      if (b.kind === 'raw_body') {
+        rec.bodies.push(b.body);
+        continue;
+      }
       if (b.kind === 'lamp') {
         rec.lamps.push({ x: b.x, y: b.y, z: b.z, sx: b.sx, sy: b.sy, sz: b.sz, ry: 0 });
         continue;
@@ -6469,6 +6743,13 @@ function buildLowPolyTownExpansion(
     const box = new THREE.Box3();
     for (let i = 0; i < sub.proxies.length; i++) {
       const b = sub.proxies[i];
+      if (b.kind === 'raw_body') {
+        const rb = b.body;
+        const r = Math.max(rb.sx, rb.sz) * 0.65;
+        box.expandByPoint(new THREE.Vector3(rb.x - r, rb.y - rb.sy * 0.5 - 1.0, rb.z - r));
+        box.expandByPoint(new THREE.Vector3(rb.x + r, rb.y + rb.sy * 0.5 + 4.5, rb.z + r));
+        continue;
+      }
       if (b.kind === 'lamp') {
         box.expandByPoint(new THREE.Vector3(b.x - 1, b.y - 6, b.z - 1));
         box.expandByPoint(new THREE.Vector3(b.x + 1, b.y + 1, b.z + 1));
@@ -6886,7 +7167,7 @@ function buildLowPolyTownExpansion(
                   lotD,
                   w: Math.max(8.0, lotW - 0.8),
                   d: Math.max(7.0, lotD - 0.9),
-                  h: storeys * 3.15,
+                  h: 3.55 + Math.max(3, storeys - 1) * 2.88 - 0.55,
                   yaw,
                   isMidRise: true,
                   plotIdx: pIdx,
@@ -6895,11 +7176,12 @@ function buildLowPolyTownExpansion(
                 });
                 lastWasSpecial = true;
               } else {
-                const hPick = rnd();
-                const h = hPick < 0.20 ? (3.6 + rnd() * 1.1) : (hPick < 0.78 ? (5.8 + rnd() * 1.9) : (8.3 + rnd() * 2.2));
+                const is3F = rnd() < 0.18;
+                const h = is3F ? (7.9 + rnd() * 0.5) : (5.5 + rnd() * 0.5);
+                const targetH = is3F ? 9.5 : 7.3;
                 const yaw = baseYaw + (rnd() - 0.5) * 0.04;
                 if (enableDynamicLod) {
-                  sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: laneZ });
+                  sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: laneZ, targetH });
                 }
                 sub.proxies.push({
                   cx,
@@ -7028,6 +7310,29 @@ function buildLowPolyTownExpansion(
     return 1.0 - t * t * (3 - 2 * t);
   };
 
+  // Organic rural/suburban meandering domain warp for outer roads:
+  // Zero displacement & zero slope at the core perimeter (distOut === 0), smoothly ramping over 340 m
+  // into gentle multi-frequency curves (max lateral sway ~40 m over 420..1,100 m wavelengths; strictly bijective).
+  const ruralRoadWarp = (x, z) => {
+    const distOutX = x < coreXMin ? (coreXMin - x) : (x > coreXMax ? (x - coreXMax) : 0);
+    const distOutZ = z < coreZMin ? (coreZMin - z) : (z > coreZMax ? (z - coreZMax) : 0);
+    const distOut = Math.hypot(distOutX, distOutZ);
+    if (distOut <= 1e-4) return [0, 0];
+    const s = Math.min(1.0, distOut / 340.0);
+    const fade = s * s * (3 - 2 * s);
+    const dx = fade * (
+      24.0 * Math.sin(z * 0.0041 + x * 0.0011 + 0.6) +
+      13.5 * Math.cos(z * 0.0079 - x * 0.0023 + 1.9) +
+       6.5 * Math.sin(z * 0.0125 + 0.4)
+    );
+    const dz = fade * (
+      24.0 * Math.sin(x * 0.0038 - z * 0.0012 + 1.4) +
+      13.5 * Math.cos(x * 0.0074 + z * 0.0021 - 0.8) +
+       6.5 * Math.sin(x * 0.0118 + 2.1)
+    );
+    return [dx, dz];
+  };
+
   const nodeCoords = Array.from({ length: allXs.length }, () => new Array(allZs.length));
   for (let ix = 0; ix < allXs.length; ix++) {
     const xb = allXs[ix];
@@ -7089,7 +7394,8 @@ function buildLowPolyTownExpansion(
         }
       }
 
-      nodeCoords[ix][iz] = [px, pz];
+      const [wdx, wdz] = ruralRoadWarp(xb, zb);
+      nodeCoords[ix][iz] = [px + wdx, pz + wdz];
     }
   }
 
@@ -7130,7 +7436,7 @@ function buildLowPolyTownExpansion(
     }
   }
 
-  // 1. Connected arterial road network across the 48.34 km² basin
+  // 1. Connected curved rural/suburban road network across the 48.34 km² basin
   const isCoreInteriorH = (ix, iz) => (
     ix >= coreIxMin && ix < coreIxMax && iz >= coreIzMin && iz <= coreIzMax
   );
@@ -7144,6 +7450,113 @@ function buildLowPolyTownExpansion(
     coreNsSet.has(xVal) || xVal === 0 || (ix % 4 === 0)
   );
 
+  // Smooth Catmull-Rom point evaluator & polyline sampler through consecutive warped road nodes
+  const evalCatmullRomPt = (pPrev, p0, p1, pNext, t) => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return [
+      0.5 * (
+        (2 * p0[0]) +
+        (-pPrev[0] + p1[0]) * t +
+        (2 * pPrev[0] - 5 * p0[0] + 4 * p1[0] - pNext[0]) * t2 +
+        (-pPrev[0] + 3 * p0[0] - 3 * p1[0] + pNext[0]) * t3
+      ),
+      0.5 * (
+        (2 * p0[1]) +
+        (-pPrev[1] + p1[1]) * t +
+        (2 * pPrev[1] - 5 * p0[1] + 4 * p1[1] - pNext[1]) * t2 +
+        (-pPrev[1] + 3 * p0[1] - 3 * p1[1] + pNext[1]) * t3
+      ),
+    ];
+  };
+
+  // Exact curved edge evaluators matching 100% of emitted E-W and N-S arterial road polylines
+  const evalHEdge = (ix, iz, t) => {
+    const a = nodeCoords[ix][iz];
+    const b = nodeCoords[ix + 1][iz];
+    if ((ix === coreIxMin - 1 || ix === coreIxMax) && iz >= coreIzMin && iz <= coreIzMax) {
+      const s = t * t * (3 - 2 * t);
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * s];
+    }
+    const pPrev = ix > 0 ? nodeCoords[ix - 1][iz] : [2 * a[0] - b[0], 2 * a[1] - b[1]];
+    const pNext = ix + 2 < allXs.length ? nodeCoords[ix + 2][iz] : [2 * b[0] - a[0], 2 * b[1] - a[1]];
+    return evalCatmullRomPt(pPrev, a, b, pNext, t);
+  };
+
+  const evalVEdge = (ix, iz, t) => {
+    const a = nodeCoords[ix][iz];
+    const b = nodeCoords[ix][iz + 1];
+    if ((iz === coreIzMin - 1 || iz === coreIzMax) && ix >= coreIxMin && ix <= coreIxMax) {
+      const s = t * t * (3 - 2 * t);
+      return [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * t];
+    }
+    const pPrev = iz > 0 ? nodeCoords[ix][iz - 1] : [2 * a[0] - b[0], 2 * a[1] - b[1]];
+    const pNext = iz + 2 < allZs.length ? nodeCoords[ix][iz + 2] : [2 * b[0] - a[0], 2 * b[1] - a[1]];
+    return evalCatmullRomPt(pPrev, a, b, pNext, t);
+  };
+
+  // Spatial index of all outer curved arterial road segments so buildings & viaduct piers maintain 100% road clearance
+  const arterialSegGrid = new Map();
+  const registerArterialPolyline = (pts, roadW) => {
+    const halfW = roadW * 0.5;
+    const reach = halfW + 22.0;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const x0 = pts[k][0];
+      const z0 = pts[k][1];
+      const x1 = pts[k + 1][0];
+      const z1 = pts[k + 1][1];
+      const seg = { x0, z0, x1, z1, halfW };
+      const gx0 = Math.floor((Math.min(x0, x1) - reach) / 80);
+      const gx1 = Math.floor((Math.max(x0, x1) + reach) / 80);
+      const gz0 = Math.floor((Math.min(z0, z1) - reach) / 80);
+      const gz1 = Math.floor((Math.max(z0, z1) + reach) / 80);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const key = `${gx},${gz}`;
+          let arr = arterialSegGrid.get(key);
+          if (!arr) {
+            arr = [];
+            arterialSegGrid.set(key, arr);
+          }
+          arr.push(seg);
+        }
+      }
+    }
+  };
+  const distToRoadSeg = (px, pz, seg) => {
+    const dx = seg.x1 - seg.x0;
+    const dz = seg.z1 - seg.z0;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 1e-4 ? Math.max(0, Math.min(1, ((px - seg.x0) * dx + (pz - seg.z0) * dz) / l2)) : 0;
+    return Math.hypot(px - (seg.x0 + t * dx), pz - (seg.z0 + t * dz));
+  };
+  const hitsArterialRoad = (cx, cz, bw, bd, yaw, extraPad = 0.6) => {
+    const near = arterialSegGrid.get(`${Math.floor(cx / 80)},${Math.floor(cz / 80)}`);
+    if (!near) return false;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const hw = bw * 0.5;
+    const hd = bd * 0.5;
+    const pts = [
+      [cx, cz],
+      [cx - hw * cos - hd * sin, cz + hw * sin - hd * cos],
+      [cx + hw * cos - hd * sin, cz - hw * sin - hd * cos],
+      [cx + hw * cos + hd * sin, cz - hw * sin + hd * cos],
+      [cx - hw * cos + hd * sin, cz + hw * sin + hd * cos],
+      [cx - hw * cos, cz + hw * sin],
+      [cx + hw * cos, cz - hw * sin],
+    ];
+    for (let pi = 0; pi < pts.length; pi++) {
+      const px = pts[pi][0];
+      const pz = pts[pi][1];
+      for (let si = 0; si < near.length; si++) {
+        const seg = near[si];
+        if (distToRoadSeg(px, pz, seg) < seg.halfW + extraPad) return true;
+      }
+    }
+    return false;
+  };
+
   for (let iz = 0; iz < allZs.length; iz++) {
     const roadW = isMajorEwLine(allZs[iz], iz) ? 12.6 : 10.4;
     for (let ix = 0; ix < nCellsX; ix++) {
@@ -7151,19 +7564,11 @@ function buildLowPolyTownExpansion(
       const hasS = iz < nCellsZ && cellActive[ix][iz] === 1;
       const hasN = iz > 0 && cellActive[ix][iz - 1] === 1;
       if (!hasS && !hasN) continue;
-      const a = nodeCoords[ix][iz];
-      const b = nodeCoords[ix + 1][iz];
-      if ((ix === coreIxMin - 1 || ix === coreIxMax) && iz >= coreIzMin && iz <= coreIzMax) {
-        const pts = [];
-        for (let k = 0; k <= 6; k++) {
-          const t = k / 6;
-          const s = t * t * (3 - 2 * t);
-          pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * s]);
-        }
-        pushRoadPolyline(pts, roadW, 0.24);
-      } else {
-        pushRoadStrip(a[0], a[1], b[0], b[1], roadW, 0.24);
-      }
+      const segs = ((ix === coreIxMin - 1 || ix === coreIxMax) && iz >= coreIzMin && iz <= coreIzMax) ? 6 : 4;
+      const pts = [];
+      for (let k = 0; k <= segs; k++) pts.push(evalHEdge(ix, iz, k / segs));
+      pushRoadPolyline(pts, roadW, 0.24);
+      registerArterialPolyline(pts, roadW);
     }
   }
 
@@ -7174,19 +7579,11 @@ function buildLowPolyTownExpansion(
       const hasE = ix < nCellsX && cellActive[ix][iz] === 1;
       const hasW = ix > 0 && cellActive[ix - 1][iz] === 1;
       if (!hasE && !hasW) continue;
-      const a = nodeCoords[ix][iz];
-      const b = nodeCoords[ix][iz + 1];
-      if ((iz === coreIzMin - 1 || iz === coreIzMax) && ix >= coreIxMin && ix <= coreIxMax) {
-        const pts = [];
-        for (let k = 0; k <= 6; k++) {
-          const t = k / 6;
-          const s = t * t * (3 - 2 * t);
-          pts.push([a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * t]);
-        }
-        pushRoadPolyline(pts, roadW, 0.215);
-      } else {
-        pushRoadStrip(a[0], a[1], b[0], b[1], roadW, 0.215);
-      }
+      const segs = ((iz === coreIzMin - 1 || iz === coreIzMax) && ix >= coreIxMin && ix <= coreIxMax) ? 6 : 4;
+      const pts = [];
+      for (let k = 0; k <= segs; k++) pts.push(evalVEdge(ix, iz, k / segs));
+      pushRoadPolyline(pts, roadW, 0.215);
+      registerArterialPolyline(pts, roadW);
     }
   }
 
@@ -7209,24 +7606,77 @@ function buildLowPolyTownExpansion(
       halfClear: outerAbs + 5.8,
     };
   });
-  const hitsRailCorridor = (z, halfDepth = 0) => {
+
+  // C2-continuous large-radius S-curve railway centerline outside the core station box:
+  // Gentle northward basin bias (-85 m) keeps the S-curve clear of the steep southern mountain ridge
+  // while sweeping ~560 m peak-to-peak (S_AMP = 280 m, λ = 4,600 m, R_min ~ 1,910 m) with 0 offset/slope at fromX/toX!
+  const RAIL_S_AMP = 280.0;
+  const RAIL_S_NORTH_BIAS = -85.0;
+  const RAIL_S_WAVELEN = 4600.0;
+  const RAIL_S_K = (2 * Math.PI) / RAIL_S_WAVELEN;
+  const RAIL_S_RAMP = 560.0;
+  const evalRailCurve = (rc, x) => {
+    if (x >= rc.fromX && x <= rc.toX) {
+      return { z: rc.z, dzdx: 0, yaw: 0 };
+    }
+    const isEast = x > rc.toX;
+    const u = isEast ? (x - rc.toX) : (rc.fromX - x);
+    const s = Math.min(1.0, u / RAIL_S_RAMP);
+    const ramp = s * s * s * (s * (s * 6 - 15) + 10);
+    const dramp = s < 1.0 ? (30 * s * s * (s - 1) * (s - 1)) / RAIL_S_RAMP : 0.0;
+    const wave = Math.sin(RAIL_S_K * u);
+    const dwave = RAIL_S_K * Math.cos(RAIL_S_K * u);
+    const sign = isEast ? 1.0 : -1.0;
+    const z = rc.z + RAIL_S_NORTH_BIAS * ramp + sign * RAIL_S_AMP * ramp * wave;
+    const dzdx = (isEast ? 1.0 : -1.0) * RAIL_S_NORTH_BIAS * dramp + RAIL_S_AMP * (dramp * wave + ramp * dwave);
+    return { z, dzdx, yaw: -Math.atan(dzdx) };
+  };
+
+  // Smooth continuous 5-tap vertical railway grade (eliminates staircase steps across foothill terrain undulations)
+  const evalRailDeckY = (rc, x) => {
+    if (x >= rc.fromX && x <= rc.toX) {
+      return terrainHeightAt(x, rc.z) + rc.deckH;
+    }
+    const isEast = x > rc.toX;
+    const joinX = isEast ? rc.toX : rc.fromX;
+    const joinY = terrainHeightAt(joinX, rc.z) + rc.deckH;
+    const u = Math.abs(x - joinX);
+    const blend = Math.min(1.0, u / 260.0);
+    const smoothT = blend * blend * (3 - 2 * blend);
+    let sumG = 0;
+    const taps = [-160, -80, 0, 80, 160];
+    const wts = [0.12, 0.24, 0.28, 0.24, 0.12];
+    for (let k = 0; k < 5; k++) {
+      const sx = isEast ? Math.max(joinX, x + taps[k]) : Math.min(joinX, x + taps[k]);
+      const sz = evalRailCurve(rc, sx).z;
+      sumG += terrainHeightAt(sx, sz) * wts[k];
+    }
+    const localMinClear = terrainHeightAt(x, evalRailCurve(rc, x).z) + (rc.isElevated ? Math.max(5.8, rc.deckH - 1.6) : rc.deckH);
+    const targetY = Math.max(localMinClear, sumG + rc.deckH);
+    return joinY + (targetY - joinY) * smoothT;
+  };
+
+  const hitsRailCorridor = (x, z, halfDepth = 0) => {
     for (let i = 0; i < railCorridors.length; i++) {
-      if (Math.abs(z - railCorridors[i].z) < halfDepth + railCorridors[i].halfClear + 2.2) return true;
+      const rc = railCorridors[i];
+      const curve = evalRailCurve(rc, x);
+      const secantPad = Math.hypot(1, curve.dzdx);
+      if (Math.abs(z - curve.z) < (halfDepth + rc.halfClear + 2.6) * secantPad) return true;
     }
     return false;
   };
 
-  // 11 Transit-Oriented & Arterial Sub-Center Skyline Hubs (`駅前副都心`)
-  const railRefZ = railCorridors[0]?.z ?? 124;
+  // 11 Transit-Oriented & Arterial Sub-Center Skyline Hubs (`駅前副都心`) aligned with the S-curve railway
+  const railZAt = (x) => (railCorridors[0] ? evalRailCurve(railCorridors[0], x).z : 124);
   const SUB_CENTERS = [
     { x: -190, z: -2060, r: 540, peakH: 108 }, // North Central Basin CBD (behind The Stack!)
     { x: 360, z: -2480, r: 460, peakH: 90 },   // North-East CBD Twin Cluster
-    { x: -1740, z: railRefZ, r: 480, peakH: 96 }, // West Rail Terminal (`西副都心駅`)
-    { x: 1740, z: railRefZ, r: 480, peakH: 92 },  // East Rail Terminal (`東副都心駅`)
+    { x: -1740, z: railZAt(-1740), r: 480, peakH: 96 }, // West Rail Terminal (`西副都心駅`)
+    { x: 1740, z: railZAt(1740), r: 480, peakH: 92 },   // East Rail Terminal (`東副都心駅`)
     { x: -1640, z: -1620, r: 420, peakH: 80 }, // NW Arterial Hub
     { x: 1640, z: -1560, r: 420, peakH: 84 },  // NE Arterial Hub
-    { x: -3120, z: railRefZ, r: 420, peakH: 76 }, // Outer West Rail Terminal (`外苑西駅`)
-    { x: 3120, z: railRefZ, r: 420, peakH: 74 },  // Outer East Rail Terminal (`外苑東駅`)
+    { x: -3120, z: railZAt(-3120), r: 420, peakH: 76 }, // Outer West Rail Terminal (`外苑西駅`)
+    { x: 3120, z: railZAt(3120), r: 420, peakH: 74 },   // Outer East Rail Terminal (`外苑東駅`)
     { x: -150, z: -3420, r: 430, peakH: 74 },  // Far North Horizon Hub
     { x: -1340, z: 1380, r: 380, peakH: 60 },  // SW Foothill Hub
     { x: 1360, z: 1340, r: 380, peakH: 64 },   // SE Foothill Hub
@@ -7260,24 +7710,37 @@ function buildLowPolyTownExpansion(
     new THREE.Color(0x394452),
   ];
 
-  // 6x6 localized spatial tiles (~1.45 km x 1.30 km each) for tight O(36) frustum culling!
-  const TILE_GRID = 6;
+  // 10x10 localized spatial Far-Shell tiles (~890 m x 810 m each) with on-demand universal 3D detail LOD!
+  const TILE_GRID = 10;
   const farTiles = Array.from({ length: TILE_GRID * TILE_GRID }, () => makeRecords());
-  const farBeacons = [];
-  const nearBlockPads = makeRecords();
+  const farTileParcels = Array.from({ length: TILE_GRID * TILE_GRID }, () => []);
+  const farTileBoxes = Array.from({ length: TILE_GRID * TILE_GRID }, () => new THREE.Box3());
+  // Conformal terrain-snapped block ground apron mesh buffers (zero overlap onto curved roads!)
+  const conformalPadPos = [];
+  const conformalPadIdx = [];
   let nearDynamicBuildingCount = 0;
   let farShellParcelCount = 0;
   let virtualBuildingEquivalent = 0;
   let landmarkTowerCount = 0;
+  let outerLampSpotSeq = 0;
 
-  const farTileFor = (wx, wz) => {
-    const gx = Math.max(0, Math.min(TILE_GRID - 1, Math.floor(((wx + 4450) / 8900) * TILE_GRID)));
-    const gz = Math.max(0, Math.min(TILE_GRID - 1, Math.floor(((wz + 4450) / 8100) * TILE_GRID)));
-    return farTiles[gz * TILE_GRID + gx];
+  const maybePushOuterLampSpot = (lx, gy, lz) => {
+    if (!lampSpots) return;
+    outerLampSpotSeq += 1;
+    // Register every 2nd outer streetlamp into dynamic PointLight pool (~2,400 total spots across 48 km², <0.05 ms scan!)
+    if ((outerLampSpotSeq & 1) === 0) {
+      lampSpots.push({ x: lx, y: gy + 5.2, z: lz, groundY: gy + 0.22, radius: 19 });
+    }
   };
 
-  // Lean 2-to-3-box multi-part stepped skyscraper with roof color baked directly onto `+Y` top caps!
-  const pushSteppedSkylineTower = (tileRec, cx, cz, lotW, lotD, targetH, rotY, rGen) => {
+  const farTileIdxFor = (wx, wz) => {
+    const gx = Math.max(0, Math.min(TILE_GRID - 1, Math.floor(((wx + 4450) / 8900) * TILE_GRID)));
+    const gz = Math.max(0, Math.min(TILE_GRID - 1, Math.floor(((wz + 4450) / 8100) * TILE_GRID)));
+    return gz * TILE_GRID + gx;
+  };
+
+  // Lean 2-to-3-box multi-part stepped skyscraper with exact 1:1 SSOT descriptor (including per-tier wall color & per-tile beacon)!
+  const pushSteppedSkylineTower = (tileRec, tileParcels, cx, cz, lotW, lotD, targetH, rotY, rGen) => {
     const baseY = terrainHeightAt(cx, cz);
     const skirt = baseY > 0.25 ? 2.8 : 0.4;
     const seedFrac = 0.002 + rGen() * 0.995;
@@ -7287,16 +7750,21 @@ function buildLowPolyTownExpansion(
     const roofCol = roofPalette[1];
     const cos = Math.cos(rotY);
     const sin = Math.sin(rotY);
+    const proxyBodies = [];
+    const tiers = [];
 
     const podW = Math.max(14.0, lotW - 1.2);
     const podD = Math.max(12.0, lotD - 1.2);
     const podH = Math.min(targetH * 0.32, 11.0 + rGen() * 4.5);
-    tileRec.bodies.push({
+    const podBody = {
       x: cx, y: baseY + (podH - skirt) * 0.5, z: cz,
       sx: podW, sy: podH + skirt, sz: podD, ry: rotY,
       color: podCol, roofColor: roofPalette[3],
       v0: -skirt, v1: podH, bldgH: podH, facadeStyle: 4 + seedFrac,
-    });
+    };
+    tileRec.bodies.push(podBody);
+    proxyBodies.push(podBody);
+    tiers.push({ x: cx, z: cz, w: podW, d: podD, y0: 0, y1: podH, color: podCol });
 
     const shaftW = Math.max(11.0, podW * (0.70 + rGen() * 0.14));
     const shaftD = Math.max(10.0, podD * (0.70 + rGen() * 0.14));
@@ -7307,12 +7775,15 @@ function buildLowPolyTownExpansion(
     const midTop = hasUpperStep ? targetH * 0.68 : targetH;
     const midSpan = midTop - podH;
     if (midSpan > 3.5) {
-      tileRec.bodies.push({
+      const shaftBody = {
         x: sx1, y: baseY + podH + midSpan * 0.5, z: sz1,
         sx: shaftW, sy: midSpan, sz: shaftD, ry: rotY,
         color: shaftCol, roofColor: roofCol,
         v0: podH, v1: midTop, bldgH: targetH, facadeStyle: mainStyle,
-      });
+      };
+      tileRec.bodies.push(shaftBody);
+      proxyBodies.push(shaftBody);
+      tiers.push({ x: sx1, z: sz1, w: shaftW, d: shaftD, y0: podH, y1: midTop, color: shaftCol });
     }
 
     let topW = shaftW;
@@ -7326,23 +7797,62 @@ function buildLowPolyTownExpansion(
       topX = sx1 + stepOff * cos;
       topZ = sz1 - stepOff * sin;
       const upSpan = targetH - midTop;
-      tileRec.bodies.push({
+      const upBody = {
         x: topX, y: baseY + midTop + upSpan * 0.5, z: topZ,
         sx: topW, sy: upSpan, sz: topD, ry: rotY,
         color: shaftCol, roofColor: roofCol,
         v0: midTop, v1: targetH, bldgH: targetH, facadeStyle: mainStyle,
-      });
+      };
+      tileRec.bodies.push(upBody);
+      proxyBodies.push(upBody);
+      tiers.push({ x: topX, z: topZ, w: topW, d: topD, y0: midTop, y1: targetH, color: shaftCol });
     }
 
-    if (targetH >= 54.0) {
-      farBeacons.push({
-        x: topX,
-        y: baseY + targetH + 0.85,
-        z: topZ,
-        sx: 0.85,
-        sy: 0.85,
-        sz: 0.85,
+    let phH = 0;
+    let beaconX = topX;
+    let beaconZ = topZ;
+    if (topW >= 7.5 && topD >= 7.0) {
+      const topTier = tiers[tiers.length - 1];
+      const topSpan = Math.max(4.0, (topTier ? (topTier.y1 - topTier.y0) : targetH));
+      const phW = Math.min(topW * 0.40, 10.5);
+      const phD = Math.min(topD * 0.36, 8.5);
+      phH = Math.min(2.6, Math.max(1.8, topSpan * 0.11));
+      const phLocX = -topW * 0.10;
+      const phLocZ = -topD * 0.08;
+      beaconX = topX + phLocX * cos + phLocZ * sin;
+      beaconZ = topZ - phLocX * sin + phLocZ * cos;
+      const phBody = {
+        x: beaconX, y: baseY + targetH + phH * 0.5, z: beaconZ,
+        sx: phW, sy: phH, sz: phD, ry: rotY,
+        color: shaftCol, roofColor: roofCol,
+        noFacade: true,
+      };
+      tileRec.bodies.push(phBody);
+      proxyBodies.push(phBody);
+    }
+
+    let proxyBeacon = null;
+    if (targetH >= 36.0) {
+      proxyBeacon = {
+        kind: 'lamp',
+        x: beaconX,
+        y: baseY + targetH + phH + 0.95,
+        z: beaconZ,
+        sx: 0.78,
+        sy: 0.78,
+        sz: 0.78,
         ry: 0,
+      };
+      tileRec.lamps.push(proxyBeacon);
+    }
+
+    if (tileParcels) {
+      tileParcels.push({
+        kind: 'skyline_tower',
+        cx, cz, yaw: rotY, lotW: podW, lotD: podD, h: targetH,
+        tiers, proxyBodies, proxyBeacon,
+        color: shaftCol,
+        seed: landmarkTowerCount + 1,
       });
     }
     landmarkTowerCount += 1;
@@ -7354,6 +7864,367 @@ function buildLowPolyTownExpansion(
     (1 - u) * (1 - v) * p00[0] + u * (1 - v) * p10[0] + u * v * p11[0] + (1 - u) * v * p01[0],
     (1 - u) * (1 - v) * p00[1] + u * (1 - v) * p10[1] + u * v * p11[1] + (1 - u) * v * p01[1],
   ];
+
+  // Exact Coons transfinite curved block mapping: maps (u, v) in [0, 1]^2 smoothly onto the curved cell bounded by
+  // evalHEdge(ix, iz, u), evalHEdge(ix, iz+1, u), evalVEdge(ix, iz, v), and evalVEdge(ix+1, iz, v)!
+  const makeCellPointFn = (ix, iz, p00, p10, p11, p01) => (u, v) => {
+    const nPt = evalHEdge(ix, iz, u);
+    const sPt = evalHEdge(ix, iz + 1, u);
+    const wPt = evalVEdge(ix, iz, v);
+    const ePt = evalVEdge(ix + 1, iz, v);
+    const bl = bilerp(p00, p10, p11, p01, u, v);
+    return [
+      (1 - v) * nPt[0] + v * sPt[0] + (1 - u) * wPt[0] + u * ePt[0] - bl[0],
+      (1 - v) * nPt[1] + v * sPt[1] + (1 - u) * wPt[1] + u * ePt[1] - bl[1],
+    ];
+  };
+
+  // Terrain-conforming curved block ground apron (3x3 subdivided Coons patch inset strictly clear of road curbs)
+  const emitConformalBlockPad = (cellPt, spanX, spanZ) => {
+    const c00 = cellPt(0, 0);
+    const c10 = cellPt(1, 0);
+    const c01 = cellPt(0, 1);
+    const c11 = cellPt(1, 1);
+    const minEdgeX = Math.max(12.0, Math.min(spanX, Math.hypot(c10[0] - c00[0], c10[1] - c00[1]), Math.hypot(c11[0] - c01[0], c11[1] - c01[1])));
+    const minEdgeZ = Math.max(12.0, Math.min(spanZ, Math.hypot(c01[0] - c00[0], c01[1] - c00[1]), Math.hypot(c11[0] - c10[0], c11[1] - c10[1])));
+    const u0 = Math.min(0.36, 9.6 / minEdgeX);
+    const v0 = Math.min(0.36, 9.6 / minEdgeZ);
+    if (1 - 2 * u0 <= 0.08 || 1 - 2 * v0 <= 0.08) return;
+    const SUB = 3;
+    const gridIdx = new Int32Array((SUB + 1) * (SUB + 1));
+    const gridXZ = new Array((SUB + 1) * (SUB + 1));
+    const gridOnRoad = new Uint8Array((SUB + 1) * (SUB + 1));
+    for (let j = 0; j <= SUB; j++) {
+      const v = v0 + (j / SUB) * (1 - 2 * v0);
+      for (let i = 0; i <= SUB; i++) {
+        const u = u0 + (i / SUB) * (1 - 2 * u0);
+        const pt = cellPt(u, v);
+        const k = j * (SUB + 1) + i;
+        gridXZ[k] = pt;
+        gridIdx[k] = -1;
+        gridOnRoad[k] = hitsArterialRoad(pt[0], pt[1], 0, 0, 0, 0.25) ? 1 : 0;
+      }
+    }
+    const ensureVert = (k) => {
+      if (gridIdx[k] >= 0) return gridIdx[k];
+      const pt = gridXZ[k];
+      const vi = conformalPadPos.length / 3;
+      conformalPadPos.push(pt[0], terrainHeightAt(pt[0], pt[1]) + 0.05, pt[1]);
+      gridIdx[k] = vi;
+      return vi;
+    };
+    for (let j = 0; j < SUB; j++) {
+      for (let i = 0; i < SUB; i++) {
+        const k00 = j * (SUB + 1) + i;
+        const k10 = k00 + 1;
+        const k01 = k00 + (SUB + 1);
+        const k11 = k01 + 1;
+        if (gridOnRoad[k00] || gridOnRoad[k10] || gridOnRoad[k01] || gridOnRoad[k11]) continue;
+        const mx = (gridXZ[k00][0] + gridXZ[k11][0]) * 0.5;
+        const mz = (gridXZ[k00][1] + gridXZ[k11][1]) * 0.5;
+        if (hitsRailCorridor(mx, mz, 6.0) || hitsArterialRoad(mx, mz, 0, 0, 0, 0.25)) continue;
+        const i00 = ensureVert(k00);
+        const i10 = ensureVert(k10);
+        const i11 = ensureVert(k11);
+        const i01 = ensureVert(k01);
+        conformalPadIdx.push(i00, i01, i10, i10, i01, i11);
+      }
+    }
+  };
+
+  // Sample local point & exact tangent angle along a curved row `v = vRow` in Coons space
+  const sampleRowAt = (cellPt, u, vRow) => {
+    const pt = cellPt(u, vRow);
+    const du = 0.03;
+    const pA = cellPt(Math.max(0, u - du), vRow);
+    const pB = cellPt(Math.min(1, u + du), vRow);
+    return { x: pt[0], z: pt[1], angle: Math.atan2(pB[1] - pA[1], pB[0] - pA[0]) };
+  };
+
+  // Shared detailed Japanese neighborhood generator for Ring 1 (`<= 920 m`)
+  const populateDetailedCell = (cell, getSub, { emitLanes = false, countNearStats = false } = {}) => {
+    const { cellPt, spanX, spanZ, padU, padV, availZ, hubInfo, cellSeed } = cell;
+    const cellRnd = mulberry32(cellSeed);
+    let localSeq = ((cellSeed * 2654435761) >>> 0) % 1000000;
+
+    // Streetlamps along curved block shoulders
+    const shoulderV = Math.min(0.20, 6.6 / spanZ);
+    const shoulderU = Math.min(0.20, 6.6 / spanX);
+    const cornerU = Math.min(0.24, 10.5 / spanX);
+    const cornerV = Math.min(0.24, 10.5 / spanZ);
+    for (const [edgeV, armZ] of [[shoulderV, -0.92], [1 - shoulderV, 0.92]]) {
+      for (let li = 0; li < 2; li++) {
+        const t = cornerU + ((li + 0.5) / 2) * (1 - 2 * cornerU);
+        const sPt = sampleRowAt(cellPt, t, edgeV);
+        if (hitsRailCorridor(sPt.x, sPt.z, 1.5)) continue;
+        const gy = terrainHeightAt(sPt.x, sPt.z);
+        const sub = getSub(sPt.x, sPt.z);
+        sub.proxies.push({ kind: 'lamp', x: sPt.x, y: gy + 5.34, z: sPt.z, sx: 0.50, sy: 0.28, sz: 0.50 });
+        maybePushOuterLampSpot(sPt.x, gy, sPt.z);
+        if (enableDynamicLod) {
+          sub.items.push({ kind: 'lamp', x: sPt.x, y: gy, z: sPt.z, yaw: -sPt.angle, armX: 0, armZ });
+        }
+      }
+    }
+    for (const [edgeU, armX] of [[shoulderU, -0.92], [1 - shoulderU, 0.92]]) {
+      for (let li = 0; li < 2; li++) {
+        const t = cornerV + ((li + 0.5) / 2) * (1 - 2 * cornerV);
+        const lp = cellPt(edgeU, t);
+        if (hitsRailCorridor(lp[0], lp[1], 1.5)) continue;
+        const pA = cellPt(edgeU, Math.max(0, t - 0.04));
+        const pB = cellPt(edgeU, Math.min(1, t + 0.04));
+        const vYaw = Math.atan2(pB[0] - pA[0], pB[1] - pA[1]);
+        const gy = terrainHeightAt(lp[0], lp[1]);
+        const sub = getSub(lp[0], lp[1]);
+        sub.proxies.push({ kind: 'lamp', x: lp[0], y: gy + 5.34, z: lp[1], sx: 0.50, sy: 0.28, sz: 0.50 });
+        maybePushOuterLampSpot(lp[0], gy, lp[1]);
+        if (enableDynamicLod) {
+          sub.items.push({ kind: 'lamp', x: lp[0], y: gy, z: lp[1], yaw: vYaw, armX, armZ: 0 });
+        }
+      }
+    }
+
+    const strips = Math.max(1, Math.round(availZ / 28.5));
+    const stripDepth = availZ / strips;
+    const winLod = 2;
+    const sprawlReserved = Array.from({ length: strips }, () => ({ north: [], south: [] }));
+    const hubW = hubInfo ? hubInfo.weight : 0;
+
+    if (stripDepth >= 19.5 && strips >= 2) {
+      const parkD = Math.min(24.5, stripDepth - 5.4);
+      if (parkD >= 17.0) {
+        for (let s = 0; s < strips - 1; s++) {
+          const vSeam = padV + ((s + 1) / strips) * (1 - 2 * padV);
+          const sW = cellPt(padU, vSeam);
+          const sE = cellPt(1.0 - padU, vSeam);
+          const seamLen = Math.hypot(sE[0] - sW[0], sE[1] - sW[1]);
+          if (seamLen < 58) continue;
+          let cur = 18 + cellRnd() * 34;
+          while (cur + 24 < seamLen - 18) {
+            if (cellRnd() > 0.62) {
+              cur += 42 + cellRnd() * 28;
+              continue;
+            }
+            const parkW = Math.min(22.0 + cellRnd() * 6.0, seamLen - 18 - cur);
+            const tMid = (cur + parkW * 0.5) / seamLen;
+            const uMid = padU + (1 - 2 * padU) * tMid;
+            const sMid = sampleRowAt(cellPt, uMid, vSeam);
+            if (!hitsRailCorridor(sMid.x, sMid.z, Math.max(parkW, parkD) * 0.55) && !hitsArterialRoad(sMid.x, sMid.z, parkW, parkD, -sMid.angle)) {
+              const psub = getSub(sMid.x, sMid.z);
+              if (enableDynamicLod) {
+                psub.items.push({
+                  kind: 'park', cx: sMid.x, cz: sMid.z, yaw: -sMid.angle,
+                  lotW: parkW, lotD: parkD, baseZ: sMid.z, seed: localSeq++,
+                });
+              }
+              psub.proxies.push({
+                kind: 'park', cx: sMid.x, cz: sMid.z,
+                lotW: parkW, lotD: parkD, w: parkW, d: parkD, h: 12.5, yaw: -sMid.angle,
+              });
+              const t0 = Math.max(0, (cur - 0.7) / seamLen);
+              const t1 = Math.min(1, (cur + parkW + 0.7) / seamLen);
+              sprawlReserved[s].south.push({ t0, t1 });
+              sprawlReserved[s + 1].north.push({ t0, t1 });
+              cur += parkW + 62 + cellRnd() * 48;
+              continue;
+            }
+            cur += 28;
+          }
+        }
+      }
+    }
+
+    for (let s = 0; s < strips; s++) {
+      const vLane = padV + ((s + 0.5) / strips) * (1 - 2 * padV);
+      const hasDoubleRow = stripDepth >= 19.5;
+      if (hasDoubleRow && emitLanes) {
+        const lMid = cellPt(0.5, vLane);
+        if (!hitsRailCorridor(lMid[0], lMid[1], 4.0)) {
+          const lanePts = [];
+          for (let k = 0; k <= 4; k++) lanePts.push(cellPt(k / 4, vLane));
+          pushRoadPolyline(lanePts, 4.8, 0.20);
+        }
+      }
+
+      const lotD = hasDoubleRow ? Math.min(12.0, (stripDepth - 5.6) * 0.5) : Math.min(12.4, stripDepth - 1.4);
+      const rowSigns = hasDoubleRow ? [-1, 1] : [0];
+
+      for (const sideSign of rowSigns) {
+        const vRow = sideSign === 0 ? vLane : vLane + sideSign * ((2.65 + lotD * 0.5) / spanZ);
+        if (vRow <= 0.04 || vRow >= 0.96) continue;
+        const uRowPad = Math.min(0.30, Math.max(padU, (8.2 + lotD * 0.45) / spanX));
+        if (1 - 2 * uRowPad <= 0.06) continue;
+        const rW = cellPt(uRowPad, vRow);
+        const rE = cellPt(1.0 - uRowPad, vRow);
+        const rowLen = Math.hypot(rE[0] - rW[0], rE[1] - rW[1]);
+        if (rowLen < 7.2) continue;
+
+        const isNorthArterialRow = s === 0 && sideSign <= 0;
+        const isSouthArterialRow = s === strips - 1 && sideSign >= 0 && !isNorthArterialRow;
+        const isEwArterialRow = isNorthArterialRow || isSouthArterialRow;
+
+        const rowRes = sideSign > 0 ? sprawlReserved[s].south : (sideSign < 0 ? sprawlReserved[s].north : []);
+        let lx = 0;
+        let lastWasSpecial = false;
+        let lotIdx = 0;
+        while (lx < rowLen - 6.4) {
+          let nextResX = rowLen;
+          let nextResEnd = -1;
+          let jumped = false;
+          for (let ri = 0; ri < rowRes.length; ri++) {
+            const rx0 = rowRes[ri].t0 * rowLen;
+            const rx1 = rowRes[ri].t1 * rowLen;
+            if (lx >= rx0 - 0.4 && lx < rx1) {
+              lx = rx1 + 0.35;
+              lastWasSpecial = true;
+              jumped = true;
+              break;
+            }
+            if (rx0 > lx) {
+              nextResX = rx0 - 0.35;
+              nextResEnd = rx1;
+              break;
+            }
+          }
+          if (jumped) continue;
+          const rem = nextResX - lx;
+          if (rem < 6.4) {
+            if (nextResEnd > 0) {
+              lx = nextResEnd + 0.35;
+              lastWasSpecial = true;
+              continue;
+            }
+            break;
+          }
+          const isFirst = lotIdx === 0;
+          const isEstLast = lx + 12.6 >= rowLen - 6.4;
+          const mansionProb = hubW > 0.25 ? (0.14 + hubW * 0.28) : 0.022;
+          const wantMansion = !isEwArterialRow && !isFirst && !isEstLast && !lastWasSpecial && rem >= 14.5 && lotD >= 8.6 && cellRnd() < mansionProb;
+          const wantOpen = !isEwArterialRow && !isFirst && !isEstLast && !wantMansion && !lastWasSpecial && rem >= 9.2 && cellRnd() < 0.16;
+          const openKind = cellRnd() < 0.72 ? 'parking' : 'vacant';
+          const lotW = wantMansion
+            ? Math.min(15.2 + cellRnd() * 2.8, rem)
+            : wantOpen
+              ? Math.min((openKind === 'parking' && rem >= 14.0 && cellRnd() < 0.36 ? (13.4 + cellRnd() * 3.8) : (9.4 + cellRnd() * 3.8)), rem)
+              : (rem < 13.0 ? rem : Math.min(9.6 + cellRnd() * 3.0, rem));
+          const isLast = lx + lotW + 0.35 >= rowLen - 6.4;
+          const t = (lx + lotW * 0.5) / rowLen;
+          const uCur = uRowPad + (1 - 2 * uRowPad) * t;
+          const sCur = sampleRowAt(cellPt, uCur, vRow);
+          const cx = sCur.x;
+          const cz = sCur.z;
+          const rowAngle = sCur.angle;
+          const baseYaw = isNorthArterialRow
+            ? (Math.PI - rowAngle)
+            : isSouthArterialRow
+              ? (-rowAngle)
+              : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
+
+          if (!hitsRailCorridor(cx, cz, Math.max(lotW, lotD) * 0.5) && !hitsArterialRoad(cx, cz, lotW, lotD, baseYaw, 0.45)) {
+            const sub = getSub(cx, cz);
+            if (wantOpen && !isLast) {
+              if (enableDynamicLod) {
+                sub.items.push({
+                  kind: openKind, cx, cz, yaw: baseYaw,
+                  lotW, lotD, baseZ: cz, seed: localSeq++,
+                });
+              }
+              sub.proxies.push({
+                kind: openKind, cx, cz, lotW, lotD, w: lotW, d: lotD, h: 2.0, yaw: baseYaw,
+              });
+              lastWasSpecial = true;
+              lx += lotW + 0.35;
+              lotIdx += 1;
+              continue;
+            }
+
+            const isNsArterialLot = isFirst || isLast;
+            if (isEwArterialRow || isNsArterialLot) {
+              let yaw = baseYaw;
+              let bw = lotW;
+              let bd = lotD;
+              const shopSides = { front: true };
+              if (isEwArterialRow) {
+                if (isFirst) shopSides[isNorthArterialRow ? 'right' : 'left'] = true;
+                if (isLast) shopSides[isNorthArterialRow ? 'left' : 'right'] = true;
+              } else {
+                yaw = (isFirst ? -Math.PI * 0.5 : Math.PI * 0.5) - rowAngle;
+                bw = lotD;
+                bd = lotW;
+              }
+              const spec = pickOuterCommercialSpec(cellRnd, bw, bd, isEwArterialRow && isNsArterialLot);
+              const hubBoostStoreys = hubW > 0.30 && (spec.kind === 'mansion' || spec.kind === 'shotengai')
+                ? (spec.kind === 'mansion'
+                  ? Math.min(11, Math.max(spec.storeys || 4, Math.round(4 + hubW * 6)))
+                  : Math.min(4, Math.max(spec.storeys || 3, 3 + Math.round(hubW))))
+                : spec.storeys;
+              const isMidComm = spec.kind === 'mansion' || (hubBoostStoreys || 0) >= 4;
+              const finalH = spec.kind === 'mansion'
+                ? (3.55 + Math.max(3, (hubBoostStoreys || 4) - 1) * 2.88 - 0.55)
+                : spec.kind === 'shotengai'
+                  ? Math.max(4.8, 3.85 + Math.max(1, (hubBoostStoreys || 2) - 1) * 3.15 - (isMidComm ? 1.8 : 1.3))
+                  : Math.max(3.6, spec.h - 1.2);
+              const signSeed = localSeq++;
+              if (enableDynamicLod) {
+                sub.items.push({
+                  kind: spec.kind, cx, cz, yaw, lotW: bw, lotD: bd, baseZ: cz,
+                  storeys: hubBoostStoreys, twoStorey: spec.twoStorey, yokocho: spec.yokocho,
+                  seed: signSeed, shopSides,
+                });
+              }
+              sub.proxies.push({
+                cx, cz, lotW: bw, lotD: bd,
+                w: Math.max(5.8, bw - 0.55), d: Math.max(5.8, bd - 0.65), h: finalH, yaw,
+                isMidRise: isMidComm, farRing: false, winLod,
+                emitPad: false,
+                styleHint: spec.kind === 'mansion' ? 2 : 1,
+              });
+              if (countNearStats) nearDynamicBuildingCount += 1;
+              lastWasSpecial = spec.kind === 'mansion';
+            } else if (wantMansion) {
+              const baseStoreys = cellRnd() < 0.35 ? 4 : (5 + Math.floor(cellRnd() * 4));
+              const storeys = hubW > 0.30 ? Math.min(11, baseStoreys + Math.round(hubW * 4)) : baseStoreys;
+              const yaw = baseYaw + (cellRnd() - 0.5) * 0.035;
+              if (enableDynamicLod) {
+                sub.items.push({
+                  kind: 'mansion', cx, cz, yaw, lotW, lotD, baseZ: cz, storeys, seed: localSeq++,
+                });
+              }
+              sub.proxies.push({
+                cx, cz, lotW, lotD,
+                w: Math.max(8.0, lotW - 0.8), d: Math.max(7.0, lotD - 0.9),
+                h: 3.55 + Math.max(3, storeys - 1) * 2.88 - 0.55, yaw,
+                isMidRise: true, farRing: false, winLod,
+                emitPad: false,
+                styleHint: 2,
+              });
+              if (countNearStats) nearDynamicBuildingCount += 1;
+              lastWasSpecial = true;
+            } else {
+              const is3F = cellRnd() < 0.18;
+              const h = is3F ? (7.9 + cellRnd() * 0.5) : (5.5 + cellRnd() * 0.5);
+              const targetH = is3F ? 9.5 : 7.3;
+              const yaw = baseYaw + (cellRnd() - 0.5) * 0.035;
+              if (enableDynamicLod) {
+                sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: cz, targetH });
+              }
+              sub.proxies.push({
+                cx, cz, lotW, lotD,
+                w: Math.max(5.4, lotW - 1.35), d: Math.max(5.4, lotD - 1.65), h, yaw,
+                isMidRise: false, farRing: false, winLod,
+                emitPad: false,
+                styleHint: 0,
+              });
+              if (countNearStats) nearDynamicBuildingCount += 1;
+              lastWasSpecial = false;
+            }
+          }
+          lx += lotW + 0.35;
+          lotIdx += 1;
+        }
+      }
+    }
+  };
 
   const SECTOR_SUB_SPAN = 4;
   const sprawlSectorSubs = new Map();
@@ -7382,154 +8253,167 @@ function buildLowPolyTownExpansion(
     const eastMajor = isMajorNsLine(allXs[ix + 1], ix + 1);
     for (let iz = 0; iz < nCellsZ; iz++) {
       if (!cellActive[ix][iz]) continue;
-      const distNorm = cellDist[ix][iz];
       const p00 = nodeCoords[ix][iz];
       const p10 = nodeCoords[ix + 1][iz];
       const p11 = nodeCoords[ix + 1][iz + 1];
       const p01 = nodeCoords[ix][iz + 1];
-      const cellCx = (p00[0] + p10[0] + p11[0] + p01[0]) * 0.25;
-      const cellCz = (p00[1] + p10[1] + p11[1] + p01[1]) * 0.25;
+      const cellPt = makeCellPointFn(ix, iz, p00, p10, p11, p01);
+      const midPt = cellPt(0.5, 0.5);
+      const cellCx = midPt[0];
+      const cellCz = midPt[1];
       const spanX = Math.hypot((p10[0] - p00[0] + p11[0] - p01[0]) * 0.5, (p10[1] - p00[1] + p11[1] - p01[1]) * 0.5);
       const spanZ = Math.hypot((p01[0] - p00[0] + p11[0] - p10[0]) * 0.5, (p01[1] - p00[1] + p11[1] - p10[1]) * 0.5);
-      if (spanX < 24 || spanZ < 24) continue;
+      if (spanX < 28 || spanZ < 28) continue;
 
       const radFromCore = Math.hypot(cellCx, cellCz + 120);
       const isNearDynamic = radFromCore <= DYNAMIC_RING_RADIUS;
-      const tileRec = isNearDynamic ? null : farTileFor(cellCx, cellCz);
+      const tileIdx = isNearDynamic ? -1 : farTileIdxFor(cellCx, cellCz);
+      const tileRec = isNearDynamic ? null : farTiles[tileIdx];
       const northMajor = isMajorEwLine(allZs[iz], iz);
       const southMajor = isMajorEwLine(allZs[iz + 1], iz + 1);
       const hubInfo = evalSubCenter(cellCx, cellCz);
-      const northEdgeAng = Math.atan2(p10[1] - p00[1], p10[0] - p00[0]);
 
-      // 1 single 4-vertex flat ground apron quad per urban block (replaces 70 per-house 20-vert boxes!)
-      if (!hitsRailCorridor(cellCz, spanZ * 0.45)) {
-        const padTarget = isNearDynamic ? nearBlockPads.pads : tileRec.pads;
-        padTarget.push({
-          x: cellCx,
-          y: terrainHeightAt(cellCx, cellCz) + 0.07,
-          z: cellCz,
-          sx: Math.max(12, spanX - 11.4),
-          sy: 0.08,
-          sz: Math.max(12, spanZ - 11.4),
-          ry: -northEdgeAng,
-        });
-      }
+      // Conformal terrain-snapped curved block ground apron (strictly inside curved roads, 0 overlap!)
+      emitConformalBlockPad(cellPt, spanX, spanZ);
 
-      // Streetlamp dots ONLY in the Near Dynamic Ring (`<= 920 m`, using 4-vert diamonds!)
-      if (isNearDynamic) {
-        const shoulderV = Math.min(0.18, 5.8 / spanZ);
-        const shoulderU = Math.min(0.18, 5.8 / spanX);
-        const cornerU = Math.min(0.22, 9.0 / spanX);
-        const cornerV = Math.min(0.22, 9.0 / spanZ);
-        for (const [edgeV, armZ] of [[shoulderV, -0.92], [1 - shoulderV, 0.92]]) {
-          for (let li = 0; li < 2; li++) {
-            const t = cornerU + ((li + 0.5) / 2) * (1 - 2 * cornerU);
-            const lp = bilerp(p00, p10, p11, p01, t, edgeV);
-            if (hitsRailCorridor(lp[1], 1.5)) continue;
-            const gy = terrainHeightAt(lp[0], lp[1]);
-            const sub = getSprawlSub(lp[0], lp[1]);
-            sub.proxies.push({ kind: 'lamp', x: lp[0], y: gy + 5.34, z: lp[1], sx: 0.50, sy: 0.28, sz: 0.50 });
-            if (enableDynamicLod) {
-              sub.items.push({ kind: 'lamp', x: lp[0], y: gy, z: lp[1], yaw: -northEdgeAng, armX: 0, armZ });
-            }
-          }
-        }
-        const westEdgeAng = Math.atan2(p01[0] - p00[0], p01[1] - p00[1]);
-        for (const [edgeU, armX] of [[shoulderU, -0.92], [1 - shoulderU, 0.92]]) {
-          for (let li = 0; li < 2; li++) {
-            const t = cornerV + ((li + 0.5) / 2) * (1 - 2 * cornerV);
-            const lp = bilerp(p00, p10, p11, p01, edgeU, t);
-            if (hitsRailCorridor(lp[1], 1.5)) continue;
-            const gy = terrainHeightAt(lp[0], lp[1]);
-            const sub = getSprawlSub(lp[0], lp[1]);
-            sub.proxies.push({ kind: 'lamp', x: lp[0], y: gy + 5.34, z: lp[1], sx: 0.50, sy: 0.28, sz: 0.50 });
-            if (enableDynamicLod) {
-              sub.items.push({ kind: 'lamp', x: lp[0], y: gy, z: lp[1], yaw: westEdgeAng, armX, armZ: 0 });
-            }
-          }
-        }
-      }
-
-      const padU = Math.min(0.22, 6.8 / spanX);
-      const padV = Math.min(0.22, 6.8 / spanZ);
+      const padU = Math.min(0.26, 8.8 / spanX);
+      const padV = Math.min(0.26, 8.8 / spanZ);
       const availZ = (1 - 2 * padV) * spanZ;
-      if (availZ < 9.5 || (1 - 2 * padU) * spanX < 9.5) continue;
+      if (availZ < 11.0 || (1 - 2 * padU) * spanX < 11.0) continue;
 
-      // -------------------- RING 2: ULTRA-LEAN 6x6 SPATIAL FAR-SHELL (`> 920 m`) --------------------
+      const cellSeed = (((ix + 1024) * 73856093) ^ ((iz + 1024) * 19349663) ^ 0x6b2f9a1d) >>> 0;
+      const cellRecipe = {
+        cellPt, p00, p10, p11, p01, spanX, spanZ, padU, padV, availZ, hubInfo, cellSeed,
+      };
+
+      // -------------------- RING 2: ULTRA-LEAN 10x10 FAR-SHELL + 1:1 SSOT ON-DEMAND 3D DETAIL (`> 920 m`) --------------------
       if (!isNearDynamic) {
+        const tileParcels = farTileParcels[tileIdx];
+        const byTile = terrainHeightAt(cellCx, cellCz);
+        const tBox = farTileBoxes[tileIdx];
+        tBox.expandByPoint(new THREE.Vector3(Math.min(p00[0], p10[0], p11[0], p01[0]) - 15, byTile - 4.0, Math.min(p00[1], p10[1], p11[1], p01[1]) - 15));
+        tBox.expandByPoint(new THREE.Vector3(Math.max(p00[0], p10[0], p11[0], p01[0]) + 15, byTile + Math.max(36.0, hubInfo.peakH + 8.0), Math.max(p00[1], p10[1], p11[1], p01[1]) + 15));
+
+        // Perimeter streetlamps around Ring 2 curved roads (distant warm lamp diamonds + 3D glowing streetlamps + PointLight spots!)
+        {
+          const shoulderV = Math.min(0.20, 6.6 / spanZ);
+          const shoulderU = Math.min(0.20, 6.6 / spanX);
+          const emitFarLamp = (lxPos, lzPos, lYaw, armX, armZ, addCoarse = false) => {
+            if (hitsRailCorridor(lxPos, lzPos, 1.5)) return;
+            const gy = terrainHeightAt(lxPos, lzPos);
+            const lampProxy = { kind: 'lamp', x: lxPos, y: gy + 5.34, z: lzPos, sx: 0.52, sy: 0.30, sz: 0.52, ry: 0 };
+            if (addCoarse) tileRec.lamps.push(lampProxy);
+            maybePushOuterLampSpot(lxPos, gy, lzPos);
+            tileParcels.push({
+              kind: 'lamp',
+              cx: lxPos,
+              cz: lzPos,
+              lampProxy,
+              lampItem: { kind: 'lamp', x: lxPos, y: gy, z: lzPos, yaw: lYaw, armX, armZ },
+            });
+          };
+          for (const [edgeV, armZ, addCoarse] of [[shoulderV, -0.92, true], [1 - shoulderV, 0.92, false]]) {
+            const sPt = sampleRowAt(cellPt, 0.5, edgeV);
+            emitFarLamp(sPt.x, sPt.z, -sPt.angle, 0, armZ, addCoarse);
+          }
+          for (const [edgeU, armX, addCoarse] of [[shoulderU, -0.92, true], [1 - shoulderU, 0.92, false]]) {
+            const lp = cellPt(edgeU, 0.5);
+            const pA = cellPt(edgeU, 0.46);
+            const pB = cellPt(edgeU, 0.54);
+            emitFarLamp(lp[0], lp[1], Math.atan2(pB[0] - pA[0], pB[1] - pA[1]), armX, 0, addCoarse);
+          }
+        }
+
+        const pushFarRowParcel = (cx, cz, bw, bd, h, yaw, isMidRise, styleHint) => {
+          const prevLen = tileRec.bodies.length;
+          pushBuilding(tileRec, cx, cz, bw, bd, h, yaw, isMidRise, true, -1, 0, rnd, true, styleHint, true);
+          const proxyBodies = tileRec.bodies.slice(prevLen);
+          tileParcels.push({
+            kind: 'far_row',
+            cx, cz, yaw, bw, bd, h, isMidRise, styleHint,
+            proxyBodies,
+            color: proxyBodies[0]?.color ?? null,
+            seed: farShellParcelCount + 1,
+          });
+          farShellParcelCount += 1;
+          virtualBuildingEquivalent += Math.max(1, Math.round(bw / 11.6));
+        };
+
         const isHighHubCore = hubInfo.weight > 0.54;
 
-        if (isHighHubCore && availZ >= 38 && (1 - 2 * padU) * spanX >= 42) {
+        if (isHighHubCore && availZ >= 42 && (1 - 2 * padU) * spanX >= 44) {
           const cols = Math.max(2, Math.min(3, Math.round(((1 - 2 * padU) * spanX) / 48)));
           const rows = Math.max(2, Math.min(3, Math.round(availZ / 46)));
-          const blockRot = -northEdgeAng;
           for (let rIdx = 0; rIdx < rows; rIdx++) {
             const vm = padV + ((rIdx + 0.5) / rows) * (1 - 2 * padV);
             for (let cIdx = 0; cIdx < cols; cIdx++) {
               const um = padU + ((cIdx + 0.5) / cols) * (1 - 2 * padU);
-              const pt = bilerp(p00, p10, p11, p01, um, vm);
-              const pW = ((1 - 2 * padU) * spanX) / cols - 3.2;
-              const pD = availZ / rows - 3.2;
-              if (pW < 12 || pD < 12 || hitsRailCorridor(pt[1], Math.max(pW, pD) * 0.55)) continue;
-              const localHub = evalSubCenter(pt[0], pt[1]);
+              const sPt = sampleRowAt(cellPt, um, vm);
+              const blockRot = -sPt.angle;
+              const pW = ((1 - 2 * padU) * spanX) / cols - 4.4;
+              const pD = availZ / rows - 4.4;
+              if (
+                pW < 12 ||
+                pD < 12 ||
+                hitsRailCorridor(sPt.x, sPt.z, Math.max(pW, pD) * 0.55) ||
+                hitsArterialRoad(sPt.x, sPt.z, pW, pD, blockRot, 0.8)
+              ) continue;
+              const localHub = evalSubCenter(sPt.x, sPt.z);
               if (rnd() < 0.16) {
-                const by = terrainHeightAt(pt[0], pt[1]);
-                tileRec.bodies.push({
-                  x: pt[0], y: by + 0.20, z: pt[1],
+                const by = terrainHeightAt(sPt.x, sPt.z);
+                const parkBody = {
+                  x: sPt.x, y: by + 0.20, z: sPt.z,
                   sx: pW * 0.86, sy: 0.24, sz: pD * 0.86, ry: blockRot,
                   color: PROXY_PARK_GRASS, roofColor: PROXY_PARK_GRASS, noFacade: true,
-                });
+                };
+                tileRec.bodies.push(parkBody);
+                tileParcels.push({ kind: 'park', cx: sPt.x, cz: sPt.z, yaw: blockRot, lotW: pW * 0.86, lotD: pD * 0.86, proxyBodies: [parkBody], seed: farShellParcelCount + 1 });
               } else {
                 const towerH = Math.max(26.0, localHub.peakH * (0.45 + 0.55 * localHub.weight) * (0.58 + 0.44 * rnd()));
-                pushSteppedSkylineTower(tileRec, pt[0], pt[1], pW, pD, towerH, blockRot, rnd);
+                pushSteppedSkylineTower(tileRec, tileParcels, sPt.x, sPt.z, pW, pD, towerH, blockRot, rnd);
               }
             }
           }
           continue;
         }
 
-        // Amalgamated street-row parcels (visually subdivided into 11.6 m buildings by `far-city-shader.js`!)
-        // Single-row amalgamation beyond 1,580 m halves Far-Shell triangles while keeping dense streetfront silhouettes.
+        // Amalgamated street-row parcels along exact Coons curved block contours (zero road encroachment!)
         const targetPitchZ = radFromCore > 2250 ? 58.0 : (radFromCore > 1580 ? 46.0 : 38.0);
         const strips = Math.max(1, Math.round(availZ / targetPitchZ));
         const stripDepth = availZ / strips;
-        const baseLotW = radFromCore > 2250 ? 48.0 : (radFromCore > 1580 ? 35.0 : 26.5);
-        const lotSpanW = radFromCore > 2250 ? 22.0 : (radFromCore > 1580 ? 15.0 : 11.5);
+        const baseLotW = radFromCore > 2250 ? 44.0 : (radFromCore > 1580 ? 33.0 : 25.5);
+        const lotSpanW = radFromCore > 2250 ? 18.0 : (radFromCore > 1580 ? 13.0 : 10.5);
 
         for (let s = 0; s < strips; s++) {
           const vLane = padV + ((s + 0.5) / strips) * (1 - 2 * padV);
           const hasDoubleRow = stripDepth >= 23.0 && radFromCore < 1580;
           if (hasDoubleRow) {
-            const lW = bilerp(p00, p10, p11, p01, 0.0, vLane);
-            const lE = bilerp(p00, p10, p11, p01, 1.0, vLane);
-            if (!hitsRailCorridor((lW[1] + lE[1]) * 0.5, 3.0)) {
-              pushRoadStrip(lW[0], lW[1], lE[0], lE[1], 4.8, 0.20);
+            const lMid = cellPt(0.5, vLane);
+            if (!hitsRailCorridor(lMid[0], lMid[1], 4.0)) {
+              const lanePts = [];
+              for (let k = 0; k <= 4; k++) lanePts.push(cellPt(k / 4, vLane));
+              pushRoadPolyline(lanePts, 4.8, 0.20);
             }
           }
 
-          const lotD = hasDoubleRow ? Math.min(18.5, (stripDepth - 4.8) * 0.5) : Math.min(24.0, stripDepth - 2.0);
+          const lotD = hasDoubleRow ? Math.min(18.0, (stripDepth - 5.2) * 0.5) : Math.min(22.0, stripDepth - 3.0);
           const rowSigns = hasDoubleRow ? [-1, 1] : [0];
 
           for (const sideSign of rowSigns) {
-            const vRow = sideSign === 0 ? vLane : vLane + sideSign * ((2.4 + lotD * 0.5) / spanZ);
-            if (vRow <= 0.02 || vRow >= 0.98) continue;
-            const rW = bilerp(p00, p10, p11, p01, padU, vRow);
-            const rE = bilerp(p00, p10, p11, p01, 1.0 - padU, vRow);
-            const rowDx = rE[0] - rW[0];
-            const rowDz = rE[1] - rW[1];
-            const rowLen = Math.hypot(rowDx, rowDz);
-            if (rowLen < 10.0) continue;
+            const vRow = sideSign === 0 ? vLane : vLane + sideSign * ((2.6 + lotD * 0.5) / spanZ);
+            const minVEdge = (8.4 + lotD * 0.5) / spanZ;
+            if (vRow <= minVEdge || vRow >= 1.0 - minVEdge) continue;
+            const uRowPad = Math.min(0.32, Math.max(padU, (8.6 + lotD * 0.48) / spanX));
+            if (1 - 2 * uRowPad <= 0.08) continue;
+            const rW = cellPt(uRowPad, vRow);
+            const rE = cellPt(1.0 - uRowPad, vRow);
+            const rowLen = Math.hypot(rE[0] - rW[0], rE[1] - rW[1]);
+            if (rowLen < 11.0) continue;
 
-            const rowAngle = Math.atan2(rowDz, rowDx);
             const isNorthRow = s === 0 && sideSign <= 0;
             const isSouthRow = s === strips - 1 && sideSign >= 0 && !isNorthRow;
             const isEwArterial = isNorthRow || isSouthRow;
             const onMajorEw = (isNorthRow && northMajor) || (isSouthRow && southMajor);
-            const baseYaw = isNorthRow
-              ? (Math.PI - rowAngle)
-              : isSouthRow
-                ? (-rowAngle)
-                : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
 
             let lx = 0;
             let lotIdx = 0;
@@ -7540,27 +8424,40 @@ function buildLowPolyTownExpansion(
               const lotW = rem < rawW + 12.0 ? rem : rawW;
               const isLast = lx + lotW + 0.8 >= rowLen - 8.0;
               const t = (lx + lotW * 0.5) / rowLen;
-              const cx = rW[0] + rowDx * t;
-              const cz = rW[1] + rowDz * t;
+              const uCur = uRowPad + (1 - 2 * uRowPad) * t;
+              const sCur = sampleRowAt(cellPt, uCur, vRow);
+              const cx = sCur.x;
+              const cz = sCur.z;
+              const rowAngle = sCur.angle;
+              const baseYaw = isNorthRow
+                ? (Math.PI - rowAngle)
+                : isSouthRow
+                  ? (-rowAngle)
+                  : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
 
-              if (!hitsRailCorridor(cz, Math.max(lotW, lotD) * 0.52)) {
+              if (!hitsRailCorridor(cx, cz, Math.max(lotW, lotD) * 0.52) && !hitsArterialRoad(cx, cz, lotW, lotD, baseYaw, 0.55)) {
                 const isNsArterial = isFirst || isLast;
                 const onMajorArterial = onMajorEw || (isFirst && westMajor) || (isLast && eastMajor);
                 const localHub = hubInfo.weight > 0.01 ? evalSubCenter(cx, cz) : hubInfo;
 
                 if (!isEwArterial && !isNsArterial && rnd() < 0.08) {
                   const by = terrainHeightAt(cx, cz);
-                  tileRec.bodies.push({
+                  const parkBody = {
                     x: cx, y: by + 0.18, z: cz,
                     sx: lotW - 1.2, sy: 0.22, sz: lotD - 1.2, ry: baseYaw,
                     color: PROXY_PARK_GRASS, roofColor: PROXY_PARK_GRASS, noFacade: true,
-                  });
+                  };
+                  tileRec.bodies.push(parkBody);
+                  tileParcels.push({ kind: 'park', cx, cz, yaw: baseYaw, lotW: lotW - 1.2, lotD: lotD - 1.2, proxyBodies: [parkBody], seed: farShellParcelCount + 1 });
                 } else if (localHub.weight > 0.28 && rnd() < (0.20 + localHub.weight * 0.45)) {
-                  const towerH = Math.max(24.0, localHub.peakH * (0.30 + 0.60 * localHub.weight) * (0.62 + 0.40 * rnd()));
-                  pushSteppedSkylineTower(tileRec, cx, cz, Math.min(lotW, 34.0), lotD, towerH, baseYaw, rnd);
+                  const tW = Math.min(lotW, 34.0);
+                  if (!hitsArterialRoad(cx, cz, tW, lotD, baseYaw, 0.7)) {
+                    const towerH = Math.max(24.0, localHub.peakH * (0.30 + 0.60 * localHub.weight) * (0.62 + 0.40 * rnd()));
+                    pushSteppedSkylineTower(tileRec, tileParcels, cx, cz, tW, lotD, towerH, baseYaw, rnd);
+                  }
                 } else if (isEwArterial || isNsArterial) {
-                  const bw = Math.max(8.0, lotW - 1.0);
-                  const bd = Math.max(8.0, lotD - 1.0);
+                  const bw = Math.max(8.0, lotW - 1.2);
+                  const bd = Math.max(8.0, lotD - 1.2);
                   const artBoost = onMajorArterial ? 1.26 : 1.0;
                   let h;
                   let styleHint = 1;
@@ -7571,21 +8468,17 @@ function buildLowPolyTownExpansion(
                   } else {
                     h = (7.2 + rnd() * 6.5) * artBoost;
                   }
-                  pushBuilding(tileRec, cx, cz, bw, bd, h, baseYaw, h >= 12.5, true, -1, 0, rnd, true, styleHint, true);
-                  farShellParcelCount += 1;
-                  virtualBuildingEquivalent += Math.max(1, Math.round(bw / 11.6));
+                  pushFarRowParcel(cx, cz, bw, bd, h, baseYaw, h >= 12.5, styleHint);
                 } else {
                   const bw = Math.max(7.5, lotW - 1.4);
                   const bd = Math.max(7.0, lotD - 1.6);
                   if (rnd() < 0.08 + localHub.weight * 0.16) {
                     const storeys = 4 + Math.floor(rnd() * 4);
-                    pushBuilding(tileRec, cx, cz, Math.min(bw, 26.0), bd, storeys * 3.15, baseYaw, true, true, -1, 0, rnd, true, 2, true);
+                    pushFarRowParcel(cx, cz, Math.min(bw, 26.0), bd, storeys * 3.15, baseYaw, true, 2);
                   } else {
-                    const h = 5.8 + rnd() * 3.6;
-                    pushBuilding(tileRec, cx, cz, bw, bd, h, baseYaw, false, true, -1, 0, rnd, true, 0, true);
+                    const h = rnd() < 0.22 ? (9.1 + rnd() * 0.9) : (6.8 + rnd() * 0.9);
+                    pushFarRowParcel(cx, cz, bw, bd, h, baseYaw, false, 0);
                   }
-                  farShellParcelCount += 1;
-                  virtualBuildingEquivalent += Math.max(1, Math.round(bw / 11.6));
                 }
               }
               lx += lotW + 0.85;
@@ -7597,282 +8490,243 @@ function buildLowPolyTownExpansion(
       }
 
       // -------------------- RING 1: NEAR DYNAMIC LOD RING (`<= 920 m`) --------------------
-      const strips = Math.max(1, Math.round(availZ / 28.5));
-      const stripDepth = availZ / strips;
-      const winLod = 2;
-      const sprawlReserved = Array.from({ length: strips }, () => ({ north: [], south: [] }));
-
-      if (stripDepth >= 19.5 && strips >= 2) {
-        const parkD = Math.min(24.5, stripDepth - 5.4);
-        if (parkD >= 17.0) {
-          for (let s = 0; s < strips - 1; s++) {
-            const vSeam = padV + ((s + 1) / strips) * (1 - 2 * padV);
-            const sW = bilerp(p00, p10, p11, p01, padU, vSeam);
-            const sE = bilerp(p00, p10, p11, p01, 1.0 - padU, vSeam);
-            const sDx = sE[0] - sW[0];
-            const sDz = sE[1] - sW[1];
-            const seamLen = Math.hypot(sDx, sDz);
-            if (seamLen < 58) continue;
-            const seamAngle = Math.atan2(sDz, sDx);
-            let cur = 18 + rnd() * 34;
-            while (cur + 24 < seamLen - 18) {
-              if (rnd() > 0.62) {
-                cur += 42 + rnd() * 28;
-                continue;
-              }
-              const parkW = Math.min(22.0 + rnd() * 6.0, seamLen - 18 - cur);
-              const tMid = (cur + parkW * 0.5) / seamLen;
-              const pcx = sW[0] + sDx * tMid;
-              const pcz = sW[1] + sDz * tMid;
-              if (!hitsRailCorridor(pcz, Math.max(parkW, parkD) * 0.55)) {
-                const psub = getSprawlSub(pcx, pcz);
-                if (enableDynamicLod) {
-                  psub.items.push({
-                    kind: 'park', cx: pcx, cz: pcz, yaw: -seamAngle,
-                    lotW: parkW, lotD: parkD, baseZ: pcz, seed: _outerSignSeq++,
-                  });
-                }
-                psub.proxies.push({
-                  kind: 'park', cx: pcx, cz: pcz,
-                  lotW: parkW, lotD: parkD, w: parkW, d: parkD, h: 12.5, yaw: -seamAngle,
-                });
-                const t0 = Math.max(0, (cur - 0.7) / seamLen);
-                const t1 = Math.min(1, (cur + parkW + 0.7) / seamLen);
-                sprawlReserved[s].south.push({ t0, t1 });
-                sprawlReserved[s + 1].north.push({ t0, t1 });
-                cur += parkW + 62 + rnd() * 48;
-                continue;
-              }
-              cur += 28;
-            }
-          }
-        }
-      }
-
-      for (let s = 0; s < strips; s++) {
-        const vLane = padV + ((s + 0.5) / strips) * (1 - 2 * padV);
-        const hasDoubleRow = stripDepth >= 19.5;
-        if (hasDoubleRow) {
-          const lW = bilerp(p00, p10, p11, p01, 0.0, vLane);
-          const lE = bilerp(p00, p10, p11, p01, 1.0, vLane);
-          if (!hitsRailCorridor((lW[1] + lE[1]) * 0.5, 3.0)) {
-            pushRoadStrip(lW[0], lW[1], lE[0], lE[1], 4.8, 0.20);
-          }
-        }
-
-        const lotD = hasDoubleRow ? Math.min(12.0, (stripDepth - 5.6) * 0.5) : Math.min(12.4, stripDepth - 1.4);
-        const rowSigns = hasDoubleRow ? [-1, 1] : [0];
-
-        for (const sideSign of rowSigns) {
-          const vRow = sideSign === 0 ? vLane : vLane + sideSign * ((2.65 + lotD * 0.5) / spanZ);
-          if (vRow <= 0.02 || vRow >= 0.98) continue;
-          const rW = bilerp(p00, p10, p11, p01, padU, vRow);
-          const rE = bilerp(p00, p10, p11, p01, 1.0 - padU, vRow);
-          const rowDx = rE[0] - rW[0];
-          const rowDz = rE[1] - rW[1];
-          const rowLen = Math.hypot(rowDx, rowDz);
-          if (rowLen < 7.2) continue;
-
-          const rowAngle = Math.atan2(rowDz, rowDx);
-          const isNorthArterialRow = s === 0 && sideSign <= 0;
-          const isSouthArterialRow = s === strips - 1 && sideSign >= 0 && !isNorthArterialRow;
-          const isEwArterialRow = isNorthArterialRow || isSouthArterialRow;
-          const baseYaw = isNorthArterialRow
-            ? (Math.PI - rowAngle)
-            : isSouthArterialRow
-              ? (-rowAngle)
-              : ((sideSign > 0 ? Math.PI : 0) - rowAngle);
-
-          const rowRes = sideSign > 0 ? sprawlReserved[s].south : (sideSign < 0 ? sprawlReserved[s].north : []);
-          let lx = 0;
-          let lastWasSpecial = false;
-          let lotIdx = 0;
-          while (lx < rowLen - 6.4) {
-            let nextResX = rowLen;
-            let nextResEnd = -1;
-            let jumped = false;
-            for (let ri = 0; ri < rowRes.length; ri++) {
-              const rx0 = rowRes[ri].t0 * rowLen;
-              const rx1 = rowRes[ri].t1 * rowLen;
-              if (lx >= rx0 - 0.4 && lx < rx1) {
-                lx = rx1 + 0.35;
-                lastWasSpecial = true;
-                jumped = true;
-                break;
-              }
-              if (rx0 > lx) {
-                nextResX = rx0 - 0.35;
-                nextResEnd = rx1;
-                break;
-              }
-            }
-            if (jumped) continue;
-            const rem = nextResX - lx;
-            if (rem < 6.4) {
-              if (nextResEnd > 0) {
-                lx = nextResEnd + 0.35;
-                lastWasSpecial = true;
-                continue;
-              }
-              break;
-            }
-            const isFirst = lotIdx === 0;
-            const isEstLast = lx + 12.6 >= rowLen - 6.4;
-            const wantMansion = !isEwArterialRow && !isFirst && !isEstLast && !lastWasSpecial && rem >= 14.5 && lotD >= 8.6 && rnd() < 0.022;
-            const wantOpen = !isEwArterialRow && !isFirst && !isEstLast && !wantMansion && !lastWasSpecial && rem >= 9.2 && rnd() < 0.16;
-            const openKind = rnd() < 0.72 ? 'parking' : 'vacant';
-            const lotW = wantMansion
-              ? Math.min(15.2 + rnd() * 2.8, rem)
-              : wantOpen
-                ? Math.min((openKind === 'parking' && rem >= 14.0 && rnd() < 0.36 ? (13.4 + rnd() * 3.8) : (9.4 + rnd() * 3.8)), rem)
-                : (rem < 13.0 ? rem : Math.min(9.6 + rnd() * 3.0, rem));
-            const isLast = lx + lotW + 0.35 >= rowLen - 6.4;
-            const t = (lx + lotW * 0.5) / rowLen;
-            const cx = rW[0] + rowDx * t;
-            const cz = rW[1] + rowDz * t;
-
-            if (!hitsRailCorridor(cz, Math.max(lotW, lotD) * 0.5)) {
-              const sub = getSprawlSub(cx, cz);
-              if (wantOpen && !isLast) {
-                if (enableDynamicLod) {
-                  sub.items.push({
-                    kind: openKind, cx, cz, yaw: baseYaw,
-                    lotW, lotD, baseZ: cz, seed: _outerSignSeq++,
-                  });
-                }
-                sub.proxies.push({
-                  kind: openKind, cx, cz, lotW, lotD, w: lotW, d: lotD, h: 2.0, yaw: baseYaw,
-                });
-                lastWasSpecial = true;
-                lx += lotW + 0.35;
-                lotIdx += 1;
-                continue;
-              }
-
-              const isNsArterialLot = isFirst || isLast;
-              if (isEwArterialRow || isNsArterialLot) {
-                let yaw = baseYaw;
-                let bw = lotW;
-                let bd = lotD;
-                const shopSides = { front: true };
-                if (isEwArterialRow) {
-                  if (isFirst) shopSides[isNorthArterialRow ? 'right' : 'left'] = true;
-                  if (isLast) shopSides[isNorthArterialRow ? 'left' : 'right'] = true;
-                } else {
-                  yaw = (isFirst ? -Math.PI * 0.5 : Math.PI * 0.5) - rowAngle;
-                  bw = lotD;
-                  bd = lotW;
-                }
-                const spec = pickOuterCommercialSpec(rnd, bw, bd, isEwArterialRow && isNsArterialLot);
-                const signSeed = _outerSignSeq++;
-                if (enableDynamicLod) {
-                  sub.items.push({
-                    kind: spec.kind, cx, cz, yaw, lotW: bw, lotD: bd, baseZ: cz,
-                    storeys: spec.storeys, twoStorey: spec.twoStorey, yokocho: spec.yokocho,
-                    seed: signSeed, shopSides,
-                  });
-                }
-                sub.proxies.push({
-                  cx, cz, lotW: bw, lotD: bd,
-                  w: Math.max(5.8, bw - 0.55), d: Math.max(5.8, bd - 0.65), h: spec.h, yaw,
-                  isMidRise: spec.isMidRise, farRing: false, winLod,
-                  emitPad: false,
-                  styleHint: spec.kind === 'mansion' ? 2 : 1,
-                });
-                nearDynamicBuildingCount += 1;
-                lastWasSpecial = spec.kind === 'mansion';
-              } else if (wantMansion) {
-                const storeys = rnd() < 0.35 ? 4 : (5 + Math.floor(rnd() * 4));
-                const yaw = baseYaw + (rnd() - 0.5) * 0.035;
-                if (enableDynamicLod) {
-                  sub.items.push({
-                    kind: 'mansion', cx, cz, yaw, lotW, lotD, baseZ: cz, storeys, seed: _outerSignSeq++,
-                  });
-                }
-                sub.proxies.push({
-                  cx, cz, lotW, lotD,
-                  w: Math.max(8.0, lotW - 0.8), d: Math.max(7.0, lotD - 0.9), h: storeys * 3.15, yaw,
-                  isMidRise: true, farRing: false, winLod,
-                  emitPad: false,
-                  styleHint: 2,
-                });
-                nearDynamicBuildingCount += 1;
-                lastWasSpecial = true;
-              } else {
-                const hPick = rnd();
-                const h = hPick < 0.20 ? (3.6 + rnd() * 1.1) : (hPick < 0.78 ? (5.8 + rnd() * 1.9) : (8.3 + rnd() * 2.2));
-                const yaw = baseYaw + (rnd() - 0.5) * 0.035;
-                if (enableDynamicLod) {
-                  sub.items.push({ kind: 'ikkodate', cx, cz, yaw, lotW, lotD, baseZ: cz });
-                }
-                sub.proxies.push({
-                  cx, cz, lotW, lotD,
-                  w: Math.max(5.4, lotW - 1.35), d: Math.max(5.4, lotD - 1.65), h, yaw,
-                  isMidRise: false, farRing: false, winLod,
-                  emitPad: false,
-                  styleHint: 0,
-                });
-                nearDynamicBuildingCount += 1;
-                lastWasSpecial = false;
-              }
-            }
-            lx += lotW + 0.35;
-            lotIdx += 1;
-          }
-        }
-      }
+      populateDetailedCell(cellRecipe, getSprawlSub, { emitLanes: true, countNearStats: true });
     }
   }
 
+  // Static sprawl subtree (roads, conformal ground aprons, S-curve railway) stays skipped in G-Buffer in O(1)
+  const sprawlStaticGroup = new THREE.Group();
+  sprawlStaticGroup.name = 'distant_town_sprawl_static';
+  sprawlStaticGroup.userData.skipAnimeGBuf = true;
+
+  // Dynamic sprawl subtree holds Ring 1 & Ring 2 LOD sectors: coarse proxies skip G-Buffer, upgraded 3D details get crisp outlines!
   const sprawlGroup = new THREE.Group();
   sprawlGroup.name = 'distant_town_sprawl';
-  sprawlGroup.userData.skipAnimeGBuf = true;
 
-  const nearBlockPadMesh = buildInstancedLayer('near_sprawl_block_pads', nearBlockPads.pads, outerMats.ground, {
-    geo: unitFlatQuad,
-  });
-  if (nearBlockPadMesh) {
-    nearBlockPadMesh.userData.skipAnimeGBuf = true;
-    sprawlGroup.add(nearBlockPadMesh);
+  if (conformalPadPos.length > 0 && conformalPadIdx.length > 0) {
+    const padGeo = new THREE.BufferGeometry();
+    padGeo.setAttribute('position', new THREE.Float32BufferAttribute(conformalPadPos, 3));
+    padGeo.setIndex(conformalPadIdx);
+    padGeo.computeVertexNormals();
+    padGeo.computeBoundingBox();
+    padGeo.computeBoundingSphere();
+    const conformalPadMesh = new THREE.Mesh(padGeo, outerMats.ground);
+    conformalPadMesh.name = 'sprawl_conformal_block_pads';
+    conformalPadMesh.castShadow = false;
+    conformalPadMesh.receiveShadow = false;
+    conformalPadMesh.frustumCulled = true;
+    conformalPadMesh.userData.skipAnimeGBuf = true;
+    sprawlStaticGroup.add(conformalPadMesh);
   }
 
   for (const [secKey, subMap] of sprawlSectorSubs.entries()) {
     registerDynamicSector(secKey, sprawlGroup, [...subMap.values()], { receiveShadow: false });
   }
 
-  // Assemble 6x6 localized spatial Far-Shell tiles (max 2 meshes per tile: 4-vert ground quads + roof-baked bodies!)
-  const farShellGroup = new THREE.Group();
-  farShellGroup.name = 'far_city_shell';
-  farShellGroup.userData.skipAnimeGBuf = true;
+  // Assemble 10x10 localized spatial Far-Shell tiles and register EVERY tile for 1:1 SSOT on-demand 3D detail LOD!
   let farDrawCalls = 0;
   for (let t = 0; t < farTiles.length; t++) {
     const tRec = farTiles[t];
-    if (!tRec.bodies.length && !tRec.pads.length) continue;
+    const parcels = farTileParcels[t];
+    if (!tRec.bodies.length && !parcels.length) continue;
     const tGroup = assembleGroup(`far_tile_${t}`, tRec, { receiveShadow: false });
     tGroup.userData.skipAnimeGBuf = true;
     farDrawCalls += tGroup.children.length;
-    farShellGroup.add(tGroup);
-  }
-  if (farBeacons.length > 0 && mats.towerBeacon?.material) {
-    const beaconMat = useUnlitFar
-      ? applyDepthLayer(applyFarUnlitSurfaceShader(new THREE.MeshBasicMaterial({
-          name: 'far_unlit_tower_beacon',
-          color: 0x3b1214,
-          fog: false,
-        }), farCityUniforms, { emissiveColor: 0xff2b38, emissivePeak: 3.6 }))
-      : mats.towerBeacon.material;
-    const beaconMesh = buildInstancedLayer('far_skyline_beacons', farBeacons, beaconMat, {
-      geo: unitLampDiamond,
-    });
-    if (beaconMesh) {
-      beaconMesh.userData.skipAnimeGBuf = true;
-      farDrawCalls += 1;
-      farShellGroup.add(beaconMesh);
+    sprawlGroup.add(tGroup);
+
+    if (enableDynamicLod && parcels.length > 0 && !farTileBoxes[t].isEmpty()) {
+      const tileBox = farTileBoxes[t].clone();
+      const farSector = {
+        key: `far_tile_sector_${t}`,
+        parentGroup: sprawlGroup,
+        box3: tileBox,
+        coarseProxyGroup: tGroup,
+        subChunks: [],
+        expanded: false,
+        subProxiesBuilt: false,
+        plotIdx: -1,
+        isLazyFarTile: true,
+        materializeSubProxies: () => {
+          const tileSubMap = new Map();
+          const getTileSub = (wx, wz) => {
+            const sIx = Math.floor(wx / 96);
+            const sIz = Math.floor(wz / 96);
+            const cKey = `ft${t}_${sIx},${sIz}`;
+            let sub = tileSubMap.get(cKey);
+            if (!sub) {
+              sub = {
+                chunkKey: cKey,
+                ix: sIx,
+                iz: sIz,
+                seed: ((sIx * 73856093) ^ (sIz * 19349663) ^ (t * 2654435761)) >>> 0,
+                items: [],
+                proxies: [],
+              };
+              tileSubMap.set(cKey, sub);
+            }
+            return sub;
+          };
+          // 1:1 SSOT expansion: every parcel keeps its EXACT low-poly proxy boxes & colors (for 195..255 m mid-range)
+          // AND spawns high-poly 3D detail matching its exact position, footprint, stepped silhouette, wall color, and height!
+          const commKinds2F = ['shotengai', 'machiya', 'konbini', 'kissaten', 'shotengai'];
+          const wallPool = mats?.mansionWalls ?? null;
+          const matchMansionWallSeed = (col, baseSeed) => {
+            if (!col || !wallPool || wallPool.length === 0) return baseSeed;
+            const n = wallPool.length;
+            let bestIdx = Math.abs(baseSeed) % n;
+            let bestDist = Infinity;
+            for (let wi = 0; wi < n; wi++) {
+              const sw = wallPool[wi]._swatchColor;
+              if (!sw) continue;
+              const dr = col.r - sw.r;
+              const dg = col.g - sw.g;
+              const db = col.b - sw.b;
+              const d = dr * dr + dg * dg + db * db;
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = wi;
+              }
+            }
+            return Math.floor(Math.abs(baseSeed) / n) * n + bestIdx;
+          };
+          for (let pi = 0; pi < parcels.length; pi++) {
+            const p = parcels[pi];
+            const sub = getTileSub(p.cx, p.cz);
+            if (p.kind === 'lamp') {
+              sub.proxies.push(p.lampProxy);
+              sub.items.push(p.lampItem);
+              continue;
+            }
+            if (p.proxyBodies) {
+              for (let bi = 0; bi < p.proxyBodies.length; bi++) {
+                sub.proxies.push({ kind: 'raw_body', body: p.proxyBodies[bi] });
+              }
+            }
+            if (p.proxyBeacon) {
+              sub.proxies.push(p.proxyBeacon);
+            }
+            if (p.kind === 'skyline_tower') {
+              sub.items.push({
+                kind: 'skyline_tower',
+                cx: p.cx, cz: p.cz, yaw: p.yaw,
+                lotW: p.lotW, lotD: p.lotD, targetH: p.h,
+                tiers: p.tiers,
+                color: p.color,
+                seed: p.seed,
+                hasPenthouse: true,
+              });
+            } else if (p.kind === 'park') {
+              sub.items.push({
+                kind: 'park',
+                cx: p.cx, cz: p.cz, yaw: p.yaw,
+                lotW: p.lotW, lotD: p.lotD, baseZ: p.cz, seed: p.seed,
+              });
+            } else if (p.kind === 'far_row') {
+              if (p.h >= 15.5) {
+                sub.items.push({
+                  kind: 'skyline_tower',
+                  cx: p.cx, cz: p.cz, yaw: p.yaw,
+                  lotW: p.bw, lotD: p.bd, targetH: p.h,
+                  tiers: [{ x: p.cx, z: p.cz, w: p.bw, d: p.bd, y0: 0, y1: p.h, color: p.color }],
+                  color: p.color,
+                  seed: p.seed,
+                  hasPenthouse: false,
+                });
+              } else if (p.h >= 11.8) {
+                const nUnits = Math.max(1, Math.round(p.bw / 16.5));
+                const uW = p.bw / nUnits;
+                const storeys = p.h >= 14.9 ? 5 : 4;
+                const cosY = Math.cos(p.yaw);
+                const sinY = Math.sin(p.yaw);
+                for (let ui = 0; ui < nUnits; ui++) {
+                  const offX = -p.bw * 0.5 + (ui + 0.5) * uW;
+                  const ux = p.cx + offX * cosY;
+                  const uz = p.cz - offX * sinY;
+                  sub.items.push({
+                    kind: 'mansion',
+                    cx: ux, cz: uz, yaw: p.yaw,
+                    lotW: uW, lotD: p.bd, baseZ: uz, storeys,
+                    seed: matchMansionWallSeed(p.color, p.seed * 31 + ui),
+                    shopSides: p.styleHint >= 1 ? { front: true } : null,
+                  });
+                }
+              } else {
+                const nUnits = Math.max(1, Math.round(p.bw / 11.6));
+                const uW = p.bw / nUnits;
+                const cosY = Math.cos(p.yaw);
+                const sinY = Math.sin(p.yaw);
+                const isComm = p.styleHint >= 1;
+                for (let ui = 0; ui < nUnits; ui++) {
+                  const offX = -p.bw * 0.5 + (ui + 0.5) * uW;
+                  const ux = p.cx + offX * cosY;
+                  const uz = p.cz - offX * sinY;
+                  const uSeed = p.seed * 31 + ui;
+                  if (isComm) {
+                    const storeys = p.h >= 8.8 ? 3 : 2;
+                    const cKind = storeys >= 3 ? 'shotengai' : commKinds2F[uSeed % commKinds2F.length];
+                    sub.items.push({
+                      kind: cKind,
+                      cx: ux, cz: uz, yaw: p.yaw,
+                      lotW: uW, lotD: p.bd, baseZ: uz,
+                      storeys, twoStorey: true,
+                      yokocho: (uSeed % 4) === 0,
+                      seed: uSeed,
+                      shopSides: { front: true },
+                    });
+                  } else {
+                    sub.items.push({
+                      kind: 'ikkodate',
+                      cx: ux, cz: uz, yaw: p.yaw,
+                      lotW: uW, lotD: p.bd, baseZ: uz,
+                      targetH: p.h,
+                    });
+                  }
+                }
+              }
+            }
+          }
+          const builtSubs = [];
+          for (const raw of tileSubMap.values()) {
+            const subBox = computeSubBox3(raw);
+            const subRec = makeRecords();
+            appendSubProxiesToRec(subRec, raw, { skipCollision: true });
+            const pg = assembleGroup(`sub_proxy_${raw.chunkKey}`, subRec, { receiveShadow: false });
+            pg.visible = false;
+            pg.userData.skipAnimeGBuf = true;
+            sprawlGroup.add(pg);
+            builtSubs.push({
+              chunkKey: raw.chunkKey,
+              ix: raw.ix,
+              iz: raw.iz,
+              seed: raw.seed,
+              items: raw.items,
+              proxies: raw.proxies,
+              box3: subBox,
+              proxyGroup: pg,
+              detailGroup: null,
+              showingDetail: false,
+              lastUsedFrame: 0,
+            });
+          }
+          farSector.subChunks = builtSubs;
+        },
+        collapseSubProxies: () => {
+          const subs = farSector.subChunks;
+          for (let j = 0; j < subs.length; j++) {
+            const sub = subs[j];
+            if (sub.proxyGroup) {
+              disposeLazyDetailGroup(sub.proxyGroup);
+              sub.proxyGroup = null;
+            }
+          }
+          farSector.subChunks = [];
+        },
+      };
+      dynamicLodSectors.push(farSector);
     }
   }
-  sprawlGroup.add(farShellGroup);
 
-  // Assemble 8 frustum-culled spatial road meshes
+  // Assemble 8 frustum-culled spatial curved road meshes
   const roadGroup = new THREE.Group();
   roadGroup.name = 'distant_road_network';
   roadGroup.userData.skipAnimeGBuf = true;
@@ -7894,9 +8748,9 @@ function buildLowPolyTownExpansion(
     farDrawCalls += 1;
     roadGroup.add(roadMesh);
   }
-  sprawlGroup.add(roadGroup);
+  sprawlStaticGroup.add(roadGroup);
 
-  // 3. Full-map railway viaduct / ground-tram extension + 4 elevated commuter rail sub-center stations
+  // 3. Smoothly-pitched 3D large-radius S-curve railway viaduct + 4 curve-aligned commuter rail stations
   if (railCorridors.length > 0) {
     const MAP_RAIL_LIMIT_X = 11800;
     const SUBURBAN_STATION_XS = [-3120, -1740, 1740, 3120];
@@ -7909,18 +8763,54 @@ function buildLowPolyTownExpansion(
     const railGold = [];
     const railGrass = [];
     const railLamps = [];
-    const addBoxItem = (list, x, y, z, sx, sy, sz) => {
-      list.push({ x, y, z, sx, sy, sz, ry: 0 });
+    const addBoxItem = (list, x, y, z, sx, sy, sz, ry = 0, rz = 0) => {
+      list.push({ x, y, z, sx, sy, sz, ry, rz });
     };
-    const roadClearForPier = (px) => {
-      for (let i = 0; i < allXs.length; i++) {
-        if (Math.abs(px - allXs[i]) < 9.5) return false;
+    const addCurvedOffsetBox = (list, cx, y, cz, offZ, sx, sy, sz, ry, rz = 0) => {
+      list.push({
+        x: cx + offZ * Math.sin(ry),
+        y,
+        z: cz + offZ * Math.cos(ry),
+        sx,
+        sy,
+        sz,
+        ry,
+        rz,
+      });
+    };
+
+    // Exact N-S + E-W curved road clearance solver for viaduct piers (nudges or skips piers so 0 columns ever stand on asphalt!)
+    const pierHitsAnyRoad = (px, pz, ry, colSpanZ) => {
+      const checkPt = (qx, qz) => {
+        const near = arterialSegGrid.get(`${Math.floor(qx / 80)},${Math.floor(qz / 80)}`);
+        if (!near) return false;
+        for (let i = 0; i < near.length; i++) {
+          if (distToRoadSeg(qx, qz, near[i]) < near[i].halfW + 1.85) return true;
+        }
+        return false;
+      };
+      if (checkPt(px, pz)) return true;
+      if (colSpanZ > 0.1) {
+        const sRy = Math.sin(ry);
+        const cRy = Math.cos(ry);
+        if (checkPt(px + colSpanZ * sRy, pz + colSpanZ * cRy)) return true;
+        if (checkPt(px - colSpanZ * sRy, pz - colSpanZ * cRy)) return true;
       }
-      return true;
+      return false;
+    };
+    const resolveRoadClearPierX = (rc, targetX, minBound, maxBound, colSpanZ) => {
+      const nudges = [0, -8, 8, -15, 15];
+      for (let ni = 0; ni < nudges.length; ni++) {
+        const candX = targetX + nudges[ni];
+        if (candX < minBound || candX > maxBound) continue;
+        const c = evalRailCurve(rc, candX);
+        if (!pierHitsAnyRoad(candX, c.z, c.yaw, colSpanZ)) return candX;
+      }
+      return null;
     };
 
     for (const rc of railCorridors) {
-      const { z: tz, fromX, toX, deckH, isElevated, isFull4, outerAbs } = rc;
+      const { fromX, toX, deckH, isElevated, isFull4, outerAbs } = rc;
       const trackCenters = isFull4 ? [-6.10, -2.05, 2.05, 6.10] : [-2.05, 2.05];
       const halfGauge = 1.435 * 0.5;
       const wings = [];
@@ -7928,93 +8818,132 @@ function buildLowPolyTownExpansion(
       if (toX < MAP_RAIL_LIMIT_X - 20) wings.push([toX, MAP_RAIL_LIMIT_X]);
 
       for (const [x0, x1] of wings) {
-        const spanLen = x1 - x0;
-        const cx = (x0 + x1) * 0.5;
-        const groundY = terrainHeightAt(cx, tz);
-        const yDeck = groundY + deckH;
+        const isWest = x1 <= fromX + 1.0;
+        const stepDir = isWest ? -1 : 1;
 
-        if (isElevated) {
-          registerWorldSurface(mats, {
-            cx, cz: tz, yaw: 0,
-            halfW: spanLen * 0.5,
-            halfD: outerAbs + 2.42,
-            topY: yDeck + 0.12,
-          });
-          addBoxItem(railRoofConcrete, cx, yDeck - 1.52, tz, spanLen, 0.48, (outerAbs + 0.20) * 2);
-          addBoxItem(railConcrete, cx, yDeck - 0.83, tz, spanLen, 0.94, (outerAbs + 1.60) * 2);
-          addBoxItem(railConcrete, cx, yDeck - 0.19, tz, spanLen, 0.38, (outerAbs + 2.36) * 2);
-          for (const side of [-1, 1]) {
-            const pz = tz + side * (outerAbs + 2.29);
-            addBoxItem(railParapet, cx, yDeck + 0.35, pz, spanLen, 1.46, 0.26);
-            addBoxItem(railDarkMetal, cx, yDeck + 1.12, pz, spanLen, 0.075, 0.34);
-            addBoxItem(railGold, cx, yDeck - 0.11, tz + side * (outerAbs + 2.455), spanLen, 0.10, 0.05);
+        // 3D-pitched piecewise tangent-aligned curved viaduct chords (0.00 m vertical staircase steps!)
+        let curX = isWest ? fromX : toX;
+        const limitX = isWest ? x0 : x1;
+        while (isWest ? (curX > limitX + 1.0) : (curX < limitX - 1.0)) {
+          const stepX = Math.abs(curX) < 4600 ? 48.0 : 120.0;
+          const nextX = isWest ? Math.max(limitX, curX - stepX) : Math.min(limitX, curX + stepX);
+          const xA = Math.min(curX, nextX);
+          const xB = Math.max(curX, nextX);
+          const zA = evalRailCurve(rc, xA).z;
+          const zB = evalRailCurve(rc, xB).z;
+          const yDeckA = evalRailDeckY(rc, xA);
+          const yDeckB = evalRailDeckY(rc, xB);
+          const dx = xB - xA;
+          const dz = zB - zA;
+          const dy = yDeckB - yDeckA;
+          const horizLen = Math.hypot(dx, dz);
+          const chordLen = Math.hypot(horizLen, dy) + 0.45;
+          const ry = -Math.atan2(dz, dx);
+          const rz = Math.atan2(dy, Math.max(1e-3, horizLen));
+          const mx = (xA + xB) * 0.5;
+          const mz = (zA + zB) * 0.5;
+          const yDeck = (yDeckA + yDeckB) * 0.5;
+          const groundY = yDeck - deckH;
+
+          if (isElevated) {
+            if (Math.abs(mx) < 4600) {
+              registerWorldSurface(mats, {
+                cx: mx, cz: mz, yaw: ry,
+                halfW: horizLen * 0.5,
+                halfD: outerAbs + 2.42,
+                topY: yDeck + 0.12,
+              });
+            }
+            addBoxItem(railRoofConcrete, mx, yDeck - 1.52, mz, chordLen, 0.48, (outerAbs + 0.20) * 2, ry, rz);
+            addBoxItem(railConcrete, mx, yDeck - 0.83, mz, chordLen, 0.94, (outerAbs + 1.60) * 2, ry, rz);
+            addBoxItem(railConcrete, mx, yDeck - 0.19, mz, chordLen, 0.38, (outerAbs + 2.36) * 2, ry, rz);
+            for (const side of [-1, 1]) {
+              addCurvedOffsetBox(railParapet, mx, yDeck + 0.35, mz, side * (outerAbs + 2.29), chordLen, 1.46, 0.26, ry, rz);
+              addCurvedOffsetBox(railDarkMetal, mx, yDeck + 1.12, mz, side * (outerAbs + 2.29), chordLen, 0.075, 0.34, ry, rz);
+              addCurvedOffsetBox(railGold, mx, yDeck - 0.11, mz, side * (outerAbs + 2.455), chordLen, 0.10, 0.05, ry, rz);
+            }
+          } else {
+            addBoxItem(railGrass, mx, groundY - 0.055, mz, chordLen, 0.33, (outerAbs + 1.90) * 2, ry, rz);
+            for (const side of [-1, 1]) {
+              addCurvedOffsetBox(railBallast, mx, groundY - 0.01, mz, side * (outerAbs + 2.03), chordLen, 0.38, 0.26, ry, rz);
+            }
           }
-        } else {
-          addBoxItem(railGrass, cx, groundY - 0.055, tz, spanLen, 0.33, (outerAbs + 1.90) * 2);
-          for (const side of [-1, 1]) {
-            addBoxItem(railBallast, cx, groundY - 0.01, tz + side * (outerAbs + 2.03), spanLen, 0.38, 0.26);
+
+          for (const tc of trackCenters) {
+            addCurvedOffsetBox(railBallast, mx, yDeck + 0.05, mz, tc, chordLen, 0.14, 2.48, ry, rz);
+            for (const rs of [-1, 1]) {
+              addCurvedOffsetBox(railSilver, mx, yDeck + 0.18, mz, tc + rs * halfGauge, chordLen, 0.14, 0.09, ry, rz);
+            }
+            if (Math.abs(mx) < 4600) {
+              addCurvedOffsetBox(railDarkMetal, mx, yDeck + 4.88, mz, tc, chordLen, 0.05, 0.05, ry, rz);
+              addCurvedOffsetBox(railDarkMetal, mx, yDeck + 5.42, mz, tc, chordLen, 0.05, 0.05, ry, rz);
+            }
           }
+          curX = nextX;
         }
 
+        // 4 curved-tangent elevated commuter rail sub-center stations
         for (const stX of SUBURBAN_STATION_XS) {
           if (stX > x0 + 120 && stX < x1 - 120) {
-            const stGround = terrainHeightAt(stX, tz);
-            const stDeck = stGround + deckH;
+            const stCurve = evalRailCurve(rc, stX);
+            const stZ = stCurve.z;
+            const stRy = stCurve.yaw;
+            const stGround = terrainHeightAt(stX, stZ);
+            const stDeck = evalRailDeckY(rc, stX);
+            const stDeckA = evalRailDeckY(rc, stX - 59);
+            const stDeckB = evalRailDeckY(rc, stX + 59);
+            const stRz = Math.atan2(stDeckB - stDeckA, 118.0 * Math.hypot(1, stCurve.dzdx));
             const stLen = 118.0;
             const platW = 4.6;
             const platOffZ = outerAbs + 2.45 + platW * 0.5;
             for (const side of [-1, 1]) {
-              const pz = tz + side * platOffZ;
+              const pOff = side * platOffZ;
               if (isElevated) {
-                addBoxItem(railConcrete, stX, (stGround + stDeck - 0.3) * 0.5, pz, stLen * 0.82, stDeck - stGround, platW * 0.72);
+                addCurvedOffsetBox(railConcrete, stX, (stGround + stDeck - 0.3) * 0.5, stZ, pOff, stLen * 0.82, Math.max(2.0, stDeck - stGround), platW * 0.72, stRy, 0);
               }
-              addBoxItem(railParapet, stX, stDeck + 0.52, pz, stLen, 0.96, platW);
-              addBoxItem(railSilver, stX, stDeck + 4.35, pz - side * 0.35, stLen + 4.0, 0.34, platW + 1.4);
-              addBoxItem(railDarkMetal, stX, stDeck + 2.65, pz + side * (platW * 0.36), stLen * 0.92, 3.1, 0.26);
-              addBoxItem(railLamps, stX, stDeck + 4.10, pz - side * 0.2, stLen * 0.88, 0.18, 0.42);
+              addCurvedOffsetBox(railParapet, stX, stDeck + 0.52, stZ, pOff, stLen, 0.96, platW, stRy, stRz);
+              addCurvedOffsetBox(railSilver, stX, stDeck + 4.35, stZ, pOff - side * 0.35, stLen + 4.0, 0.34, platW + 1.4, stRy, stRz);
+              addCurvedOffsetBox(railDarkMetal, stX, stDeck + 2.65, stZ, pOff + side * (platW * 0.36), stLen * 0.92, 3.1, 0.26, stRy, stRz);
+              addCurvedOffsetBox(railLamps, stX, stDeck + 4.10, stZ, pOff - side * 0.2, stLen * 0.88, 0.18, 0.42, stRy, stRz);
             }
-            addBoxItem(railParapet, stX, stDeck + 6.2, tz, 28.0, 3.6, (platOffZ + platW * 0.5) * 2);
-            addBoxItem(railSilver, stX, stDeck + 8.15, tz, 30.0, 0.42, (platOffZ + platW * 0.5 + 0.8) * 2);
+            addBoxItem(railParapet, stX, stDeck + 6.2, stZ, 28.0, 3.6, (platOffZ + platW * 0.5) * 2, stRy, stRz);
+            addBoxItem(railSilver, stX, stDeck + 8.15, stZ, 30.0, 0.42, (platOffZ + platW * 0.5 + 0.8) * 2, stRy, stRz);
           }
         }
 
-        for (const tc of trackCenters) {
-          addBoxItem(railBallast, cx, yDeck + 0.05, tz + tc, spanLen, 0.14, 2.48);
-          for (const rs of [-1, 1]) {
-            addBoxItem(railSilver, cx, yDeck + 0.18, tz + tc + rs * halfGauge, spanLen, 0.14, 0.09);
-          }
-          addBoxItem(railDarkMetal, cx, yDeck + 4.88, tz + tc, spanLen, 0.05, 0.05);
-          addBoxItem(railDarkMetal, cx, yDeck + 5.42, tz + tc, spanLen, 0.05, 0.05);
-        }
-
-        const isWest = x1 <= fromX + 1.0;
-        const stepDir = isWest ? -1 : 1;
         const startX = isWest ? (fromX - 28) : (toX + 28);
         const endX = isWest ? -MAP_RAIL_LIMIT_X : MAP_RAIL_LIMIT_X;
+        const minPierX = isWest ? (endX + 24) : (toX + 14);
+        const maxPierX = isWest ? (fromX - 14) : (endX - 24);
+        const colSpanZ = isFull4 ? (outerAbs - 1.65) : 0;
 
         if (isElevated) {
-          let px = startX;
-          while (isWest ? (px >= endX + 24) : (px <= endX - 24)) {
-            if (roadClearForPier(px)) {
-              const py = terrainHeightAt(px, tz);
-              const colTop = py + deckH - 1.72;
+          let rawPx = startX;
+          while (isWest ? (rawPx >= endX + 24) : (rawPx <= endX - 24)) {
+            const px = resolveRoadClearPierX(rc, rawPx, minPierX, maxPierX, colSpanZ);
+            if (px !== null) {
+              const pCurve = evalRailCurve(rc, px);
+              const pz = pCurve.z;
+              const pRy = pCurve.yaw;
+              const py = terrainHeightAt(px, pz);
+              const pierDeckY = evalRailDeckY(rc, px);
+              const colTop = pierDeckY - 1.72;
               const colBot = py - 2.0;
-              const colH = colTop - colBot;
+              const colH = Math.max(1.5, colTop - colBot);
               if (isFull4) {
-                const colSpanZ = outerAbs - 1.65;
                 for (const sz of [-1, 1]) {
-                  addBoxItem(railConcrete, px, (colBot + colTop) * 0.5, tz + sz * colSpanZ, 1.24, colH, 1.18);
+                  addCurvedOffsetBox(railConcrete, px, (colBot + colTop) * 0.5, pz, sz * colSpanZ, 1.24, colH, 1.18, pRy);
                 }
-                addBoxItem(railConcrete, px, py + deckH - 1.88, tz, 1.48, 0.62, (outerAbs + 1.15) * 2);
-                addBoxItem(railConcrete, px, py + deckH - 1.48, tz, 1.42, 0.44, (outerAbs + 1.85) * 2);
+                addBoxItem(railConcrete, px, pierDeckY - 1.88, pz, 1.48, 0.62, (outerAbs + 1.15) * 2, pRy);
+                addBoxItem(railConcrete, px, pierDeckY - 1.48, pz, 1.42, 0.44, (outerAbs + 1.85) * 2, pRy);
               } else {
-                addBoxItem(railConcrete, px, (colBot + colTop) * 0.5, tz, 1.24, colH, 1.85);
-                addBoxItem(railConcrete, px, py + deckH - 1.96, tz, 1.48, 0.52, 4.45);
-                addBoxItem(railConcrete, px, py + deckH - 1.52, tz, 1.42, 0.46, 6.95);
+                addBoxItem(railConcrete, px, (colBot + colTop) * 0.5, pz, 1.24, colH, 1.85, pRy);
+                addBoxItem(railConcrete, px, pierDeckY - 1.96, pz, 1.48, 0.52, 4.45, pRy);
+                addBoxItem(railConcrete, px, pierDeckY - 1.52, pz, 1.42, 0.46, 6.95, pRy);
               }
             }
-            const pierPitch = Math.abs(px) < 2600 ? 40 : (Math.abs(px) < 5600 ? 80 : 160);
-            px += stepDir * pierPitch;
+            const pierPitch = Math.abs(rawPx) < 2600 ? 40 : (Math.abs(rawPx) < 5600 ? 80 : 160);
+            rawPx += stepDir * pierPitch;
           }
         }
 
@@ -8022,11 +8951,14 @@ function buildLowPolyTownExpansion(
         const mastLimit = 4600;
         const mastHalfZ = outerAbs + 2.15;
         while (isWest ? (mx >= -mastLimit) : (mx <= mastLimit)) {
-          const py = terrainHeightAt(mx, tz) + deckH;
+          const mCurve = evalRailCurve(rc, mx);
+          const mz = mCurve.z;
+          const mRy = mCurve.yaw;
+          const py = evalRailDeckY(rc, mx);
           for (const sz of [-1, 1]) {
-            addBoxItem(railDarkMetal, mx, py + 2.86, tz + sz * mastHalfZ, 0.24, 5.72, 0.24);
+            addCurvedOffsetBox(railDarkMetal, mx, py + 2.86, mz, sz * mastHalfZ, 0.24, 5.72, 0.24, mRy);
           }
-          addBoxItem(railDarkMetal, mx, py + 5.44, tz, 0.22, 0.24, mastHalfZ * 2 + 0.36);
+          addBoxItem(railDarkMetal, mx, py + 5.44, mz, 0.22, 0.24, mastHalfZ * 2 + 0.36, mRy);
           const mastPitch = Math.abs(mx) < 2400 ? 48 : 96;
           mx += stepDir * mastPitch;
         }
@@ -8057,8 +8989,9 @@ function buildLowPolyTownExpansion(
       buildInstancedLayer('distant_rail_station_lamps', railLamps, outerMats.lamp),
     ];
     for (const m of railLayers) if (m) railGroup.add(m);
-    sprawlGroup.add(railGroup);
+    sprawlStaticGroup.add(railGroup);
   }
+  parentGroup.add(sprawlStaticGroup);
   parentGroup.add(sprawlGroup);
 
   const _expDt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - _expT0;

@@ -3206,14 +3206,33 @@ const IKKODATE_BUILDERS = [
 export function buildRandomIkkodate(lot, mats, rnd, opts) {
   const roll = rnd();
   let idx = 0;
-  // Classic pitched-roof Japanese 2F houses + artistic monoslope-atrium designer houses
-  if (roll < 0.24) idx = 0;       // Kirizuma gable 2F
-  else if (roll < 0.38) idx = 1;  // Katanagare monoslope 2F
-  else if (roll < 0.58) idx = 2;  // Yosemune hipped 2F
-  else if (roll < 0.65) idx = 3;  // Kyosho narrow 3F
-  else if (roll < 0.79) idx = 4;  // Traditional Machiya gable 2F
-  else if (roll < 0.85) idx = 5;  // Courtyard hipped 2F
-  else idx = 6;                   // Contemporary Atrium Monoslope (`片流れ中庭`) 2F
+  const targetH = opts?.targetH;
+  if (Number.isFinite(targetH)) {
+    if (targetH >= 8.5) {
+      idx = 3;                      // Kyosho narrow 3F (~9.6 m ridge)
+    } else if (roll < 0.26) {
+      idx = 0;                      // Kirizuma gable 2F
+    } else if (roll < 0.42) {
+      idx = 1;                      // Katanagare monoslope 2F
+    } else if (roll < 0.64) {
+      idx = 2;                      // Yosemune hipped 2F
+    } else if (roll < 0.79) {
+      idx = 4;                      // Traditional Machiya gable 2F
+    } else if (roll < 0.86) {
+      idx = 5;                      // Courtyard hipped 2F
+    } else {
+      idx = 6;                      // Contemporary Atrium Monoslope (`片流れ中庭`) 2F
+    }
+  } else {
+    // Classic pitched-roof Japanese 2F houses + artistic monoslope-atrium designer houses
+    if (roll < 0.24) idx = 0;       // Kirizuma gable 2F
+    else if (roll < 0.38) idx = 1;  // Katanagare monoslope 2F
+    else if (roll < 0.58) idx = 2;  // Yosemune hipped 2F
+    else if (roll < 0.65) idx = 3;  // Kyosho narrow 3F
+    else if (roll < 0.79) idx = 4;  // Traditional Machiya gable 2F
+    else if (roll < 0.85) idx = 5;  // Courtyard hipped 2F
+    else idx = 6;                   // Contemporary Atrium Monoslope (`片流れ中庭`) 2F
+  }
   IKKODATE_BUILDERS[idx](lot, mats, rnd, opts);
 }
 

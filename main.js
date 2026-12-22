@@ -1911,6 +1911,9 @@ function animateFrame(now) {
       tier2Dist: 52,
     });
     if (cullStats?.pendingLazyBuilds > 0 || cullStats?.builtLazyCount > 0) {
+      if (cullStats.builtLazyCount > 0 && !cullStats.pendingLazyBuilds) {
+        atmosphere.requestShadowUpdate();
+      }
       markDirty(2);
     }
     updatePlacedMeshCulling(camera, bakingShadows);
