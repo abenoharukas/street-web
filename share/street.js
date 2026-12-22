@@ -6085,15 +6085,26 @@ function buildLowPolyTownExpansion(
             outFac[o4 + 2] = 0;
             outFac[o4 + 3] = -1;
           } else {
-            let uMeters;
-            if (rawNx > 0.5) uMeters = (0.5 - rawPz) * sz;
-            else if (rawNx < -0.5) uMeters = (rawPz + 0.5) * sz;
-            else if (rawNz > 0.5) uMeters = (rawPx + 0.5) * sx;
-            else uMeters = (0.5 - rawPx) * sx;
-            outFac[o4] = uMeters;
+            let u01;
+            let faceSpan;
+            if (rawNx > 0.5) {
+              u01 = 0.5 - rawPz;
+              faceSpan = sz;
+            } else if (rawNx < -0.5) {
+              u01 = rawPz + 0.5;
+              faceSpan = sz;
+            } else if (rawNz > 0.5) {
+              u01 = rawPx + 0.5;
+              faceSpan = sx;
+            } else {
+              u01 = 0.5 - rawPx;
+              faceSpan = sx;
+            }
+            const subUnits = Math.max(1, Math.round(faceSpan / 11.6));
+            outFac[o4] = faceSpan >= 4.2 ? u01 * subUnits * 11.6 : 0;
             outFac[o4 + 1] = facV0 + (rawPy + 0.5) * facSpanV;
             outFac[o4 + 2] = facStyle;
-            outFac[o4 + 3] = facBldgH;
+            outFac[o4 + 3] = faceSpan >= 4.2 ? facBldgH : -1;
           }
         }
       }
