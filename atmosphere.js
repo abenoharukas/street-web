@@ -672,9 +672,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       const nightSkyT = clamp(skyUniforms.uNightT, 0.0, 1.0);
       const afterglow = skyUniforms.uAfterglowStrength;
       const daySkyW = clamp(float(1.0).sub(nightSkyT).sub(afterglow.mul(0.72)), 0.0, 1.0);
-      const ovaDayZen = vec3(0.026, 0.155, 0.640);
-      const ovaDayMid = vec3(0.075, 0.360, 0.880);
-      const ovaDayHor = vec3(0.340, 0.680, 0.980);
+      const ovaDayZen = vec3(0.045, 0.285, 0.780);
+      const ovaDayMid = vec3(0.115, 0.560, 0.960);
+      const ovaDayHor = vec3(0.420, 0.820, 1.000);
       const ovaLow = mix(ovaDayHor, ovaDayMid, smoothstep(0.0, 0.32, hCurve));
       const ovaDay = mix(ovaLow, ovaDayZen, smoothstep(0.24, 0.90, hCurve));
       color.assign(
@@ -765,13 +765,13 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           duskGlow,
         );
         const gMidDay = mix(
-          vec3(0.48, 0.64, 0.88),
-          mix(skyUniforms.uRoseColor.mul(0.86), vec3(0.30, 0.24, 0.50), 0.52),
+          vec3(0.64, 0.78, 0.96),
+          mix(skyUniforms.uRoseColor.mul(0.88), vec3(0.36, 0.28, 0.56), 0.48),
           duskGlow,
         );
         const gShdDay = mix(
-          vec3(0.24, 0.37, 0.64),
-          vec3(0.11, 0.12, 0.30),
+          vec3(0.42, 0.56, 0.82),
+          vec3(0.16, 0.18, 0.38),
           duskGlow,
         );
 

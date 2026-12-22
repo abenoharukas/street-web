@@ -81,7 +81,7 @@ const ffSignAccent = Fn(([sIn]) => {
 const ffPosterPigment = Fn(([cIn, satBoost]) => {
   const luma = dot(cIn, LUMA_VEC);
   const sat = mix(vec3(luma), cIn, satBoost);
-  return clamp(sat.mul(0.96).add(vec3(0.008, 0.011, 0.022)), vec3(0.0), vec3(1.35));
+  return clamp(sat.mul(1.02).add(vec3(0.012, 0.015, 0.026)), vec3(0.0), vec3(1.45));
 });
 
 /**
@@ -391,55 +391,55 @@ function buildDualModeAnalyticalShadeFn(u, { isWetGround = false, isLuminous = f
     const outHdr = vec3(0.0).toVar();
 
     If(u.uAnimeMode.greaterThan(0.5), () => {
-      // 1. Cel-Anime 3-band Makoto Shinkai cerulean-cobalt cel shading + layered architectural ribbon glass
-      const albedo = ffPosterPigment(wetBase, float(1.26));
+      // 1. Omorphia bright airy cel-anime shading + layered architectural ribbon glass
+      const albedo = ffPosterPigment(wetBase, float(1.42));
       const sunPresence = clamp(u.uKeyIntensity.div(3.4), 0.0, 1.08);
-      const weatherCalm = float(1.0).sub(wetness.mul(0.26));
+      const weatherCalm = float(1.0).sub(wetness.mul(0.24));
 
       const dayShadowTint = mix(
-        mix(vec3(0.34, 0.53, 0.94), vec3(0.36, 0.32, 0.84), afterglow),
-        vec3(0.24, 0.34, 0.58),
-        wetness.mul(0.55),
+        mix(vec3(0.46, 0.68, 1.12), vec3(0.46, 0.40, 0.96), afterglow),
+        vec3(0.30, 0.42, 0.68),
+        wetness.mul(0.52),
       );
-      const shadowTint = mix(dayShadowTint, vec3(0.09, 0.16, 0.42), nightT);
-      const dayLitTint = mix(vec3(1.08, 1.04, 0.95), vec3(1.28, 0.88, 0.62), afterglow.mul(0.86));
-      const litTint = mix(dayLitTint, vec3(0.20, 0.33, 0.72), nightT);
+      const shadowTint = mix(dayShadowTint, vec3(0.11, 0.19, 0.46), nightT);
+      const dayLitTint = mix(vec3(1.22, 1.16, 1.00), vec3(1.34, 0.92, 0.66), afterglow.mul(0.82));
+      const litTint = mix(dayLitTint, vec3(0.22, 0.36, 0.76), nightT);
 
-      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.48))).mul(weatherCalm)
-        .add(vec3(0.016, 0.038, 0.105).mul(float(1.0).sub(nightT.mul(0.40))));
+      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.42))).mul(weatherCalm)
+        .add(vec3(0.024, 0.056, 0.145).mul(float(1.0).sub(nightT.mul(0.38))));
 
       const shadowRgb = albedo.mul(
-        shadowTint.mul(float(0.62).add(hemi.mul(0.32))).mul(weatherCalm).add(skyBounce.mul(0.34)),
+        shadowTint.mul(float(0.78).add(hemi.mul(0.22))).mul(weatherCalm).add(skyBounce.mul(0.36)),
       );
       const fullBrightRgb = albedo.mul(
-        litTint.mul(float(0.88).add(sunPresence.mul(0.22)))
-          .add(u.uKeyColor.mul(0.11).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
+        litTint.mul(float(0.90).add(sunPresence.mul(0.24)))
+          .add(u.uKeyColor.mul(0.12).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
       );
       const brightRgb = mix(
         mix(shadowRgb, fullBrightRgb, 0.46),
         fullBrightRgb,
         clamp(sunPresence.mul(float(1.0).sub(wetness.mul(0.55))).add(nightT.mul(0.35)), 0.18, 1.0),
       );
-      const midRgb = mix(shadowRgb, brightRgb, 0.48);
+      const midRgb = mix(shadowRgb, brightRgb, 0.62);
 
-      const band1 = smoothstep(0.015, 0.065, ndl);
-      const band2 = smoothstep(0.315, 0.365, ndl);
+      const band1 = smoothstep(0.03, 0.048, ndl);
+      const band2 = smoothstep(0.22, 0.24, ndl);
       const celSurface = mix(mix(shadowRgb, midRgb, band1), brightRgb, band2).toVar();
 
       if (hasRibbonGlass) {
-        // Clean Shinkai Anime Architectural Glass (ZERO diagonal streaks!):
-        // Deep cobalt-navy recessed room interior + upper lintel drop-shadow + smooth vertical/Fresnel sky tint.
-        const roomCavity = vec3(0.028, 0.062, 0.138)
+        // Clean Omorphia Anime Architectural Glass (ZERO diagonal streaks!):
+        // Luminous cobalt-cerulean recessed room interior + upper lintel drop-shadow + smooth vertical/Fresnel sky tint.
+        const roomCavity = vec3(0.048, 0.105, 0.220)
           .mul(interiorDepth)
           .mul(mix(0.28, 1.0, dayVis));
         const animeSkyRefl = mix(
-          mix(vec3(0.22, 0.52, 0.94), vec3(0.82, 0.50, 0.56), afterglow.mul(0.76)),
-          vec3(0.05, 0.10, 0.24),
+          mix(vec3(0.32, 0.68, 1.00), vec3(0.88, 0.56, 0.62), afterglow.mul(0.76)),
+          vec3(0.06, 0.12, 0.28),
           nightT,
         );
         const glassCel = roomCavity
-          .add(animeSkyRefl.mul(skySheen.mul(mix(0.18, 0.44, dayVis))))
-          .mul(float(1.0).sub(topRevealShadow.mul(0.60)));
+          .add(animeSkyRefl.mul(skySheen.mul(mix(0.20, 0.48, dayVis))))
+          .mul(float(1.0).sub(topRevealShadow.mul(0.56)));
         celSurface.assign(mix(celSurface, glassCel, winMask));
       }
 
@@ -460,7 +460,7 @@ function buildDualModeAnalyticalShadeFn(u, { isWetGround = false, isLuminous = f
         const sunD = normalize(u.uSkySunDir);
         const scatter = pow(max(dot(ray, sunD), 0.0), 3.6).mul(0.48).mul(u.uGlowStrength);
 
-        const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), wetness.mul(0.65));
+        const dayBlue = mix(vec3(0.36, 0.72, 1.00), vec3(0.28, 0.42, 0.64), wetness.mul(0.65));
         const dayHaze = mix(u.uFogColor, dayBlue, float(0.62).mul(float(1.0).sub(nightT)));
         const duskHaze = mix(
           dayHaze,

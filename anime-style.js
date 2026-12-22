@@ -213,7 +213,7 @@ const animeWorldUV = Fn(([worldPos, geomN]) => {
 const animePosterPigment = Fn(([cIn, satBoost]) => {
   const luma = dot(cIn, LUMA_VEC);
   const sat = mix(vec3(luma), cIn, satBoost);
-  return clamp(sat.mul(0.96).add(vec3(0.008, 0.011, 0.022)), vec3(0.0), vec3(1.35));
+  return clamp(sat.mul(1.02).add(vec3(0.012, 0.015, 0.026)), vec3(0.0), vec3(1.45));
 });
 
 // Quantizes 3D streetlamp/shop PointLight pools into 3 crisp anime cel-airbrush bands.
@@ -233,14 +233,14 @@ const animePosterizeLightPool = Fn(([localLit]) => {
 // while smoothly rolling off highlights so streets & skies never blow out.
 const animeColorTonemapSRGB = Fn(([hdrLinear]) => {
   const x = max(hdrLinear, vec3(0.0));
-  // Subtle cool-cobalt shadow tint -> warm-clean highlight balance
-  const splitTone = mix(vec3(0.94, 0.99, 1.06), vec3(1.0), smoothstep(0.02, 0.26, dot(x, LUMA_VEC)));
+  // Delicate sky-blue shadow tint -> clean warm-neutral highlights
+  const splitTone = mix(vec3(0.96, 1.00, 1.06), vec3(1.0), smoothstep(0.02, 0.24, dot(x, LUMA_VEC)));
   const xc = x.mul(splitTone);
 
-  // Chroma-preserving rational anime shoulder curve (keeps saturation vivid in midtones & highlights!)
-  const mapped = xc.mul(xc.mul(0.20).add(1.0)).div(xc.mul(1.04).add(1.0));
+  // Chroma-preserving airy anime shoulder curve (keeps midtones luminous & saturation vivid!)
+  const mapped = xc.mul(xc.mul(0.26).add(1.0)).div(xc.mul(0.88).add(1.0));
   const lumaMapped = dot(mapped, LUMA_VEC);
-  const vivid = clamp(mix(vec3(lumaMapped), mapped, 1.08), vec3(0.0), vec3(1.0));
+  const vivid = clamp(mix(vec3(lumaMapped), mapped, 1.18), vec3(0.0), vec3(1.0));
   return sRGBTransferOETF(vivid);
 });
 
@@ -301,7 +301,7 @@ function buildAnimeAerialHazeFn(u) {
       const sunD = normalize(u.uSkySunDir);
       const scatter = pow(max(dot(ray, sunD), 0.0), 3.6).mul(0.48).mul(u.uGlowStrength);
 
-      const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), wet.mul(0.65));
+      const dayBlue = mix(vec3(0.36, 0.72, 1.00), vec3(0.28, 0.42, 0.64), wet.mul(0.65));
       const dayHaze = mix(u.uFogColor, dayBlue, float(0.62).mul(float(1.0).sub(nightT)));
       const duskHaze = mix(
         dayHaze,
@@ -433,9 +433,9 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
       // Smooth out faint 2% procedural stucco pixel noise on clean architectural walls so anime walls are spotless!
       const baseLuma = dot(rawBase, LUMA_VEC);
       const smoothArchBase = (!isCel && !isFoliage && !isGround && !isLuminous)
-        ? mix(rawBase, vec3(baseLuma).mul(mix(vec3(1.0), rawBase.div(max(baseLuma, 0.05)), 0.92)), 0.35)
+        ? mix(rawBase, vec3(baseLuma).mul(mix(vec3(1.0), rawBase.div(max(baseLuma, 0.05)), 1.06)), 0.78)
         : rawBase;
-      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.36 : (isFoliage ? 1.38 : 1.26))).toVar();
+      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.48 : (isFoliage ? 1.50 : 1.42))).toVar();
 
       // Studio Ghibli / Shinkai 3-Tone Painted Leaf & Lawn Clusters (ONLY on foliage/grass, NEVER on building walls!)
       if (isFoliage) {
@@ -448,8 +448,8 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
           );
           const dabHi = smoothstep(0.51, 0.57, leafDab);
           const dabLo = float(1.0).sub(smoothstep(0.37, 0.43, leafDab));
-          albedo.assign(mix(albedo, albedo.mul(vec3(1.26, 1.32, 0.78)).add(vec3(0.02, 0.04, 0.0)), dabHi.mul(0.58)));
-          albedo.assign(mix(albedo, albedo.mul(vec3(0.48, 0.68, 0.94)), dabLo.mul(0.54)));
+          albedo.assign(mix(albedo, albedo.mul(vec3(1.28, 1.34, 0.80)).add(vec3(0.02, 0.04, 0.0)), dabHi.mul(0.58)));
+          albedo.assign(mix(albedo, albedo.mul(vec3(0.56, 0.74, 0.98)), dabLo.mul(0.48)));
         });
       }
 
@@ -459,32 +459,32 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
       // Weather-aware sun factor: full punchy anime cel contrast on sunny/clear days (~1.0),
       // naturally damped in rain/overcast (~0.25) so rainy streets NEVER look like an overexposed studio!
       const sunPresence = clamp(u.uKeyIntensity.div(3.4), 0.0, 1.08);
-      const weatherCalm = float(1.0).sub(rainOvercast.mul(0.26));
+      const weatherCalm = float(1.0).sub(rainOvercast.mul(0.24));
 
-      // Signature Japanese Anime Palette:
-      // - Shadows: Luminous Makoto Shinkai Cerulean / Cobalt Sky-Blue (NEVER dead charcoal gray!)
-      // - Sunlit Cels: Crisp warm ivory-cream in day -> molten golden-apricot at sunset -> cobalt moonlight at night
+      // Signature Omorphia Bright Anime Palette:
+      // - Shadows: Airy, luminous sky-blue / soft periwinkle (NEVER crushed dark navy!)
+      // - Sunlit Cels: Crisp bright warm ivory in day -> peach-apricot at sunset -> cobalt moonlight at night
       const dayShadowTint = mix(
-        mix(vec3(0.34, 0.53, 0.94), vec3(0.36, 0.32, 0.84), afterglow),
-        vec3(0.24, 0.34, 0.58),
-        rainOvercast.mul(0.55),
+        mix(vec3(0.46, 0.68, 1.12), vec3(0.46, 0.40, 0.96), afterglow),
+        vec3(0.30, 0.42, 0.68),
+        rainOvercast.mul(0.52),
       );
-      const nightShadowTint = vec3(0.09, 0.16, 0.42);
+      const nightShadowTint = vec3(0.11, 0.19, 0.46);
       const shadowTint = mix(dayShadowTint, nightShadowTint, nightT);
 
-      const dayLitTint = mix(vec3(1.08, 1.04, 0.95), vec3(1.28, 0.88, 0.62), afterglow.mul(0.86));
-      const nightLitTint = vec3(0.20, 0.33, 0.72);
+      const dayLitTint = mix(vec3(1.22, 1.16, 1.00), vec3(1.34, 0.92, 0.66), afterglow.mul(0.82));
+      const nightLitTint = vec3(0.22, 0.36, 0.76);
       const litTint = mix(dayLitTint, nightLitTint, nightT);
 
-      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.48))).mul(weatherCalm)
-        .add(vec3(0.016, 0.038, 0.105).mul(float(1.0).sub(nightT.mul(0.40))));
+      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.42))).mul(weatherCalm)
+        .add(vec3(0.024, 0.056, 0.145).mul(float(1.0).sub(nightT.mul(0.38))));
 
       const shadowRgb = albedo.mul(
-        shadowTint.mul(float(0.62).add(hemi.mul(0.32))).mul(weatherCalm).add(skyBounce.mul(0.34)),
+        shadowTint.mul(float(0.78).add(hemi.mul(0.22))).mul(weatherCalm).add(skyBounce.mul(0.36)),
       );
       const fullBrightRgb = albedo.mul(
-        litTint.mul(float(0.88).add(sunPresence.mul(0.22)))
-          .add(keyCol.mul(0.11).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
+        litTint.mul(float(0.90).add(sunPresence.mul(0.24)))
+          .add(keyCol.mul(0.12).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
       );
       // In heavy rain (`sunPresence ~ 0.28`), `brightRgb` calms down toward overcast gouache midtone (zero studio glare!)
       const brightRgb = mix(
@@ -492,22 +492,20 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
         fullBrightRgb,
         clamp(sunPresence.mul(float(1.0).sub(rainOvercast.mul(0.55))).add(nightT.mul(0.35)), 0.18, 1.0),
       );
-      const midRgb = mix(shadowRgb, brightRgb, 0.48);
+      const midRgb = mix(shadowRgb, brightRgb, 0.62);
 
-      // Pure geometric cel bands (`geomN` ONLY -> 100% spotless flat wall planes, zero sawtooth shadow teeth!)
-      const fw = clamp(fwHint.mul(isCel ? 1.05 : 1.35), 0.008, 0.048);
+      // Crisp graphic cel-anime bands (`geomN` ONLY -> razor-clean flat planes, zero soft PBR rolloff!)
+      const fw = clamp(fwHint.mul(isCel ? 0.50 : 0.62), 0.004, 0.022);
       const band1 = smoothstep(float(0.04).sub(fw), float(0.04).add(fw), ndlProbe);
-      const band2 = smoothstep(float(0.34).sub(fw), float(0.34).add(fw), ndlProbe);
+      const band2 = smoothstep(float(0.24).sub(fw), float(0.24).add(fw), ndlProbe);
 
       const geomCelRgb = mix(shadowRgb, midRgb, band1).toVar();
       geomCelRgb.assign(mix(geomCelRgb, brightRgb, band2));
 
-      // Grazing-safe smooth PCF Cast-Shadow Blend:
-      // Fades out shadow-map occlusion on grazing walls (`ndlProbe < 0.26`) to eliminate diagonal PCF moiré stripes,
-      // and blends smoothly (`smoothstep(0.18, 0.86)`) so roof eaves NEVER show jagged Lego sawtooth teeth!
+      // Crisp anime cast-shadow terminator (still grazing-guarded to prevent PCF moiré on near-parallel walls)
       const grazingGuard = smoothstep(0.05, 0.28, ndlProbe);
       const cleanShadowVis = float(1.0).sub(shadowOccProp.mul(grazingGuard));
-      const effCastVis = mix(smoothstep(0.18, 0.86, cleanShadowVis), float(1.0), nightT.mul(0.85));
+      const effCastVis = mix(smoothstep(0.42, 0.56, cleanShadowVis), float(1.0), nightT.mul(0.85));
 
       const surfaceRgb = mix(shadowRgb, geomCelRgb, effCastVis).toVar();
 
@@ -1140,23 +1138,23 @@ export class AnimePostNode extends TempNode {
         const linPeak = max(rawLin.r, max(rawLin.g, rawLin.b));
         const roomGlowKeep = smoothstep(u.uRoomGlowLo, u.uRoomGlowHi, linPeak).mul(mix(0.62, 0.98, nightT));
 
-        const gouacheLin = animePosterPigment(rawLin, float(1.26));
-        const celStep = smoothstep(0.04, 0.14, ndlHero);
+        const gouacheLin = animePosterPigment(rawLin, float(1.44));
+        const celStep = smoothstep(0.02, 0.055, ndlHero);
         const heroShdTint = mix(
-          mix(vec3(0.58, 0.78, 1.32), vec3(0.66, 0.60, 1.28), afterglow),
-          vec3(0.52, 0.70, 1.30),
+          mix(vec3(0.68, 0.84, 1.28), vec3(0.72, 0.64, 1.24), afterglow),
+          vec3(0.56, 0.74, 1.30),
           nightT,
         );
-        const heroLitTint = mix(vec3(1.10, 1.05, 0.96), vec3(1.24, 0.92, 0.74), afterglow);
-        const shdCol = gouacheLin.mul(heroShdTint).add(vec3(0.010, 0.022, 0.058).mul(float(1.0).sub(linLuma)));
+        const heroLitTint = mix(vec3(1.24, 1.16, 1.01), vec3(1.32, 0.96, 0.76), afterglow);
+        const shdCol = gouacheLin.mul(heroShdTint).add(vec3(0.014, 0.026, 0.064).mul(float(1.0).sub(linLuma)));
         const litCol = gouacheLin.mul(heroLitTint);
         const celHero = mix(shdCol, litCol, celStep).toVar();
 
-        // Apply matching Shinkai cerulean aerial perspective to distant hero towers (`240 m..2600 m`)
+        // Apply matching airy cerulean aerial perspective to distant hero towers (`240 m..2600 m`)
         If(u.uFogEnabled.greaterThan(0.5), () => {
           const span = max(u.uFogFar.mul(0.58).sub(240.0), 320.0);
           const hazeT = clamp(distM.sub(240.0).div(span), 0.0, 0.44);
-          const dayBlue = mix(vec3(0.24, 0.54, 0.96), vec3(0.22, 0.34, 0.56), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
+          const dayBlue = mix(vec3(0.36, 0.72, 1.00), vec3(0.28, 0.42, 0.64), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
           const heroHaze = mix(
             mix(mix(u.uFogColor, dayBlue, 0.62), u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)), clamp(afterglow.mul(0.64), 0.0, 0.68)),
             vec3(0.022, 0.045, 0.140).add(u.uFogColor.mul(0.32)),
@@ -1347,12 +1345,12 @@ export class AnimePostNode extends TempNode {
         const relLap = max(fgLapH, fgLapV).div(max(zc, 1e-5));
         const relSpan = max(zc.sub(zMin), 0.0).div(max(zc, 1e-5));
 
-        const silhouette = smoothstep(0.032, 0.115, relLap).mul(smoothstep(0.045, 0.160, relSpan));
-        const bigSil = smoothstep(0.14, 0.40, relSpan);
+        const silhouette = smoothstep(0.055, 0.165, relLap).mul(smoothstep(0.065, 0.20, relSpan));
+        const bigSil = smoothstep(0.16, 0.42, relSpan);
 
         const crease = float(0.0).toVar();
         const clsBorder = float(0.0).toVar();
-        const creaseDistFade = float(1.0).sub(smoothstep(180.0, 780.0, distM));
+        const creaseDistFade = float(1.0).sub(smoothstep(160.0, 680.0, distM));
         If(creaseDistFade.greaterThan(0.001).and(cls0.greaterThan(0.05)), () => {
           const nc = normalize(gc.rgb.mul(2.0).sub(1.0));
           const nDiff = float(0.0).toVar();
@@ -1366,41 +1364,41 @@ export class AnimePostNode extends TempNode {
             cDiff.assign(max(cDiff, abs(gs.a.sub(cls0))));
           });
 
-          crease.assign(smoothstep(0.24, 0.52, nDiff).mul(0.80).mul(creaseDistFade));
-          clsBorder.assign(smoothstep(0.06, 0.14, cDiff).mul(0.66).mul(creaseDistFade));
+          crease.assign(smoothstep(0.30, 0.60, nDiff).mul(0.42).mul(creaseDistFade));
+          clsBorder.assign(smoothstep(0.09, 0.18, cDiff).mul(0.36).mul(creaseDistFade));
         });
 
         const edgeCel = cls0.greaterThanEqual(0.62).and(cls0.lessThan(0.88));
         const isFoliageOrGround = cls0.greaterThan(0.05).and(cls0.lessThan(0.36));
 
-        const edge = max(silhouette.mul(float(0.84).add(bigSil.mul(0.16))), max(crease, clsBorder)).toVar();
+        const edge = max(silhouette.mul(float(0.80).add(bigSil.mul(0.20))), max(crease, clsBorder)).toVar();
         If(isFoliageOrGround, () => {
-          edge.assign(max(silhouette.mul(0.62), edge.mul(0.42)));
+          edge.assign(max(silhouette.mul(0.48), edge.mul(0.32)));
         });
         edge.assign(
           edgeCel.select(
-            clamp(edge.mul(1.10), 0.0, 1.0),
-            clamp(edge.mul(mix(0.80, 0.98, bigSil)), 0.0, 1.0),
+            clamp(edge.mul(0.78), 0.0, 1.0),
+            clamp(edge.mul(mix(0.46, 0.64, bigSil)), 0.0, 1.0),
           ),
         );
 
-        // Keeps 1px outlines crisp across Street (<150 m) AND Overview towers/blocks (400..1450 m), fading softly by 2350 m
+        // Keeps whisper-thin hairlines crisp across Street & Overview, softly dissolving in far air
         const farFade = float(1.0)
-          .sub(smoothstep(280.0, 1450.0, distM).mul(0.65))
-          .mul(float(1.0).sub(smoothstep(1600.0, 2400.0, distM)));
+          .sub(smoothstep(240.0, 1300.0, distM).mul(0.70))
+          .mul(float(1.0).sub(smoothstep(1500.0, 2350.0, distM)));
         const linPeak = max(outLin.r, max(outLin.g, outLin.b));
         const lumSuppress = float(1.0)
           .sub(smoothstep(0.92, 1.70, linPeak))
           .mul(isLum.select(float(0.04), float(1.0)));
         const puddleSuppress = float(1.0).sub(puddleReflMask.mul(0.88));
-        const maxEdge = edgeCel.select(float(0.90), float(0.80));
+        const maxEdge = edgeCel.select(float(0.54), float(0.42));
         edge.assign(clamp(edge.mul(farFade).mul(lumSuppress).mul(puddleSuppress), 0.0, maxEdge));
 
-        const baseInkLin = mix(vec3(0.015, 0.014, 0.032), vec3(0.008, 0.012, 0.032), nightT);
-        const localTintedInk = min(outLin, vec3(0.85)).mul(vec3(0.16, 0.19, 0.32));
-        const inkLin = mix(baseInkLin, localTintedInk, edgeCel.select(float(0.12), float(0.28))).toVar();
-        const hazeBlend = smoothstep(220.0, 1500.0, distM).mul(0.68);
-        inkLin.assign(mix(inkLin, vec3(0.06, 0.14, 0.34).add(u.uFogColor.mul(0.22)), hazeBlend));
+        const baseInkLin = mix(vec3(0.048, 0.046, 0.088), vec3(0.018, 0.024, 0.056), nightT);
+        const localTintedInk = min(outLin, vec3(0.95)).mul(vec3(0.24, 0.28, 0.42));
+        const inkLin = mix(baseInkLin, localTintedInk, edgeCel.select(float(0.26), float(0.42))).toVar();
+        const hazeBlend = smoothstep(200.0, 1400.0, distM).mul(0.72);
+        inkLin.assign(mix(inkLin, vec3(0.10, 0.22, 0.46).add(u.uFogColor.mul(0.26)), hazeBlend));
 
         outLin.assign(mix(outLin, inkLin, edge));
       });
@@ -1487,8 +1485,8 @@ export class AnimePostNode extends TempNode {
       const bloomLin = glowTight.mul(0.040).add(glowMulti.mul(0.44)).mul(u.uHalationEnabled);
       hdrCol.addAssign(bloomLin);
 
-      const vignette = float(1.0).sub(r2.mul(0.09));
-      const exposedLin = hdrCol.mul(u.uExposure.mul(0.96)).mul(vignette);
+      const vignette = float(1.0).sub(r2.mul(0.035));
+      const exposedLin = hdrCol.mul(u.uExposure.mul(1.12)).mul(vignette);
 
       // Vibrant Anime Color-Preserving Tonemap (luminous cerulean blues, clean whites, lush greens, zero ACES mud!)
       const printSrgb = animeColorTonemapSRGB(exposedLin).toVar();

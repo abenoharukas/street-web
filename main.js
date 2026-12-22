@@ -1907,8 +1907,8 @@ function animateFrame(now) {
     const cullStats = updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: bakingShadows,
       occluderBoxes: getHeroOccluderBoxes(),
-      tier1Dist: 145,
-      tier2Dist: 52,
+      tier1Dist: 220,
+      tier2Dist: 110,
     });
     if (cullStats?.pendingLazyBuilds > 0 || cullStats?.builtLazyCount > 0) {
       if (cullStats.builtLazyCount > 0 && !cullStats.pendingLazyBuilds) {
@@ -2028,8 +2028,8 @@ function renderTourFrame(simMs) {
   updateStreetCulling(streetGroup, camera, {
     shadowBakeTier0: false,
     occluderBoxes: getHeroOccluderBoxes(),
-    tier1Dist: 145,
-    tier2Dist: 52,
+    tier1Dist: 220,
+    tier2Dist: 110,
   });
   updatePlacedMeshCulling(camera, false);
   updateBloomStrength();
@@ -2083,8 +2083,8 @@ updateCameraHud();
 updateStreetCulling(streetGroup, camera, {
   shadowBakeTier0: false,
   occluderBoxes: getHeroOccluderBoxes(),
-  tier1Dist: 145,
-  tier2Dist: 52,
+  tier1Dist: 220,
+  tier2Dist: 110,
 });
 
 // Render the very first visible 3D frame NOW (< 2s!) and bake directional shadows on Frame 2
@@ -2185,8 +2185,8 @@ async function runPostBootStreaming() {
     const postBatchStats = updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: i === batches.length - 1,
       occluderBoxes: getHeroOccluderBoxes(),
-      tier1Dist: 145,
-      tier2Dist: 52,
+      tier1Dist: 220,
+      tier2Dist: 110,
     });
     if (postBatchStats?.pendingLazyBuilds > 0) {
       markDirty(2);

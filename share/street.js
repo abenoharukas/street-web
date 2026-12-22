@@ -630,8 +630,8 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
 
   const darkDefs = [
     { hex: 0x363a40, style: 'siding' },
-    { hex: 0x2c3848, style: 'siding' },
-    { hex: 0x4b4843, style: 'siding' },
+    { hex: 0x4a6fa5, style: 'siding' },
+    { hex: 0x7b756b, style: 'siding' },
   ];
   const houseDarkWalls = darkDefs.map((d, i) =>
     stdPbr(`house_dark_${i}`, createWallCladdingPBR({ baseHex: d.hex, style: 'siding', seed: 401 + i * 71 }), { metalness: 0.08 }),
@@ -642,11 +642,11 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   );
   const woodAccentWall = stdPbr(
     'wood_accent_wall',
-    createWallCladdingPBR({ baseHex: 0x8f5e3b, style: 'wood_warm', seed: 733 }),
+    createWallCladdingPBR({ baseHex: 0xc88a55, style: 'wood_warm', seed: 733 }),
   );
   const washikiLower = stdPbr(
     'washiki_lower',
-    createWallCladdingPBR({ baseHex: 0x563924, style: 'yakisugi', seed: 829 }),
+    createWallCladdingPBR({ baseHex: 0x8a6142, style: 'yakisugi', seed: 829 }),
   );
   const shikkuiWall = stdPbr(
     'shikkui_wall',
@@ -655,11 +655,11 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
 
   // 2. Commercial Upper-Storey Architectural Concrete & Mortar Plaster Walls (`水泥灰墙・モルタル仕上げ`)
   const commPalette = [
-    { baseHex: 0xd6d3cc, accentHex: null },
-    { baseHex: 0xc5c3bc, accentHex: null },
-    { baseHex: 0xb7b4ad, accentHex: null },
-    { baseHex: 0xa8adb2, accentHex: null },
-    { baseHex: 0x96999d, accentHex: null },
+    { baseHex: 0xf7f2e7, accentHex: null },
+    { baseHex: 0xe6f1fa, accentHex: null },
+    { baseHex: 0xeef5e6, accentHex: null },
+    { baseHex: 0xfaebd2, accentHex: null },
+    { baseHex: 0xdbe3eb, accentHex: null },
   ];
   const commUppers = commPalette.map((p, i) =>
     stdPbr(
@@ -670,17 +670,17 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   // Varied Japanese apartment mansion concrete/mortar palette: warm beige (米色), deep brown (深棕色),
   // matte charcoal-black (深灰黑), and architectural off-white/grey (白色/浅灰) — zero small tiles!
   const mansionPalette = [
-    0xdccdb8, // warm beige (米色)
-    0x564133, // deep warm brown (深棕色)
-    0x33373d, // matte charcoal-black (深灰黑)
-    0xe6e2da, // clean architectural off-white (白色)
-    0xcabaa2, // muted sand-beige (暖米灰)
-    0x46352a, // espresso dark brown (深咖棕)
-    0x2a2e34, // dark slate black (炭黑)
-    0xb7b4ad, // architectural concrete grey (水泥灰)
-    0x525c68, // steel blue-slate (青灰鋼色)
-    0x394452, // deep indigo-slate (紺青スレート)
-    0xa17762, // muted terracotta clay (弁柄土)
+    0xf2e4cc, // warm cream beige (米色)
+    0x9a6d4f, // warm cinnamon brown (暖棕)
+    0x64788e, // clean steel slate-blue (青灰)
+    0xf6f3ec, // crisp architectural white (白色)
+    0xe5d3b7, // sunny sand-beige (暖米)
+    0x855f48, // toasted cedar brown (栗棕)
+    0x566c8a, // bright slate indigo (藍灰)
+    0xd5d8dc, // airy concrete grey (浅灰)
+    0x7692b0, // clear sky-slate (晴空青灰)
+    0x4e74a1, // crisp cerulean-slate (紺青)
+    0xd48e70, // bright terracotta clay (弁柄土)
   ];
   const mansionWalls = mansionPalette.map((hex, i) => {
     const b = stdPbr(
@@ -742,20 +742,20 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
         transmission: 0.96,
         ior: 1.50,
       }));
-  const shop3dPlasterWarm = std('shop3d_plaster_warm', { color: 0x9e8165, emissive: 0xd9a05b, emissiveIntensity: 0, roughness: 0.84 });
-  const shop3dPlasterCream = std('shop3d_plaster_cream', { color: 0xb7ac9c, emissive: 0xe3be86, emissiveIntensity: 0, roughness: 0.82 });
-  const shop3dPlasterCool = std('shop3d_plaster_cool', { color: 0xc8ced4, emissive: 0xd8e8f5, emissiveIntensity: 0, roughness: 0.76 });
-  const shop3dWoodDark = std('shop3d_wood_dark', { color: 0x473526, emissive: 0x6b4728, emissiveIntensity: 0, roughness: 0.52 });
-  const shop3dWoodWarm = std('shop3d_wood_warm', { color: 0x7c593e, emissive: 0xb57b42, emissiveIntensity: 0, roughness: 0.56 });
-  const shop3dFloorDark = std('shop3d_floor_dark', { color: 0x514437, roughness: 0.32 });
-  const shop3dFloorLight = std('shop3d_floor_light', { color: 0xb4b2ac, emissive: 0xc7d2dc, emissiveIntensity: 0, roughness: 0.20 });
-  const shop3dCeilWood = std('shop3d_ceil_wood', { color: 0x5e4934, emissive: 0xa6743c, emissiveIntensity: 0, roughness: 0.78 });
-  const shop3dCeilWhite = std('shop3d_ceil_white', { color: 0xd1d4d7, emissive: 0xe8e4da, emissiveIntensity: 0, roughness: 0.75 });
-  const shop3dMetalDark = std('shop3d_metal_dark', { color: 0x333337, roughness: 0.30, metalness: 0.85 });
-  const shop3dGoodsRed = std('shop3d_goods_red', { color: 0xc8554c, roughness: 0.48 });
-  const shop3dGoodsBlue = std('shop3d_goods_blue', { color: 0x598ac8, roughness: 0.48 });
-  const shop3dGoodsOchre = std('shop3d_goods_ochre', { color: 0xd4a955, roughness: 0.48 });
-  const shop3dGoodsGreen = std('shop3d_goods_green', { color: 0x55a574, roughness: 0.48 });
+  const shop3dPlasterWarm = std('shop3d_plaster_warm', { color: 0xdab890, emissive: 0xd9a05b, emissiveIntensity: 0, roughness: 0.84 });
+  const shop3dPlasterCream = std('shop3d_plaster_cream', { color: 0xede2ce, emissive: 0xe3be86, emissiveIntensity: 0, roughness: 0.82 });
+  const shop3dPlasterCool = std('shop3d_plaster_cool', { color: 0xe0ebf5, emissive: 0xd8e8f5, emissiveIntensity: 0, roughness: 0.76 });
+  const shop3dWoodDark = std('shop3d_wood_dark', { color: 0x825b3d, emissive: 0x6b4728, emissiveIntensity: 0, roughness: 0.52 });
+  const shop3dWoodWarm = std('shop3d_wood_warm', { color: 0xba8754, emissive: 0xb57b42, emissiveIntensity: 0, roughness: 0.56 });
+  const shop3dFloorDark = std('shop3d_floor_dark', { color: 0x87725c, roughness: 0.32 });
+  const shop3dFloorLight = std('shop3d_floor_light', { color: 0xd8d5ce, emissive: 0xc7d2dc, emissiveIntensity: 0, roughness: 0.20 });
+  const shop3dCeilWood = std('shop3d_ceil_wood', { color: 0xa47d54, emissive: 0xa6743c, emissiveIntensity: 0, roughness: 0.78 });
+  const shop3dCeilWhite = std('shop3d_ceil_white', { color: 0xf0f2f4, emissive: 0xe8e4da, emissiveIntensity: 0, roughness: 0.75 });
+  const shop3dMetalDark = std('shop3d_metal_dark', { color: 0x4f5866, roughness: 0.30, metalness: 0.85 });
+  const shop3dGoodsRed = std('shop3d_goods_red', { color: 0xf0584d, roughness: 0.48 });
+  const shop3dGoodsBlue = std('shop3d_goods_blue', { color: 0x4a9cf0, roughness: 0.48 });
+  const shop3dGoodsOchre = std('shop3d_goods_ochre', { color: 0xf5c442, roughness: 0.48 });
+  const shop3dGoodsGreen = std('shop3d_goods_green', { color: 0x48c47a, roughness: 0.48 });
   const shop3dMenuPlaque = std('shop3d_menu_plaque', { color: 0xeadab7, roughness: 0.82 });
   const shop3dLampWarm = std('shop3d_lamp_warm', {
     color: 0xfff3de, emissive: 0xffd792, emissiveIntensity: 0, roughness: 0.15,
@@ -783,46 +783,46 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     });
   };
   const fasciasIzakaya = [
-    makeFascia({ bg: '#261b14', fg: '#f5ebd6', text: '居酒屋 八重', sub: '炭火焼・地酒・肴', border: '#5c4128', backlit: false }),
-    makeFascia({ bg: '#8c251e', fg: '#fff6e4', text: '旬菜酒場 まる屋', sub: 'おでん・串焼き', border: '#2b221c' }),
-    makeFascia({ bg: '#1e2c42', fg: '#f4efe2', text: '炭火焼鳥 とり源', sub: '備長炭使用', border: '#383028' }),
-    makeFascia({ bg: '#34261c', fg: '#f7e6bf', text: '炉端焼 磯舟', sub: '直送鮮魚・日本酒', border: '#6b4f35', backlit: false }),
-    makeFascia({ bg: '#5a1e1b', fg: '#fff5df', text: '鉄板お好み 鶴橋亭', sub: 'ねぎ焼・焼きそば', border: '#2c1f1a' }),
-    makeFascia({ bg: '#1d3830', fg: '#f2ead8', text: 'おばんざい 小春', sub: '季節料理・銘酒', border: '#4d3b28' }),
-    makeFascia({ bg: '#2b2638', fg: '#f5e8c8', text: '串揚げ・酒処 瓢箪', sub: '揚げたて創作串', border: '#5c4c38' }),
+    makeFascia({ bg: '#734d34', fg: '#fff7e6', text: '居酒屋 八重', sub: '炭火焼・地酒・肴', border: '#b38350', backlit: false }),
+    makeFascia({ bg: '#d63f35', fg: '#fff9ed', text: '旬菜酒場 まる屋', sub: 'おでん・串焼き', border: '#7d2620' }),
+    makeFascia({ bg: '#2e62a3', fg: '#f7f4ec', text: '炭火焼鳥 とり源', sub: '備長炭使用', border: '#1f416e' }),
+    makeFascia({ bg: '#f5ecda', fg: '#6b3e22', text: '炉端焼 磯舟', sub: '直送鮮魚・日本酒', border: '#a37245', backlit: false }),
+    makeFascia({ bg: '#c94338', fg: '#fff8ea', text: '鉄板お好み 鶴橋亭', sub: 'ねぎ焼・焼きそば', border: '#6b231d' }),
+    makeFascia({ bg: '#2e876d', fg: '#f7fff8', text: 'おばんざい 小春', sub: '季節料理・銘酒', border: '#1f5e4b' }),
+    makeFascia({ bg: '#5a5085', fg: '#fff6e0', text: '串揚げ・酒処 瓢箪', sub: '揚げたて創作串', border: '#3d345c' }),
   ];
   const fasciasRamen = [
-    makeFascia({ bg: '#a32820', fg: '#fff6e0', text: '中華そば 一番軒', sub: '自家製麺・支那そば', border: '#241e1a' }),
-    makeFascia({ bg: '#302319', fg: '#f5ecd8', text: '手打蕎麦 薮久', sub: '石臼挽き二八蕎麦', border: '#5e442b', backlit: false }),
-    makeFascia({ bg: '#d49a2a', fg: '#1c1814', text: '濃厚鶏白湯 麺屋湊', sub: '特製つけ麺・餃子', border: '#2b2219' }),
-    makeFascia({ bg: '#1c2636', fg: '#f6efe0', text: '讃岐うどん 瀬戸内庵', sub: '揚げたて天ぷら', border: '#4f3f2c' }),
-    makeFascia({ bg: '#7a221c', fg: '#fff8ec', text: '担々麺・点心 紅蘭', sub: '本格四川料理', border: '#2e211b' }),
-    makeFascia({ bg: '#f2ece0', fg: '#241e1a', text: '更科蕎麦 満月庵', sub: '鴨南蛮・天ざる', border: '#59422c', backlit: false }),
+    makeFascia({ bg: '#e33b2e', fg: '#fff8e8', text: '中華そば 一番軒', sub: '自家製麺・支那そば', border: '#8a2219' }),
+    makeFascia({ bg: '#8a5d3b', fg: '#fff6e4', text: '手打蕎麦 薮久', sub: '石臼挽き二八蕎麦', border: '#5c3c24', backlit: false }),
+    makeFascia({ bg: '#f2b730', fg: '#2b2012', text: '濃厚鶏白湯 麺屋湊', sub: '特製つけ麺・餃子', border: '#b37a12' }),
+    makeFascia({ bg: '#3263a8', fg: '#f7f5ee', text: '讃岐うどん 瀬戸内庵', sub: '揚げたて天ぷら', border: '#1f4170' }),
+    makeFascia({ bg: '#d43d33', fg: '#fff9f0', text: '担々麺・点心 紅蘭', sub: '本格四川料理', border: '#75201b' }),
+    makeFascia({ bg: '#faf4e6', fg: '#33281e', text: '更科蕎麦 満月庵', sub: '鴨南蛮・天ざる', border: '#9c7852', backlit: false }),
   ];
   const fasciasKissaten = [
-    makeFascia({ bg: '#1e362d', fg: '#e8d29c', text: '自家焙煎 珈琲琥珀', sub: 'COFFEE & TOAST', border: '#3b2c20' }),
-    makeFascia({ bg: '#b85c28', fg: '#fffaf0', text: '焼きたて 麦の穂パン', sub: 'BAKERY & CAFE', border: '#3d281c' }),
-    makeFascia({ bg: '#2c221e', fg: '#f2e4c6', text: '純喫茶 すずらん', sub: 'SINCE 1978', border: '#6e5536' }),
-    makeFascia({ bg: '#243447', fg: '#f5ebd6', text: '洋菓子 パティスリー栞', sub: 'CAKE & TARTE', border: '#6b5842' }),
-    makeFascia({ bg: '#4a3525', fg: '#fff6e5', text: '紅茶専門店 カムパネルラ', sub: 'TEA SALON & SCONE', border: '#7d6245' }),
-    makeFascia({ bg: '#f3ede0', fg: '#2b4236', text: '甘味茶房 みどりや', sub: '抹茶パフェ・あんみつ', border: '#486152' }),
-    makeFascia({ bg: '#6e2b26', fg: '#f7ead2', text: 'ジャズ喫茶 木馬館', sub: 'VINYL & ESPRESSO', border: '#33241e' }),
+    makeFascia({ bg: '#2c8266', fg: '#fff4d4', text: '自家焙煎 珈琲琥珀', sub: 'COFFEE & TOAST', border: '#1e5c48' }),
+    makeFascia({ bg: '#e87a35', fg: '#fffaf0', text: '焼きたて 麦の穂パン', sub: 'BAKERY & CAFE', border: '#a34d1d' }),
+    makeFascia({ bg: '#855844', fg: '#fff4df', text: '純喫茶 すずらん', sub: 'SINCE 1978', border: '#5c3b2c' }),
+    makeFascia({ bg: '#3f76b0', fg: '#fff9ee', text: '洋菓子 パティスリー栞', sub: 'CAKE & TARTE', border: '#274d78' }),
+    makeFascia({ bg: '#b07b4f', fg: '#fff9ec', text: '紅茶専門店 カムパネルラ', sub: 'TEA SALON & SCONE', border: '#7d5432' }),
+    makeFascia({ bg: '#f7f2e4', fg: '#246648', text: '甘味茶房 みどりや', sub: '抹茶パフェ・あんみつ', border: '#4da378' }),
+    makeFascia({ bg: '#c94c40', fg: '#fff5e2', text: 'ジャズ喫茶 木馬館', sub: 'VINYL & ESPRESSO', border: '#7a2b23' }),
   ];
   const fasciasPharmacy = [
-    makeFascia({ bg: '#186e50', fg: '#ffffff', text: '処方箋 あおば薬局', sub: 'くすり・日用品・調剤', border: '#cfd6d2' }),
-    makeFascia({ bg: '#1c568c', fg: '#ffffff', text: 'くらしの店 毎日屋', sub: '青果・精肉・日配品', border: '#d4dadf' }),
-    makeFascia({ bg: '#2e5e36', fg: '#fff8eb', text: '漢方・自然薬 仁生堂', sub: '健康相談・処方調剤', border: '#594a36' }),
-    makeFascia({ bg: '#b84830', fg: '#ffffff', text: 'フラワーショップ 花音', sub: '生花・鉢物・ブーケ', border: '#ded8ce' }),
-    makeFascia({ bg: '#1f446e', fg: '#f7f4ec', text: '白百合クリーニング', sub: 'しみ抜き・当日仕上', border: '#c8d2dc' }),
-    makeFascia({ bg: '#4a3f35', fg: '#f7efe0', text: '鮮魚・惣菜 魚辰商店', sub: '朝獲れ地魚・刺身', border: '#75624e' }),
+    makeFascia({ bg: '#1ea875', fg: '#ffffff', text: '処方箋 あおば薬局', sub: 'くすり・日用品・調剤', border: '#e3ebe7' }),
+    makeFascia({ bg: '#287fd6', fg: '#ffffff', text: 'くらしの店 毎日屋', sub: '青果・精肉・日配品', border: '#e6eef5' }),
+    makeFascia({ bg: '#419c53', fg: '#fffbef', text: '漢方・自然薬 仁生堂', sub: '健康相談・処方調剤', border: '#c5e0ca' }),
+    makeFascia({ bg: '#eb6142', fg: '#ffffff', text: 'フラワーショップ 花音', sub: '生花・鉢物・ブーケ', border: '#f5e2dc' }),
+    makeFascia({ bg: '#3278bf', fg: '#ffffff', text: '白百合クリーニング', sub: 'しみ抜き・当日仕上', border: '#d8e6f5' }),
+    makeFascia({ bg: '#3b8ca8', fg: '#fffaf0', text: '鮮魚・惣菜 魚辰商店', sub: '朝獲れ地魚・刺身', border: '#cde4ec' }),
   ];
   const fasciasBookstore = [
-    makeFascia({ bg: '#233042', fg: '#efe6d2', text: '古書・文具 松栄堂', sub: 'BOOKS & STATIONERY', border: '#4a3d2e' }),
-    makeFascia({ bg: '#384534', fg: '#f5efe0', text: '本と雑貨 すずらん堂', sub: '新刊・文庫・万年筆', border: '#2b2824' }),
-    makeFascia({ bg: '#4f2822', fg: '#f6ecda', text: '画材・額縁 彩雲堂', sub: 'ART SUPPLY & GALLERY', border: '#38251e' }),
-    makeFascia({ bg: '#1e242b', fg: '#e8d39e', text: '時計・眼鏡 精工舎', sub: 'WATCH & OPTICAL', border: '#5c503e' }),
-    makeFascia({ bg: '#2d4440', fg: '#f5efe2', text: 'レコード＆古本 風待舎', sub: 'USED RECORDS & BOOKS', border: '#4d4132' }),
-    makeFascia({ bg: '#eae2d3', fg: '#24201c', text: '生活器・陶器 暮らしの器', sub: 'CERAMICS & CRAFT', border: '#5c4b3b', backlit: false }),
+    makeFascia({ bg: '#3a669c', fg: '#fff6e0', text: '古書・文具 松栄堂', sub: 'BOOKS & STATIONERY', border: '#24456e' }),
+    makeFascia({ bg: '#5a9155', fg: '#fffcf2', text: '本と雑貨 すずらん堂', sub: '新刊・文庫・万年筆', border: '#386335' }),
+    makeFascia({ bg: '#c45143', fg: '#fff6e6', text: '画材・額縁 彩雲堂', sub: 'ART SUPPLY & GALLERY', border: '#7d2f26' }),
+    makeFascia({ bg: '#446385', fg: '#fff0bf', text: '時計・眼鏡 精工舎', sub: 'WATCH & OPTICAL', border: '#2a4159' }),
+    makeFascia({ bg: '#3a8c82', fg: '#fffaf0', text: 'レコード＆古本 風待舎', sub: 'USED RECORDS & BOOKS', border: '#245e57' }),
+    makeFascia({ bg: '#f7f0e2', fg: '#332b24', text: '生活器・陶器 暮らしの器', sub: 'CERAMICS & CRAFT', border: '#a3896e', backlit: false }),
   ];
   const _fasciaPoolSeq = new WeakMap();
   const pickFascia = (pool) => {
@@ -924,10 +924,10 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
   });
 
   const norenDefs = [
-    { bg: '#213254', fg: '#f4f0e6', chars: ['酒', '処', '八', '重'] },
-    { bg: '#942820', fg: '#fff6e5', chars: ['中', '華', 'そ', 'ば'] },
-    { bg: '#eae3d4', fg: '#262320', chars: ['手', '打', '蕎', '麦'] },
-    { bg: '#324f3a', fg: '#f5f0e4', chars: ['茶', '房', '甘', '味'] },
+    { bg: '#2e62a8', fg: '#ffffff', chars: ['酒', '処', '八', '重'] },
+    { bg: '#e03e32', fg: '#fffaf0', chars: ['中', '華', 'そ', 'ば'] },
+    { bg: '#f7f0e2', fg: '#2e2924', chars: ['手', '打', '蕎', '麦'] },
+    { bg: '#2e8f64', fg: '#ffffff', chars: ['茶', '房', '甘', '味'] },
   ];
   const norenAll = [];
   const norenSets = norenDefs.map((cfg, sIdx) =>
@@ -973,20 +973,20 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     }),
   ];
 
-  const kawaraDark = stdPbr('roof_kawara_dark', createRoofPBR({ baseHex: 0x35393e, style: 'kawara' }), { metalness: 0.14 });
-  const kawaraBrown = stdPbr('roof_kawara_brown', createRoofPBR({ baseHex: 0x614233, style: 'kawara' }), { metalness: 0.08 });
-  const galvaCharcoal = stdPbr('roof_galva_charcoal', createRoofPBR({ baseHex: 0x2b2f35, style: 'galvalume' }), { metalness: 0.42 });
-  const galvaNavy = stdPbr('roof_galva_navy', createRoofPBR({ baseHex: 0x253344, style: 'galvalume' }), { metalness: 0.38 });
-  const galvaWhite = stdPbr('roof_galva_white', createRoofPBR({ baseHex: 0xdce0e3, style: 'galvalume' }), { metalness: 0.24 });
-  const galvaSilver = stdPbr('roof_galva_silver', createRoofPBR({ baseHex: 0xb2bac2, style: 'galvalume' }), { metalness: 0.34 });
-  const slateRoof = stdPbr('roof_slate', createRoofPBR({ baseHex: 0x484b50, style: 'slate' }));
-  const slateWarm = stdPbr('roof_slate_warm', createRoofPBR({ baseHex: 0x9b9488, style: 'slate' }));
-  const solarRoof = stdPbr('roof_solar', createRoofPBR({ baseHex: 0x162842, style: 'solar' }), { metalness: 0.52 });
+  const kawaraDark = stdPbr('roof_kawara_dark', createRoofPBR({ baseHex: 0x566478, style: 'kawara' }), { metalness: 0.14 });
+  const kawaraBrown = stdPbr('roof_kawara_brown', createRoofPBR({ baseHex: 0xa66544, style: 'kawara' }), { metalness: 0.08 });
+  const galvaCharcoal = stdPbr('roof_galva_charcoal', createRoofPBR({ baseHex: 0x4c5a6e, style: 'galvalume' }), { metalness: 0.38 });
+  const galvaNavy = stdPbr('roof_galva_navy', createRoofPBR({ baseHex: 0x3b6394, style: 'galvalume' }), { metalness: 0.34 });
+  const galvaWhite = stdPbr('roof_galva_white', createRoofPBR({ baseHex: 0xeef2f5, style: 'galvalume' }), { metalness: 0.20 });
+  const galvaSilver = stdPbr('roof_galva_silver', createRoofPBR({ baseHex: 0xc8d2dc, style: 'galvalume' }), { metalness: 0.30 });
+  const slateRoof = stdPbr('roof_slate', createRoofPBR({ baseHex: 0x6c7685, style: 'slate' }));
+  const slateWarm = stdPbr('roof_slate_warm', createRoofPBR({ baseHex: 0xc4b8a6, style: 'slate' }));
+  const solarRoof = stdPbr('roof_solar', createRoofPBR({ baseHex: 0x264c7d, style: 'solar' }), { metalness: 0.48 });
 
-  const awningBurgundy = std('awning_burgundy', { color: 0x7d2622, roughness: 0.86 });
-  const awningGreen = std('awning_green', { color: 0x1d4736, roughness: 0.86 });
-  const awningNavy = std('awning_navy', { color: 0x213452, roughness: 0.86 });
-  const awningOchre = std('awning_ochre', { color: 0xad7224, roughness: 0.86 });
+  const awningBurgundy = std('awning_burgundy', { color: 0xe03c35, roughness: 0.82 });
+  const awningGreen = std('awning_green', { color: 0x2ea36f, roughness: 0.82 });
+  const awningNavy = std('awning_navy', { color: 0x3272c9, roughness: 0.82 });
+  const awningOchre = std('awning_ochre', { color: 0xf2b02c, roughness: 0.82 });
 
   const blockWall = stdPbr('block_wall', createBlockWallPBR(0x9c988e));
   const phys = (name, props) => new Bucket(new THREE.MeshPhysicalMaterial({ name, ...props }));
@@ -1671,10 +1671,10 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     blockWall,
     acBody,
     drainGrate,
-    road: std('road_asphalt', { color: 0x3b3e43, roughness: 0.82 }),
-    lane: std('lane_asphalt', { color: 0x484b50, roughness: 0.85 }),
-    asphaltApron: std('asphalt_apron', { color: 0x56585c, roughness: 0.86 }),
-    sidewalk: std('sidewalk', { color: 0x9e9a92, roughness: 0.86 }),
+    road: std('road_asphalt', { color: 0x525864, roughness: 0.82 }),
+    lane: std('lane_asphalt', { color: 0x616875, roughness: 0.85 }),
+    asphaltApron: std('asphalt_apron', { color: 0x6e7582, roughness: 0.86 }),
+    sidewalk: std('sidewalk', { color: 0xc8c3ba, roughness: 0.86 }),
     plaza: std('plaza_lawn', { map: createSimulatedGrassTexture(0x3b71a2, 18), roughness: 0.92 }),
     plazaBorder: std('plaza_border', { color: 0x7e7971, roughness: 0.82 }),
     lotPad: std('lot_pad', { map: createSimulatedGrassTexture(0x61c327, 2), roughness: 0.92 }),
@@ -2696,7 +2696,7 @@ function clampResidentialSpanAtZ(x0, x1, z, nsAvenueXs = [-600, -460, -182, 182,
   return [a, b];
 }
 
-function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, targetH = null) {
+function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, targetH = null, forceTier = null) {
   let baseY = 0;
   let retainDepth = 0;
   let walkYL;
@@ -2722,7 +2722,7 @@ function placeTerracedIkkodate(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, target
   }
 
   const dist = Math.hypot(cx, cz - 310);
-  const tier = dist < 260 ? 2 : (dist < 460 ? 1 : 0);
+  const tier = forceTier !== null ? forceTier : (dist < 260 ? 2 : (dist < 460 ? 1 : 0));
   const lot = new LotContext(cx, cz, yaw, baseY);
   if (retainDepth > 0) {
     addHillsideRetainingBase(lot, mats, {
@@ -4019,6 +4019,14 @@ function placeDetailedSkylineTower(mats, rnd, h) {
       lot.addBox(mats.darkMetal, canopyW, 0.20, 1.75, 0, y0 + lobbyH - 0.12, d * 0.5 + 0.70);
       lot.addBox(mats.silverMetal, canopyW + 0.18, 0.07, 1.85, 0, y0 + lobbyH, d * 0.5 + 0.70);
       lot.addBox(mats.coveWarm ?? mats.warmLamp, Math.max(1.2, canopyW - 0.5), 0.08, 1.15, 0, y0 + lobbyH - 0.23, d * 0.5 + 0.68);
+      // Flanking entrance columns & ground-floor awning trim
+      for (const sx of [-1, 1]) {
+        lot.addBox(trimBucket, 0.24, lobbyH - 0.18, 0.24, sx * (canopyW * 0.5 - 0.35), y0 + (lobbyH - 0.18) * 0.5, d * 0.5 + 1.38);
+      }
+      if (Array.isArray(mats.awnings) && mats.awnings.length > 0 && w >= 12.0 && tRnd() < 0.58) {
+        const awMat = mats.awnings[seedInt % mats.awnings.length];
+        lot.addBox(awMat, Math.min(w * 0.36, 6.2), 0.48, 0.92, -w * 0.24, y0 + lobbyH - 0.36, d * 0.5 + 0.42, 0.28, 0, 0);
+      }
       // Illuminated 1F Japanese storefront fascia signboards & vertical sleeve sign
       if (Array.isArray(mats.fasciasAll) && mats.fasciasAll.length > 0 && tRnd() < 0.76) {
         const fasciaBucket = mats.fasciasAll[(seedInt + ti) % mats.fasciasAll.length];
@@ -4052,7 +4060,34 @@ function placeDetailedSkylineTower(mats, rnd, h) {
       emitRibbonBand(curBandBot + bandH * 0.5, bandH, floorLitProb, fIdx, false);
       if (!hasNextSpandrel) break;
       lot.addBox(wallBucket, w, spandrelH, d, 0, nextSpandrelMid, 0);
-      lot.addBox(mats.concrete, w + 0.16, 0.13, d + 0.16, 0, nextSpandrelMid - spandrelH * 0.5 - 0.04, 0);
+      lot.addBox(mats.concrete, w + 0.26, 0.16, d + 0.26, 0, nextSpandrelMid - spandrelH * 0.5 - 0.04, 0);
+      // 3D facade relief so high-poly towers read unmistakably richer than flat low-poly proxies:
+      // - Mid-rise (<36 m): projecting balcony slabs + railings + AC condensers on front/back
+      // - Tall office (>=36 m): projecting horizontal louver fins for crisp cel-anime shadows
+      if (totalH < 36.0 && w >= 9.0 && d >= 7.5 && fIdx >= 1) {
+        const balW = Math.min(innerW * 0.88, w - 1.6);
+        const balD = 0.78;
+        const slabY = nextSpandrelMid - spandrelH * 0.5 + 0.08;
+        const railH = 0.92;
+        for (const sz of [-1, 1]) {
+          const zBal = sz * (d * 0.5 + balD * 0.5 - 0.04);
+          lot.addBox(mats.concrete, balW, 0.18, balD, 0, slabY, zBal);
+          lot.addBox(mats.balconyWall ?? wallBucket, balW, railH, 0.12, 0, slabY + 0.09 + railH * 0.5, sz * (d * 0.5 + balD - 0.08));
+          lot.addBox(trimBucket, balW + 0.06, 0.07, 0.16, 0, slabY + 0.09 + railH + 0.02, sz * (d * 0.5 + balD - 0.08));
+          // Vertical divider fins between apartment units on the balcony
+          for (let dx = 1; dx < Math.min(nColsX, 5); dx++) {
+            const divX = -balW * 0.5 + (balW * dx) / Math.min(nColsX, 5);
+            lot.addBox(mats.concrete, 0.10, railH + 0.25, balD - 0.08, divX, slabY + 0.20 + railH * 0.5, zBal);
+          }
+          // Subtle wall-mounted AC outdoor units tucked inside balconies
+          if (mats.acUnit && (fIdx + seedInt) % 2 === 0 && nColsX >= 2) {
+            const acX = -balW * 0.32 + ((fIdx * 1.7 + seedInt) % 3) * (balW * 0.28);
+            lot.addBox(mats.acUnit, 0.78, 0.56, 0.32, acX, slabY + 0.37, sz * (d * 0.5 + 0.20));
+          }
+        }
+      } else if (totalH >= 36.0 && fIdx % 2 === 0) {
+        lot.addBox(trimBucket, w + 0.44, 0.14, d + 0.44, 0, nextSpandrelMid + spandrelH * 0.5 - 0.06, 0);
+      }
       curBandBot = nextSpandrelMid + spandrelH * 0.5;
       fIdx += 1;
     }
@@ -4096,6 +4131,23 @@ function placeDetailedSkylineTower(mats, rnd, h) {
           lot.addBox(mats.windowLitWarm, Math.min(2.2, phW * 0.45), 0.72, 0.08, -w * 0.10, y1 + phH * 0.55, -d * 0.08 + phD * 0.5 + 0.03);
         }
         lot.addBox(mats.acUnit, Math.min(3.0, w * 0.18), 1.15, Math.min(2.2, d * 0.16), w * 0.22, y1 + 0.58, d * 0.16);
+        lot.addBox(mats.silverMetal, Math.min(3.2, w * 0.19), 0.14, Math.min(2.4, d * 0.17), w * 0.22, y1 + 1.22, d * 0.16);
+        // Perimeter rooftop safety handrail
+        lot.addBox(trimBucket, w - 0.4, 0.07, 0.07, 0, y1 + paraH + 0.34, d * 0.5 - 0.15);
+        lot.addBox(trimBucket, w - 0.4, 0.07, 0.07, 0, y1 + paraH + 0.34, -d * 0.5 + 0.15);
+        // Elevated rooftop water tank on steel legs for mid-rise Japanese blocks
+        if (y1 < 44.0 && w >= 11.0 && d >= 9.0) {
+          const wtX = -w * 0.26;
+          const wtZ = d * 0.20;
+          lot.addBox(mats.darkMetal, 0.14, 0.95, 0.14, wtX - 0.55, y1 + 0.48, wtZ - 0.55);
+          lot.addBox(mats.darkMetal, 0.14, 0.95, 0.14, wtX + 0.55, y1 + 0.48, wtZ - 0.55);
+          lot.addBox(mats.darkMetal, 0.14, 0.95, 0.14, wtX - 0.55, y1 + 0.48, wtZ + 0.55);
+          lot.addBox(mats.darkMetal, 0.14, 0.95, 0.14, wtX + 0.55, y1 + 0.48, wtZ + 0.55);
+          lot.addBox(mats.roofWhite ?? mats.concrete, 1.55, 1.45, 1.55, wtX, y1 + 1.65, wtZ);
+          lot.addBox(mats.silverMetal, 1.62, 0.12, 1.62, wtX, y1 + 2.40, wtZ);
+        }
+        // Rooftop antenna mast for skyline crispness
+        lot.addBox(mats.silverMetal, 0.10, 3.2, 0.10, -w * 0.10 + phW * 0.30, y1 + phH + 1.6, -d * 0.08 - phD * 0.25);
         if (y1 >= 36.0 && mats.towerBeacon) {
           lot.addBox(mats.darkMetal, 0.15, 1.05, 0.15, -w * 0.10, y1 + phH + 0.58, -d * 0.08);
           lot.addBox(mats.towerBeacon, 0.56, 0.56, 0.56, -w * 0.10, y1 + phH + 1.10, -d * 0.08);
@@ -4151,7 +4203,7 @@ function buildLazyDetailChunk(baseMats, entry) {
     } else if (h.kind === 'lamp') {
       placeLazyAvenueLamp(tempMats, h);
     } else {
-      placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.targetH ?? null);
+      placeTerracedIkkodate(tempMats, chunkRnd, h.cx, h.cz, h.yaw, h.lotW, h.lotD, h.baseZ, h.targetH ?? null, 2);
     }
   }
   const detailGroup = new THREE.Group();
@@ -5806,13 +5858,13 @@ function buildLowPolyTownExpansion(
     }),
     ground: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_urban_ground',
-      color: 0x6b6f74,
+      color: 0x929aa4,
       roughness: 0.92,
       metalness: 0.02,
     })),
     road: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_road_asphalt',
-      color: 0x4b4f56,
+      color: 0x646c78,
       roughness: 0.86,
       metalness: 0.02,
       side: THREE.DoubleSide,
@@ -5999,28 +6051,28 @@ function buildLowPolyTownExpansion(
   // Curated contemporary Japanese architectural color palette:
   // washi paper, pale bamboo, pure white, charred cedar black, raw concrete, warm hinoki wood, muted indigo & clay
   const bodyPalette = [
-    new THREE.Color(0xf3f2ee), // pure gallery white (`漆喰白`)
-    new THREE.Color(0xefe8d8), // washi paper cream (`和紙`)
-    new THREE.Color(0xdce0cf), // pale bamboo paper (`竹紙`)
-    new THREE.Color(0xc5ccb8), // muted bamboo celadon (`若竹灰`)
-    new THREE.Color(0xd9d4c7), // warm unbleached linen (`生成り`)
-    new THREE.Color(0xa6abb0), // raw architectural concrete (`打放し`)
-    new THREE.Color(0x2c3036), // charred cedar black (`焼杉黒`)
-    new THREE.Color(0x1f2329), // deep ink black (`墨黒`)
-    new THREE.Color(0xc6ab89), // natural hinoki cedar (`檜木`)
-    new THREE.Color(0xa17762), // muted terracotta clay (`弁柄土`)
-    new THREE.Color(0x3a4a5e), // Japanese indigo slate (`紺青`)
-    new THREE.Color(0x6e757e), // cool medium charcoal (`鈍色`)
+    new THREE.Color(0xfaf8f2), // crisp sunlit white (`漆喰白`)
+    new THREE.Color(0xf7eed8), // warm washi cream (`和紙`)
+    new THREE.Color(0xe6f0db), // bright bamboo mint (`若竹`)
+    new THREE.Color(0xd6e6f5), // airy sky-blue pastel (`空色`)
+    new THREE.Color(0xf0e4cf), // sunlit linen (`生成り`)
+    new THREE.Color(0xcfd6de), // light concrete (`浅灰`)
+    new THREE.Color(0x68829e), // clear slate blue (`青灰`)
+    new THREE.Color(0x5675a6), // crisp cerulean slate (`紺青`)
+    new THREE.Color(0xe3c296), // warm hinoki cedar (`檜木`)
+    new THREE.Color(0xd98f73), // bright terracotta clay (`弁柄土`)
+    new THREE.Color(0x5c8ab8), // anime sky-indigo (`晴藍`)
+    new THREE.Color(0x99a6b5), // clean cool grey (`銀鼠`)
   ];
   const roofPalette = [
-    new THREE.Color(0xe5e2da), // crisp architectural white roof (`白屋根`)
-    new THREE.Color(0xc4cbd2), // pale silver-zinc galvalume (`銀白ガルバ`)
-    new THREE.Color(0xd2cabd), // warm pale limestone-white (`生成り屋根`)
-    new THREE.Color(0x9a9387), // warm stone greige slate (`砂灰スレート`)
-    new THREE.Color(0x3b4048), // charcoal kawara (`燻瓦`)
-    new THREE.Color(0x6e4a38), // warm brown-terracotta tile (`茶瓦`)
-    new THREE.Color(0x2e3c4c), // muted slate indigo metal (`藍鉄`)
-    new THREE.Color(0x4b5c52), // muted sage-slate (`苔灰`)
+    new THREE.Color(0xf2efe6), // crisp architectural white roof (`白屋根`)
+    new THREE.Color(0xd4dee8), // bright silver-zinc galvalume (`銀白ガルバ`)
+    new THREE.Color(0xe8decb), // warm limestone-white (`生成り屋根`)
+    new THREE.Color(0xbab1a2), // warm stone greige slate (`砂灰スレート`)
+    new THREE.Color(0x5a6a7d), // slate kawara (`燻瓦`)
+    new THREE.Color(0xb86f4c), // bright terracotta tile (`茶瓦`)
+    new THREE.Color(0x456e9e), // clear indigo metal (`藍鉄`)
+    new THREE.Color(0x64947a), // fresh sage-slate (`苔緑`)
   ];
 
   const dummy = new THREE.Object3D();
