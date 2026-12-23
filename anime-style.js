@@ -1603,6 +1603,23 @@ export function createAnimeStyleSystem({ scene, camera, scenePassColor, bloomNod
   const postNode = nodeObject(rawPostNode);
   let enabled = false;
 
+  function registerObject(object, seen = new Set()) {
+    if (!object) return;
+    const hookMat = (mat) => {
+      if (!mat || seen.has(mat)) return;
+      seen.add(mat);
+      attachAnimeStreetMaterial(mat, u, applyAerialHaze);
+    };
+    object.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach(hookMat);
+      } else {
+        hookMat(obj.material);
+      }
+    });
+  }
+
   function registerStreetGroup(streetGroup) {
     if (!streetGroup) return;
     const seen = new Set();
@@ -1626,14 +1643,7 @@ export function createAnimeStyleSystem({ scene, camera, scenePassColor, bloomNod
       }
     }
 
-    streetGroup.traverse((obj) => {
-      if (!obj.isMesh || !obj.material) return;
-      if (Array.isArray(obj.material)) {
-        obj.material.forEach(hookMat);
-      } else {
-        hookMat(obj.material);
-      }
-    });
+    registerObject(streetGroup, seen);
   }
 
   function setEnabled(next) {
@@ -1655,6 +1665,7 @@ export function createAnimeStyleSystem({ scene, camera, scenePassColor, bloomNod
   return {
     uniforms: u,
     postNode,
+    registerObject,
     registerStreetGroup,
     setEnabled,
     isEnabled: () => enabled,

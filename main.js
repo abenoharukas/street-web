@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { buildStreet, disposeStreet, updateStreetCulling } from './share/street.js';
 import { applyDepthLayersToObject } from './share/depth-layer.js';
+import { replaceHighriseTreeCrowns } from './share/tree-crowns.js';
 import { loadCleanVehicles } from './share/japanese-buildings.js';
 import { loadMetroConsists } from './metro-train.js';
 import { createRoadTraffic } from './road-traffic.js';
@@ -752,6 +753,8 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     // carry a merged mesh with stray geometry far below the origin, and
     // grounding on the lowest vertex sends the whole building into the air.
     root.position.set(0, 0, 0);
+    const treeCrowns = replaceHighriseTreeCrowns(root);
+    if (treeCrowns.crowns) animeStyle.registerObject(treeCrowns.crowns);
 
     const group = new THREE.Group();
     group.name = `${config.id}_${nextTicket}`;

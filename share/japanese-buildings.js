@@ -421,7 +421,7 @@ function buildBotanicalCrownGeometry({
   return g;
 }
 
-const PROTO_LEAF_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 20, radius: 1.0, cardSize: 0.94 });
+export const PROTO_LEAF_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 20, radius: 1.0, cardSize: 0.94 });
 const PROTO_LEAF_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 8, radius: 1.0, cardSize: 1.06 });
 const PROTO_PINE_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 14, radius: 1.0, heightScale: 0.52, cardSize: 0.92, pineMode: true });
 const PROTO_PINE_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 7, radius: 1.0, heightScale: 0.52, cardSize: 1.04, pineMode: true });
