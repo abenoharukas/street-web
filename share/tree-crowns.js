@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { attribute, cameraWorldMatrix, Fn, modelWorldMatrixInverse, normalViewGeometry, positionLocal, texture, vec2, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 function collectTreeMeshes(root, pattern) {
@@ -224,127 +225,383 @@ function residualGeometry(source, matrix, primitive, selected) {
   return geometry;
 }
 
-function hashUnit(value) {
-  const x = Math.sin(value * 12.9898 + 78.233) * 43758.5453;
-  return x - Math.floor(x);
-}
-
 function createLeafClusterTexture() {
-  const size = 192;
-  const pixels = new Uint8Array(size * size * 4);
-  const random = (() => {
-    let state = 0x6d2b79f5;
-    return () => {
-      state = Math.imul(state ^ (state >>> 15), 1 | state);
-      state ^= state + Math.imul(state ^ (state >>> 7), 61 | state);
-      return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
-    };
-  })();
+  const size = 512;
+  const colorPixels = new Uint8Array(size * size * 4);
+  const alphaPixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const offset = i * 4;
+    colorPixels[offset] = 168;
+    colorPixels[offset + 1] = 176;
+    colorPixels[offset + 2] = 168;
+    colorPixels[offset + 3] = 255;
+  }
 
-  for (let leaf = 0; leaf < 150; leaf++) {
-    const angle = random() * Math.PI * 2;
-    const distance = Math.sqrt(random()) * size * 0.43;
-    const centerX = size * 0.5 + Math.cos(angle) * distance;
-    const centerY = size * 0.5 + Math.sin(angle) * distance;
-    const leafAngle = random() * Math.PI * 2;
-    const length = size * (0.058 + random() * 0.055);
-    const halfWidth = size * (0.010 + random() * 0.009);
-    const cosine = Math.cos(leafAngle);
-    const sine = Math.sin(leafAngle);
-    const tone = Math.round(205 + random() * 50);
-    const minX = Math.max(0, Math.floor(centerX - length));
-    const maxX = Math.min(size - 1, Math.ceil(centerX + length));
-    const minY = Math.max(0, Math.floor(centerY - length));
-    const maxY = Math.min(size - 1, Math.ceil(centerY + length));
+  let state = (17 * 2654435761) >>> 0;
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
 
+  const insidePolygon = (x, y, points) => {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const xi = points[i][0];
+      const yi = points[i][1];
+      const xj = points[j][0];
+      const yj = points[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  };
+
+  const paintDab = (centerX, centerY, radiusX, radiusY, angle, tone) => {
+    const points = [];
+    const segments = 11;
+    for (let i = 0; i < segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      const wobble = 0.80
+        + 0.28 * Math.sin(a * 3.0 + angle * 2.1)
+        + 0.14 * Math.cos(a * 5.0 - angle * 1.4);
+      points.push([
+        centerX + Math.cos(a) * radiusX * wobble,
+        centerY + Math.sin(a) * radiusY * wobble,
+      ]);
+    }
+
+    const extent = Math.max(radiusX, radiusY) * 1.25;
+    const minX = Math.max(0, Math.floor(centerX - extent));
+    const maxX = Math.min(size - 1, Math.ceil(centerX + extent));
+    const minY = Math.max(0, Math.floor(centerY - extent));
+    const maxY = Math.min(size - 1, Math.ceil(centerY + extent));
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
-        const dx = x + 0.5 - centerX;
-        const dy = y + 0.5 - centerY;
-        const along = (dx * cosine + dy * sine) / length;
-        const across = (-dx * sine + dy * cosine) / halfWidth;
-        if (Math.abs(along) > 1 || Math.abs(across) > 1) continue;
-        const profile = Math.pow(1 - Math.abs(along), 0.68);
-        if (Math.abs(across) > profile) continue;
+        let samples = 0;
+        for (const [sx, sy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+          const dx = x + sx - centerX;
+          const dy = y + sy - centerY;
+          const u = (dx * cosine + dy * sine) / radiusX;
+          const v = (-dx * sine + dy * cosine) / radiusY;
+          if (u * u + v * v <= 1.25 && insidePolygon(x + sx, y + sy, points)) samples++;
+        }
+        if (!samples) continue;
+        const coverage = samples / 4;
         const offset = (y * size + x) * 4;
-        pixels[offset] = Math.min(255, Math.round(tone * 0.94));
-        pixels[offset + 1] = tone;
-        pixels[offset + 2] = Math.round(tone * 0.84);
-        pixels[offset + 3] = 255;
+        colorPixels[offset] = Math.round(colorPixels[offset] * (1 - coverage) + tone * 0.94 * coverage);
+        colorPixels[offset + 1] = Math.round(colorPixels[offset + 1] * (1 - coverage) + tone * coverage);
+        colorPixels[offset + 2] = Math.round(colorPixels[offset + 2] * (1 - coverage) + tone * 0.84 * coverage);
+        alphaPixels[offset] = Math.round(alphaPixels[offset] * (1 - coverage) + 255 * coverage);
+        alphaPixels[offset + 1] = alphaPixels[offset];
+        alphaPixels[offset + 2] = alphaPixels[offset];
+        alphaPixels[offset + 3] = 255;
+      }
+    }
+  };
+
+  // Faithful 512px port of forest-scene's four-layer gouache tuft: dark
+  // scalloped base, cohesive body, bright crests, and detached edge dabs.
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2 + (random() - 0.5) * 0.28;
+    const radius = 82 + random() * 64;
+    paintDab(
+      256 + Math.cos(angle) * radius,
+      256 + Math.sin(angle) * radius * 0.92,
+      56 + random() * 34,
+      38 + random() * 26,
+      angle + (random() - 0.5) * 0.65,
+      Math.round(118 + random() * 34),
+    );
+  }
+  for (let i = 0; i < 20; i++) {
+    const angle = random() * Math.PI * 2;
+    const radius = random() * 102;
+    paintDab(
+      256 + Math.cos(angle) * radius,
+      256 + Math.sin(angle) * radius * 0.92,
+      54 + random() * 34,
+      40 + random() * 26,
+      angle + (random() - 0.5) * 0.8,
+      Math.round(156 + random() * 38),
+    );
+  }
+  for (let i = 0; i < 14; i++) {
+    const angle = random() * Math.PI * 2;
+    const radius = random() * 96;
+    paintDab(
+      256 + Math.cos(angle) * radius,
+      236 + Math.sin(angle) * radius * 0.86,
+      38 + random() * 28,
+      28 + random() * 20,
+      (random() - 0.5) * Math.PI,
+      Math.round(196 + random() * 44),
+    );
+  }
+  for (let i = 0; i < 9; i++) {
+    const angle = (i / 9) * Math.PI * 2 + random() * 0.5;
+    const radius = 152 + random() * 34;
+    paintDab(
+      256 + Math.cos(angle) * radius,
+      256 + Math.sin(angle) * radius * 0.90,
+      24 + random() * 18,
+      16 + random() * 12,
+      angle + (random() - 0.5) * 0.5,
+      Math.round(176 + random() * 48),
+    );
+  }
+
+  // Dilate visible RGB outward through transparent pixels, matching
+  // splitAlpha() in forest-scene. Without this, mipmaps bleed the background
+  // gray into the cutout edge and create pale halos around every tuft.
+  const sourceColor = colorPixels.slice();
+  const sourceAlpha = alphaPixels.slice();
+  for (const radius of [18, 12, 7, 3.5, 1.5]) {
+    for (let k = 0; k < 8; k++) {
+      const angle = (k / 8) * Math.PI * 2;
+      const dx = Math.round(Math.cos(angle) * radius);
+      const dy = Math.round(Math.sin(angle) * radius);
+      for (let y = 0; y < size; y++) {
+        const sy = y + dy;
+        if (sy < 0 || sy >= size) continue;
+        for (let x = 0; x < size; x++) {
+          const sx = x + dx;
+          if (sx < 0 || sx >= size) continue;
+          const source = (sy * size + sx) * 4;
+          const alpha = sourceAlpha[source] / 255;
+          if (alpha <= 0) continue;
+          const destination = (y * size + x) * 4;
+          for (let channel = 0; channel < 3; channel++) {
+            colorPixels[destination + channel] = Math.round(
+              sourceColor[source + channel] * alpha
+              + colorPixels[destination + channel] * (1 - alpha),
+            );
+          }
+        }
       }
     }
   }
 
-  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
-  texture.name = 'Tree_Leaf_Cluster_Procedural';
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+  const map = new THREE.DataTexture(colorPixels, size, size, THREE.RGBAFormat);
+  map.name = 'Tree_Leaf_Cluster_Gouache';
+  map.colorSpace = THREE.SRGBColorSpace;
+  const alphaMap = new THREE.DataTexture(alphaPixels, size, size, THREE.RGBAFormat);
+  alphaMap.name = 'Tree_Leaf_Cluster_Alpha';
+  for (const item of [map, alphaMap]) {
+    item.magFilter = THREE.LinearFilter;
+    item.minFilter = THREE.LinearMipmapLinearFilter;
+    item.generateMipmaps = true;
+    item.anisotropy = 8;
+    item.needsUpdate = true;
+  }
+  return { map, alphaMap };
 }
 
 const LEAF_CLUSTER_TEXTURE = createLeafClusterTexture();
-const LEAF_CARD_ORIENTATIONS = [
-  [0, 0, 0],
-  [0, Math.PI / 3, 0],
-  [0, (Math.PI * 2) / 3, 0],
-  [Math.PI / 2.6, 0, 0],
-  [Math.PI / 2.6, Math.PI / 3, 0],
-  [Math.PI / 2.6, (Math.PI * 2) / 3, 0],
-];
+const foliagePositionNode = Fn(() => {
+  const offset = attribute('aSprayOffset', 'vec3');
+  const cosine = offset.z.cos();
+  const sine = offset.z.sin();
+  const rotated = vec2(
+    offset.x.mul(cosine).sub(offset.y.mul(sine)),
+    offset.x.mul(sine).add(offset.y.mul(cosine)),
+  );
+  const worldRight = cameraWorldMatrix[0].xyz.normalize();
+  const worldUp = cameraWorldMatrix[1].xyz.normalize();
+  const localRight = modelWorldMatrixInverse.mul(vec4(worldRight, 0)).xyz;
+  const localUp = modelWorldMatrixInverse.mul(vec4(worldUp, 0)).xyz;
+  return positionLocal.add(localRight.mul(rotated.x)).add(localUp.mul(rotated.y));
+})();
+const foliageMaskNode = texture(LEAF_CLUSTER_TEXTURE.alphaMap).r.greaterThan(0.40);
 
 function buildTreeCrown(tree, box, index) {
   const size = box.max.clone().sub(box.min);
   const center = box.min.clone().add(box.max).multiplyScalar(0.5);
-  const yaw = hashUnit(index + tree.x * 3.1 + tree.z) * Math.PI * 2;
-  const yawMatrix = new THREE.Matrix4().makeRotationY(yaw);
-  const golden = 2.39996323;
-  const clusters = [{ position: [0.00, 0.18, 0.00], radius: 0.19 }];
-  for (let i = 0; i < 12; i++) {
-    const yy = 1 - 2 * (i + 0.5) / 12;
-    const radial = Math.sqrt(Math.max(0, 1 - yy * yy));
-    const theta = i * golden + 0.37;
-    const shell = 0.48 * (0.90 + hashUnit(index * 13 + i * 3.7) * 0.18);
-    clusters.push({
-      position: [Math.cos(theta) * radial * shell, yy * 0.34 + 0.02, Math.sin(theta) * radial * shell],
-      radius: 0.135 + hashUnit(index * 29 + i * 4.1) * 0.035,
+  let state = (Math.floor((index + 1) * 2654435761 + tree.x * 73856093 + tree.z * 19349663)) >>> 0;
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  const yaw = random() * Math.PI * 2;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const puffs = [];
+  const branches = [];
+  const fork = new THREE.Vector3((random() - 0.5) * 0.08, -0.24, (random() - 0.5) * 0.08);
+  const tint = new THREE.Color([0x65936b, 0x56875f, 0x70a075, 0x5c8d66][index % 4]);
+  const crownRadius = 0.50;
+
+  // Match forest-scene's broadleaf habit: four unequal three-segment leaders,
+  // two visible forks per leader, and a low offset limb. Each tip owns a
+  // separate tuft sub-crown so the silhouette stays asymmetrical from every side.
+  for (let leader = 0; leader < 4; leader++) {
+    const angle = yaw + leader * Math.PI * 0.5 + (random() - 0.5) * 0.58;
+    const heightBias = [1.12, 0.96, 0.80, 0.68][leader] + (random() - 0.5) * 0.10;
+    const spread = 0.54 * (0.76 + random() * 0.42);
+    const leaderLength = 1.00 * (0.56 + random() * 0.16) * heightBias;
+    const points = [fork.clone()];
+    const current = fork.clone();
+    const direction = new THREE.Vector3(Math.cos(angle) * spread, 0.86, Math.sin(angle) * spread).normalize();
+
+    for (let segment = 1; segment <= 3; segment++) {
+      direction.x += Math.cos(angle) * 0.12 + (random() - 0.5) * 0.24;
+      direction.z += Math.sin(angle) * 0.12 + (random() - 0.5) * 0.24;
+      direction.y = Math.max(0.36, direction.y - 0.08);
+      direction.normalize();
+      current.addScaledVector(direction, leaderLength / 3);
+      points.push(current.clone());
+
+      if (segment === 1 || segment === 2) {
+        const sideAngle = angle + (segment === 1 ? 1.05 : -1.02) + (random() - 0.5) * 0.36;
+        const sideReach = crownRadius * (0.48 + random() * 0.20) * (1.0 - segment * 0.12);
+        const sideDirection = new THREE.Vector3(
+          Math.cos(sideAngle),
+          0.26 + segment * 0.16,
+          Math.sin(sideAngle),
+        ).normalize();
+        const sideStart = current.clone().lerp(points[segment - 1], 0.32);
+        const sideMid = sideStart.clone().addScaledVector(sideDirection, sideReach * 0.55);
+        const sideTip = sideMid.clone().addScaledVector(
+          new THREE.Vector3(
+            Math.cos(sideAngle + (random() - 0.5) * 0.3),
+            0.34,
+            Math.sin(sideAngle + (random() - 0.5) * 0.3),
+          ).normalize(),
+          sideReach * 0.45,
+        );
+        branches.push({ points: [sideStart, sideMid, sideTip], radius: 0.64 - segment * 0.08 });
+        const puffRadius = crownRadius * (0.34 + random() * 0.10);
+        puffs.push({
+          center: sideTip,
+          pivot: sideMid.clone(),
+          radius: [puffRadius * 1.14, puffRadius * 0.62, puffRadius * 1.06],
+          lower: segment === 1,
+        });
+      }
+    }
+
+    branches.push({ points, radius: 0.82 });
+    const topRadius = crownRadius * (0.40 + random() * 0.12) * (leader === 0 ? 1.14 : 0.96);
+    puffs.push({
+      center: points[points.length - 1],
+      pivot: points[points.length - 2].clone(),
+      radius: [topRadius * 1.18, topRadius * 0.64, topRadius * 1.08],
     });
   }
 
-  const geometries = [];
-  const clusterCenters = [];
-  const generatedBox = new THREE.Box3();
-  for (let i = 0; i < clusters.length; i++) {
-    const cluster = clusters[i];
-    const clusterCenter = new THREE.Vector3(...cluster.position);
-    clusterCenters.push(clusterCenter.clone());
-    generatedBox.expandByPoint(clusterCenter.clone().addScalar(cluster.radius));
-    generatedBox.expandByPoint(clusterCenter.clone().addScalar(-cluster.radius));
+  const lowAngle = yaw + 2.15 + (random() - 0.5) * 0.5;
+  const lowStart = fork.clone().add(new THREE.Vector3(0, -0.10, 0));
+  const lowReach = crownRadius * (0.64 + random() * 0.22);
+  const lowMid = lowStart.clone().add(new THREE.Vector3(
+    Math.cos(lowAngle) * lowReach * 0.52,
+    lowReach * 0.14,
+    Math.sin(lowAngle) * lowReach * 0.52,
+  ));
+  const lowTip = lowMid.clone().add(new THREE.Vector3(
+    Math.cos(lowAngle) * lowReach * 0.48,
+    lowReach * 0.08,
+    Math.sin(lowAngle) * lowReach * 0.48,
+  ));
+  branches.push({ points: [lowStart, lowMid, lowTip], radius: 0.54 });
+  const lowRadius = crownRadius * (0.36 + random() * 0.08);
+  puffs.push({
+    center: lowTip,
+    pivot: lowMid.clone(),
+    radius: [lowRadius * 1.18, lowRadius * 0.58, lowRadius * 1.04],
+    lower: true,
+  });
+  puffs.push({
+    center: new THREE.Vector3(0, -0.02, 0),
+    pivot: fork.clone(),
+    radius: [0.18, 0.14, 0.18],
+    core: true,
+  });
 
-    for (let card = 0; card < LEAF_CARD_ORIENTATIONS.length; card++) {
-      const [tilt, cardYaw, roll] = LEAF_CARD_ORIENTATIONS[card];
-      const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-        tilt + (hashUnit(index * 41 + i * 7 + card) - 0.5) * 0.16,
-        cardYaw + yaw + (hashUnit(index * 43 + i * 11 + card) - 0.5) * 0.22,
-        roll + (hashUnit(index * 47 + i * 13 + card) - 0.5) * 0.35,
-        'YXZ',
-      ));
-      const cardSize = cluster.radius * 2.35;
-      const matrix = new THREE.Matrix4().compose(
-        clusterCenter,
-        rotation,
-        new THREE.Vector3(cardSize, cardSize, cardSize),
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const uvs = [];
+  const offsets = [];
+  const indices = [];
+  const generatedBox = new THREE.Box3();
+  let maxCardExtent = 0;
+  const corners = [[-0.5, -0.5, 0, 0], [0.5, -0.5, 1, 0], [-0.5, 0.5, 0, 1], [0.5, 0.5, 1, 1]];
+
+  const appendCard = (anchor, normal, width, height, roll, shade) => {
+    const base = positions.length / 3;
+    for (const [cx, cy, u, v] of corners) {
+      positions.push(anchor.x, anchor.y, anchor.z);
+      const cornerNormal = normal.clone().add(new THREE.Vector3(cx * 0.16, cy * 0.22, 0)).normalize();
+      normals.push(cornerNormal.x, cornerNormal.y, cornerNormal.z);
+      colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
+      uvs.push(u, v);
+      offsets.push(cx * width, cy * height, roll);
+    }
+    indices.push(base, base + 1, base + 3, base, base + 3, base + 2);
+    const extent = Math.hypot(width, height) * 0.5;
+    maxCardExtent = Math.max(maxCardExtent, extent);
+    generatedBox.expandByPoint(anchor.clone().addScalar(extent));
+    generatedBox.expandByPoint(anchor.clone().addScalar(-extent));
+  };
+
+  for (let puffIndex = 0; puffIndex < puffs.length; puffIndex++) {
+    const puff = puffs[puffIndex];
+    const puffCenter = puff.center;
+    const [rx, ry, rz] = puff.radius;
+    const coreNormal = puffCenter.clone().sub(puff.pivot ?? fork).normalize().multiplyScalar(0.35);
+    coreNormal.y -= 0.45;
+    appendCard(
+      puffCenter.clone().add(new THREE.Vector3(0, -ry * 0.14, 0)),
+      coreNormal.normalize(),
+      rx * (puff.core ? 1.48 : 1.18),
+      ry * (puff.core ? 1.38 : 1.20),
+      (random() - 0.5) * Math.PI,
+      puff.core ? 0.58 : (puff.lower ? 0.68 : 0.76),
+    );
+
+    const shellCount = puff.core ? 7 : 14;
+    for (let i = 0; i < shellCount; i++) {
+      const fraction = (i + 0.5) / shellCount;
+      const yUnit = 1.0 - fraction * 1.92;
+      const ring = Math.sqrt(Math.max(0, 1 - yUnit * yUnit));
+      const angle = i * golden + yaw + (random() - 0.5) * 0.55;
+      const radial = 0.52 + random() * 0.46;
+      const offset = new THREE.Vector3(
+        Math.cos(angle) * ring * rx * radial,
+        yUnit * ry * (0.58 + random() * 0.36),
+        Math.sin(angle) * ring * rz * radial,
       );
-      geometries.push(new THREE.PlaneGeometry(1, 1).applyMatrix4(matrix));
+      const anchor = puffCenter.clone().add(offset);
+      const localNormal = new THREE.Vector3(
+        offset.x / rx,
+        offset.y / ry + 0.35,
+        offset.z / rz,
+      ).normalize();
+      const globalNormal = anchor.clone().sub(fork).normalize();
+      const normal = localNormal.lerp(globalNormal, 0.42).add(new THREE.Vector3(0, 0.22, 0)).normalize();
+      const width = Math.max(rx, rz) * (0.98 + random() * 0.42);
+      const height = width * (0.86 + random() * 0.20);
+      appendCard(
+        anchor,
+        normal,
+        width,
+        height,
+        (random() - 0.5) * Math.PI * 2,
+        (0.86 + random() * 0.14) * (0.76 + THREE.MathUtils.clamp((anchor.y + 0.55) / 1.1, 0, 1) * 0.24),
+      );
     }
   }
 
-  const geometry = mergeGeometries(geometries, false);
-  geometries.forEach((item) => item.dispose());
-  geometry.applyMatrix4(yawMatrix);
-  clusterCenters.forEach((position) => position.applyMatrix4(yawMatrix));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aSprayOffset', new THREE.Float32BufferAttribute(offsets, 3));
+  geometry.setIndex(indices);
   const generatedSize = generatedBox.getSize(new THREE.Vector3());
   const generatedCenter = generatedBox.getCenter(new THREE.Vector3());
   const fitScale = new THREE.Vector3(
@@ -358,26 +615,110 @@ function buildTreeCrown(tree, box, index) {
     fitScale,
   );
   geometry.applyMatrix4(fitMatrix);
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(fitMatrix);
+  const normalAttribute = geometry.attributes.normal;
+  const offsetAttribute = geometry.attributes.aSprayOffset;
+  for (let i = 0; i < normalAttribute.count; i++) {
+    const normal = new THREE.Vector3().fromBufferAttribute(normalAttribute, i).applyMatrix3(normalMatrix).normalize();
+    normalAttribute.setXYZ(i, normal.x, normal.y, normal.z);
+    offsetAttribute.setXYZ(
+      i,
+      offsetAttribute.getX(i) * fitScale.x,
+      offsetAttribute.getY(i) * fitScale.y,
+      offsetAttribute.getZ(i),
+    );
+  }
   geometry.computeBoundingBox();
-  const branchTargets = clusterCenters.map((position) => position.applyMatrix4(fitMatrix));
-  return { geometry, branchTargets, size };
+  geometry.computeBoundingSphere();
+  // Shader-expanded cards extend beyond their anchor positions.
+  geometry.boundingSphere.radius += maxCardExtent * Math.max(fitScale.x, fitScale.y);
+  const targets = branches.map(({ points, radius }) => ({
+    points: points.map((point) => point.applyMatrix4(fitMatrix)),
+    radius,
+  }));
+  const forkWorld = fork.clone().applyMatrix4(fitMatrix);
+  const trunkTop = new THREE.Vector3(tree.x, tree.top - 0.12, tree.z);
+  if (forkWorld.distanceTo(trunkTop) > 0.04) {
+    targets.push({
+      points: [trunkTop, trunkTop.clone().lerp(forkWorld, 0.5), forkWorld],
+      radius: 1.0,
+    });
+  }
+  return { geometry, branchTargets: targets, size };
 }
 
-function buildBranchGeometry(start, end, radius) {
-  const direction = end.clone().sub(start);
-  const length = direction.length();
-  if (length <= 0.001) return null;
-  const geometry = new THREE.CylinderGeometry(radius * 0.55, radius, length, 6, 1, false);
-  const rotation = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    direction.normalize(),
-  );
-  const matrix = new THREE.Matrix4().compose(
-    start.clone().add(end).multiplyScalar(0.5),
-    rotation,
-    new THREE.Vector3(1, 1, 1),
-  );
-  return geometry.applyMatrix4(matrix);
+function buildBranchGeometry(points, radius) {
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.5);
+  const curveLength = curve.getLength();
+  const tubularSegments = 4;
+  const radialSegments = 5;
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const previousTangent = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const binormal = new THREE.Vector3();
+  const rotationAxis = new THREE.Vector3();
+  const transport = new THREE.Quaternion();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const alternateAxis = new THREE.Vector3(1, 0, 0);
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    const vCoord = t * curveLength * 0.42;
+    curve.getPoint(t, point);
+    curve.getTangent(t, tangent).normalize();
+    if (i === 0) {
+      const reference = Math.abs(tangent.y) > 0.92 ? alternateAxis : worldUp;
+      normal.crossVectors(reference, tangent).normalize();
+      binormal.crossVectors(tangent, normal).normalize();
+    } else {
+      rotationAxis.crossVectors(previousTangent, tangent);
+      const sine = rotationAxis.length();
+      if (sine > 1e-5) {
+        rotationAxis.divideScalar(sine);
+        const angle = Math.atan2(sine, THREE.MathUtils.clamp(previousTangent.dot(tangent), -1, 1));
+        transport.setFromAxisAngle(rotationAxis, angle);
+        normal.applyQuaternion(transport).normalize();
+      }
+      binormal.crossVectors(tangent, normal).normalize();
+    }
+    previousTangent.copy(tangent);
+    const ringRadius = radius * THREE.MathUtils.lerp(1, 0.32, t);
+    for (let k = 0; k <= radialSegments; k++) {
+      const angle = (k / radialSegments) * Math.PI * 2;
+      const cosine = Math.cos(angle);
+      const sine = Math.sin(angle);
+      const nx = normal.x * cosine + binormal.x * sine;
+      const ny = normal.y * cosine + binormal.y * sine;
+      const nz = normal.z * cosine + binormal.z * sine;
+      positions.push(point.x + nx * ringRadius, point.y + ny * ringRadius, point.z + nz * ringRadius);
+      normals.push(nx, ny, nz);
+      uvs.push(k / radialSegments, vCoord);
+    }
+  }
+
+  const stride = radialSegments + 1;
+  for (let i = 0; i < tubularSegments; i++) {
+    const rowA = i * stride;
+    const rowB = rowA + stride;
+    for (let k = 0; k < radialSegments; k++) {
+      const a0 = rowA + k;
+      const a1 = a0 + 1;
+      const b0 = rowB + k;
+      const b1 = b0 + 1;
+      indices.push(a0, b0, a1, a1, b0, b1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return geometry;
 }
 
 export function replaceHighriseTreeCrowns(root) {
@@ -449,14 +790,9 @@ export function replaceHighriseTreeCrowns(root) {
     if (size.x <= 0 || size.y <= 0 || size.z <= 0) continue;
     const crown = buildTreeCrown(trees[i], box, i);
     crownGeometries.push(crown.geometry);
-    const branchStart = new THREE.Vector3(
-      trees[i].x,
-      trees[i].top - Math.min(0.35, crown.size.y * 0.08),
-      trees[i].z,
-    );
-    const branchRadius = THREE.MathUtils.clamp(Math.min(crown.size.x, crown.size.z) * 0.022, 0.035, 0.11);
-    for (const target of crown.branchTargets) {
-      const branch = buildBranchGeometry(branchStart, target, branchRadius);
+    const branchRadius = THREE.MathUtils.clamp(Math.min(crown.size.x, crown.size.z) * 0.018, 0.04, 0.11);
+    for (const { points, radius } of crown.branchTargets) {
+      const branch = buildBranchGeometry(points, branchRadius * radius);
       if (branch) branchGeometries.push(branch);
     }
     treeCount++;
@@ -475,15 +811,21 @@ export function replaceHighriseTreeCrowns(root) {
   const geometry = crownGeometries.length ? mergeGeometries(crownGeometries, false) : null;
   let crowns = null;
   if (geometry) {
-    const sourceMaterial = Array.isArray(canopies[0].material) ? canopies[0].material[0] : canopies[0].material;
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshStandardNodeMaterial({
       name: 'Tree_Foliage_Anime',
-      color: sourceMaterial?.color?.clone() ?? new THREE.Color(0x4c7a3e),
+      userData: { animeCutoutFoliage: true },
+      color: new THREE.Color(0xffffff),
       roughness: 0.88,
       metalness: 0,
-      map: LEAF_CLUSTER_TEXTURE,
-      alphaTest: 0.32,
+      map: LEAF_CLUSTER_TEXTURE.map,
+      alphaMap: LEAF_CLUSTER_TEXTURE.alphaMap,
+      alphaTest: 0.40,
+      alphaToCoverage: true,
       side: THREE.DoubleSide,
+      vertexColors: true,
+      positionNode: foliagePositionNode,
+      normalNode: normalViewGeometry,
+      maskNode: foliageMaskNode,
     });
     crowns = new THREE.Mesh(geometry, material);
     crowns.name = 'Tree_Canopy_Anime';

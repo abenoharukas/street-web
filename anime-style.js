@@ -59,6 +59,7 @@ import {
   min,
   mix,
   nodeObject,
+  normalViewGeometry,
   normalWorld,
   normalWorldGeometry,
   normalize,
@@ -335,6 +336,7 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   const kind = classifyAnimeMaterialKind(matName, { isTower: false, isWetGround });
   const isCel = kind === ANIME_KIND_CEL_SUBJECT;
   const isFoliage = kind === ANIME_KIND_GOUACHE_FOLIAGE;
+  const isCutoutFoliage = isFoliage && material.userData?.animeCutoutFoliage === true;
   const isGround = kind === ANIME_KIND_GOUACHE_GROUND;
   const isLuminous = kind === ANIME_KIND_LUMINOUS;
   const isLantern =
@@ -361,10 +363,11 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   material.userData.animeWetGround = isWetGround;
   material.userData.animeFlatOverlay = isFlatOverlayMaterialName(nl);
 
-  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}`;
+  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}|${isCutoutFoliage ? 1 : 0}`;
   const shared = getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
     isCel,
     isFoliage,
+    isCutoutFoliage,
     isGround,
     isLuminous,
     isWetGround,
@@ -393,6 +396,7 @@ const _animeVariantCache = new WeakMap();
 function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   isCel,
   isFoliage,
+  isCutoutFoliage,
   isGround,
   isLuminous,
   isWetGround,
@@ -414,7 +418,7 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
 
   const animeOutFn = Fn(() => {
     const rawGeomN = normalize(normalWorldGeometry);
-    const geomN = frontFacing.select(rawGeomN, rawGeomN.negate());
+    const geomN = isCutoutFoliage ? rawGeomN : frontFacing.select(rawGeomN, rawGeomN.negate());
     const wuv = animeWorldUV(positionWorld, geomN);
     const wuvFw = max(
       abs(dFdx(wuv.x)).add(abs(dFdy(wuv.x))),
@@ -450,7 +454,7 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
         ? mix(rawBase, vec3(baseLuma).mul(mix(vec3(1.0), rawBase.div(max(baseLuma, 0.05)), 1.06)), 0.78)
         : rawBase;
       // Keep architecture readable and warm, foliage earthy, and foreground props only gently punched up.
-      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.20 : (isFoliage ? 0.82 : 1.12))).toVar();
+      const albedo = animePosterPigment(smoothArchBase, float(isCel ? 1.20 : (isCutoutFoliage ? 1.04 : (isFoliage ? 0.82 : 1.12)))).toVar();
 
       // Volumetric Anime Clump Foliage Shading (`一团一团`, inspired by forest-scene/src/toon.js):
       // Smoothly shaded rounded puffs with deep teal-emerald shadow pockets, rich midtone body,
@@ -483,11 +487,24 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
         // leaf dots and backlighting keep dense crowns luminous instead of flat.
         const colDeep = albedo.mul(vec3(0.34, 0.48, 0.46));
         const colMid = albedo.mul(vec3(0.80, 0.98, 0.72));
-        const colTop = albedo.mul(vec3(1.35, 1.22, 0.62));
-        const clumpCol = mix(mix(colDeep, colMid, cBand1), colTop, cBand2).toVar();
-        const backlit = pow(clamp(dot(viewDir, toKeyTop).mul(-1.0), 0.0, 1.0), 1.6);
-        const transmit = backlit.mul(leafDot.mul(0.65).add(leafTone.mul(0.35))).mul(0.24);
-        clumpCol.assign(clumpCol.add(colTop.mul(transmit)));
+        const colTop = isCutoutFoliage
+          ? albedo.mul(vec3(1.10, 1.13, 0.90))
+          : albedo.mul(vec3(1.35, 1.22, 0.62));
+        // Tree cutouts already carry painted dabs and a torn alpha silhouette.
+        // Preserve that texture instead of covering it with procedural leaf dots
+        // or the warm chartreuse wash used by the solid shrub crowns.
+        const clumpCol = (isCutoutFoliage
+          ? mix(
+            mix(albedo.mul(vec3(0.40, 0.55, 0.52)), albedo.mul(vec3(0.83, 0.95, 0.78)), cBand1),
+            colTop,
+            cBand2.mul(0.72),
+          )
+          : mix(mix(colDeep, colMid, cBand1), colTop, cBand2)).toVar();
+        if (!isCutoutFoliage) {
+          const backlit = pow(clamp(dot(viewDir, toKeyTop).mul(-1.0), 0.0, 1.0), 1.6);
+          const transmit = backlit.mul(leafDot.mul(0.65).add(leafTone.mul(0.35))).mul(0.24);
+          clumpCol.assign(clumpCol.add(colTop.mul(transmit)));
+        }
         const fres = float(1.0).sub(clamp(abs(dot(clumpN, viewDir)), 0.0, 1.0));
         const rimGlow = pow(fres, 2.6).mul(max(clumpN.y, 0.0)).mul(0.26);
         albedo.assign(mix(clumpCol, colTop.mul(1.04), rimGlow));
@@ -865,18 +882,20 @@ export class AnimePostNode extends TempNode {
       gMat.lights = false;
       gMat.fog = false;
       gMat.side = srcMat.side;
+      if (srcMat.positionNode) gMat.positionNode = srcMat.positionNode;
+      if (srcMat.userData?.animeCutoutFoliage) gMat.normalNode = normalViewGeometry;
       if (srcMat.polygonOffset) {
         gMat.polygonOffset = true;
         gMat.polygonOffsetFactor = srcMat.polygonOffsetFactor;
         gMat.polygonOffsetUnits = srcMat.polygonOffsetUnits;
       }
-      const mapTex = srcMat.map;
+      const alphaTexture = srcMat.alphaMap ?? srcMat.map;
       const cutoff = srcMat.alphaTest > 0 ? srcMat.alphaTest : 0.45;
       gMat.fragmentNode = Fn(() => {
-        const a = texture(mapTex, uv()).a;
+        const a = srcMat.alphaMap ? texture(alphaTexture, uv()).r : texture(alphaTexture, uv()).a;
         a.lessThan(cutoff).discard();
         const rawN = normalize(normalWorldGeometry);
-        const n = frontFacing.select(rawN, rawN.negate());
+        const n = srcMat.userData?.animeCutoutFoliage ? rawN : frontFacing.select(rawN, rawN.negate());
         return vec4(n.mul(0.5).add(0.5), float(clsValue));
       })();
       gMat.needsUpdate = true;
