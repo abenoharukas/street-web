@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PROTO_LEAF_CROWN_RICH } from './japanese-buildings.js';
 
 function collectTreeMeshes(root, pattern) {
   const meshes = [];
@@ -230,6 +229,157 @@ function hashUnit(value) {
   return x - Math.floor(x);
 }
 
+function createLeafClusterTexture() {
+  const size = 192;
+  const pixels = new Uint8Array(size * size * 4);
+  const random = (() => {
+    let state = 0x6d2b79f5;
+    return () => {
+      state = Math.imul(state ^ (state >>> 15), 1 | state);
+      state ^= state + Math.imul(state ^ (state >>> 7), 61 | state);
+      return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+    };
+  })();
+
+  for (let leaf = 0; leaf < 150; leaf++) {
+    const angle = random() * Math.PI * 2;
+    const distance = Math.sqrt(random()) * size * 0.43;
+    const centerX = size * 0.5 + Math.cos(angle) * distance;
+    const centerY = size * 0.5 + Math.sin(angle) * distance;
+    const leafAngle = random() * Math.PI * 2;
+    const length = size * (0.058 + random() * 0.055);
+    const halfWidth = size * (0.010 + random() * 0.009);
+    const cosine = Math.cos(leafAngle);
+    const sine = Math.sin(leafAngle);
+    const tone = Math.round(205 + random() * 50);
+    const minX = Math.max(0, Math.floor(centerX - length));
+    const maxX = Math.min(size - 1, Math.ceil(centerX + length));
+    const minY = Math.max(0, Math.floor(centerY - length));
+    const maxY = Math.min(size - 1, Math.ceil(centerY + length));
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x + 0.5 - centerX;
+        const dy = y + 0.5 - centerY;
+        const along = (dx * cosine + dy * sine) / length;
+        const across = (-dx * sine + dy * cosine) / halfWidth;
+        if (Math.abs(along) > 1 || Math.abs(across) > 1) continue;
+        const profile = Math.pow(1 - Math.abs(along), 0.68);
+        if (Math.abs(across) > profile) continue;
+        const offset = (y * size + x) * 4;
+        pixels[offset] = Math.min(255, Math.round(tone * 0.94));
+        pixels[offset + 1] = tone;
+        pixels[offset + 2] = Math.round(tone * 0.84);
+        pixels[offset + 3] = 255;
+      }
+    }
+  }
+
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
+  texture.name = 'Tree_Leaf_Cluster_Procedural';
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const LEAF_CLUSTER_TEXTURE = createLeafClusterTexture();
+const LEAF_CARD_ORIENTATIONS = [
+  [0, 0, 0],
+  [0, Math.PI / 3, 0],
+  [0, (Math.PI * 2) / 3, 0],
+  [Math.PI / 2.6, 0, 0],
+  [Math.PI / 2.6, Math.PI / 3, 0],
+  [Math.PI / 2.6, (Math.PI * 2) / 3, 0],
+];
+
+function buildTreeCrown(tree, box, index) {
+  const size = box.max.clone().sub(box.min);
+  const center = box.min.clone().add(box.max).multiplyScalar(0.5);
+  const yaw = hashUnit(index + tree.x * 3.1 + tree.z) * Math.PI * 2;
+  const yawMatrix = new THREE.Matrix4().makeRotationY(yaw);
+  const golden = 2.39996323;
+  const clusters = [{ position: [0.00, 0.18, 0.00], radius: 0.19 }];
+  for (let i = 0; i < 12; i++) {
+    const yy = 1 - 2 * (i + 0.5) / 12;
+    const radial = Math.sqrt(Math.max(0, 1 - yy * yy));
+    const theta = i * golden + 0.37;
+    const shell = 0.48 * (0.90 + hashUnit(index * 13 + i * 3.7) * 0.18);
+    clusters.push({
+      position: [Math.cos(theta) * radial * shell, yy * 0.34 + 0.02, Math.sin(theta) * radial * shell],
+      radius: 0.135 + hashUnit(index * 29 + i * 4.1) * 0.035,
+    });
+  }
+
+  const geometries = [];
+  const clusterCenters = [];
+  const generatedBox = new THREE.Box3();
+  for (let i = 0; i < clusters.length; i++) {
+    const cluster = clusters[i];
+    const clusterCenter = new THREE.Vector3(...cluster.position);
+    clusterCenters.push(clusterCenter.clone());
+    generatedBox.expandByPoint(clusterCenter.clone().addScalar(cluster.radius));
+    generatedBox.expandByPoint(clusterCenter.clone().addScalar(-cluster.radius));
+
+    for (let card = 0; card < LEAF_CARD_ORIENTATIONS.length; card++) {
+      const [tilt, cardYaw, roll] = LEAF_CARD_ORIENTATIONS[card];
+      const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        tilt + (hashUnit(index * 41 + i * 7 + card) - 0.5) * 0.16,
+        cardYaw + yaw + (hashUnit(index * 43 + i * 11 + card) - 0.5) * 0.22,
+        roll + (hashUnit(index * 47 + i * 13 + card) - 0.5) * 0.35,
+        'YXZ',
+      ));
+      const cardSize = cluster.radius * 2.35;
+      const matrix = new THREE.Matrix4().compose(
+        clusterCenter,
+        rotation,
+        new THREE.Vector3(cardSize, cardSize, cardSize),
+      );
+      geometries.push(new THREE.PlaneGeometry(1, 1).applyMatrix4(matrix));
+    }
+  }
+
+  const geometry = mergeGeometries(geometries, false);
+  geometries.forEach((item) => item.dispose());
+  geometry.applyMatrix4(yawMatrix);
+  clusterCenters.forEach((position) => position.applyMatrix4(yawMatrix));
+  const generatedSize = generatedBox.getSize(new THREE.Vector3());
+  const generatedCenter = generatedBox.getCenter(new THREE.Vector3());
+  const fitScale = new THREE.Vector3(
+    size.x / generatedSize.x,
+    size.y / generatedSize.y,
+    size.z / generatedSize.z,
+  );
+  const fitMatrix = new THREE.Matrix4().compose(
+    center.clone().sub(generatedCenter.multiply(fitScale)),
+    new THREE.Quaternion(),
+    fitScale,
+  );
+  geometry.applyMatrix4(fitMatrix);
+  geometry.computeBoundingBox();
+  const branchTargets = clusterCenters.map((position) => position.applyMatrix4(fitMatrix));
+  return { geometry, branchTargets, size };
+}
+
+function buildBranchGeometry(start, end, radius) {
+  const direction = end.clone().sub(start);
+  const length = direction.length();
+  if (length <= 0.001) return null;
+  const geometry = new THREE.CylinderGeometry(radius * 0.55, radius, length, 6, 1, false);
+  const rotation = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    direction.normalize(),
+  );
+  const matrix = new THREE.Matrix4().compose(
+    start.clone().add(end).multiplyScalar(0.5),
+    rotation,
+    new THREE.Vector3(1, 1, 1),
+  );
+  return geometry.applyMatrix4(matrix);
+}
+
 export function replaceHighriseTreeCrowns(root) {
   const canopies = collectTreeMeshes(root, /^Tree_Canopy(?:_Podium)?$/);
   const trunks = collectTreeMeshes(root, /^Tree_Trunks(?:_Podium)?$/);
@@ -289,26 +439,26 @@ export function replaceHighriseTreeCrowns(root) {
     canopy.removeFromParent();
   }
 
-  PROTO_LEAF_CROWN_RICH.computeBoundingBox();
-  const protoSize = PROTO_LEAF_CROWN_RICH.boundingBox.getSize(new THREE.Vector3());
-  const protoCenter = PROTO_LEAF_CROWN_RICH.boundingBox.getCenter(new THREE.Vector3());
   const crownGeometries = [];
+  const branchGeometries = [];
   let treeCount = 0;
   for (let i = 0; i < trees.length; i++) {
     const box = bounds[i];
     if (!Number.isFinite(box.min.x)) continue;
     const size = box.max.clone().sub(box.min);
     if (size.x <= 0 || size.y <= 0 || size.z <= 0) continue;
-    const scale = new THREE.Vector3(size.x / protoSize.x, size.y / protoSize.y, size.z / protoSize.z);
-    const center = box.min.clone().add(box.max).multiplyScalar(0.5);
-    const position = center.sub(protoCenter.clone().multiply(scale));
-    const matrix = new THREE.Matrix4().compose(
-      position,
-      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hashUnit(i + trees[i].x * 3.1 + trees[i].z) * Math.PI * 2),
-      scale,
+    const crown = buildTreeCrown(trees[i], box, i);
+    crownGeometries.push(crown.geometry);
+    const branchStart = new THREE.Vector3(
+      trees[i].x,
+      trees[i].top - Math.min(0.35, crown.size.y * 0.08),
+      trees[i].z,
     );
-    const geometry = PROTO_LEAF_CROWN_RICH.clone().applyMatrix4(matrix);
-    crownGeometries.push(geometry);
+    const branchRadius = THREE.MathUtils.clamp(Math.min(crown.size.x, crown.size.z) * 0.022, 0.035, 0.11);
+    for (const target of crown.branchTargets) {
+      const branch = buildBranchGeometry(branchStart, target, branchRadius);
+      if (branch) branchGeometries.push(branch);
+    }
     treeCount++;
   }
 
@@ -331,11 +481,30 @@ export function replaceHighriseTreeCrowns(root) {
       color: sourceMaterial?.color?.clone() ?? new THREE.Color(0x4c7a3e),
       roughness: 0.88,
       metalness: 0,
+      map: LEAF_CLUSTER_TEXTURE,
+      alphaTest: 0.32,
+      side: THREE.DoubleSide,
     });
     crowns = new THREE.Mesh(geometry, material);
     crowns.name = 'Tree_Canopy_Anime';
     crowns.castShadow = true;
     crowns.receiveShadow = true;
+    if (branchGeometries.length) {
+      const branchGeometry = mergeGeometries(branchGeometries, false);
+      const sourceTrunkMaterial = Array.isArray(trunks[0].material) ? trunks[0].material[0] : trunks[0].material;
+      const branchMaterial = new THREE.MeshStandardMaterial({
+        name: 'Tree_Trunk_Anime',
+        color: sourceTrunkMaterial?.color?.clone() ?? new THREE.Color(0x6b4a32),
+        roughness: 0.94,
+        metalness: 0,
+      });
+      const branches = new THREE.Mesh(branchGeometry, branchMaterial);
+      branches.name = 'Tree_Branches_Anime';
+      branches.castShadow = true;
+      branches.receiveShadow = true;
+      crowns.add(branches);
+      branchGeometries.forEach((item) => item.dispose());
+    }
     root.add(crowns);
     crownGeometries.forEach((item) => item.dispose());
   }
