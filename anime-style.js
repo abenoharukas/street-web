@@ -90,9 +90,9 @@ export const ANIME_KIND_GOUACHE_FOLIAGE = 2; // Garden pines, broadleaf clusters
 export const ANIME_KIND_CEL_SUBJECT = 3;     // Foreground vehicles, bicycles, vending machines, signs, street props
 export const ANIME_KIND_LUMINOUS = 4;        // Glowing lanterns, lamps, neon & vehicle lights (true linear HDR bloom)
 
-// 2600 m G-Buffer range keeps Overview & foreground town blocks crisp with 1px anime outlines
-// while skipping the 1.2..4.5 km Far-Shell in G-Buffer & 14-tap outline post-processing for locked 60 FPS!
-const ANIME_GBUF_FAR = 2600.0;
+// 1400 m keeps Overview heroes and nearby town blocks crisp while dropping fine
+// outlines and G-Buffer work from the distant city shell.
+const ANIME_GBUF_FAR = 1400.0;
 
 const LUMINOUS_KEYWORDS = [
   'lantern', 'chochin', 'warm_lamp', 'terrace_lamp', 'street_lamp',
@@ -1364,9 +1364,9 @@ export class AnimePostNode extends TempNode {
       const outLin = vec3(rawLin).toVar();
       const isLum = cls0.greaterThanEqual(0.88);
 
-      // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to 2450 m; Far-Shell skips G-Buffer!)
+      // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to the G-Buffer range)
       // Sample the neighbourhood only for pixels that can actually receive these effects.
-      If(distM.lessThan(2450.0), () => {
+      If(distM.lessThan(ANIME_GBUF_FAR), () => {
         const gn = this._gbufTexNode.sample(uvN);
         const gs = this._gbufTexNode.sample(uvS);
         const gw = this._gbufTexNode.sample(uvW);
