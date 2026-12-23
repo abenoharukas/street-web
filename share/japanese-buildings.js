@@ -296,8 +296,10 @@ function buildBotanicalCrownGeometry({
     }
   }
 
-  const segU = isRich ? 9 : 8;
-  const segV = isRich ? 6 : 5;
+  // Smooth normals carry the rounded anime shading; these budgets keep the crown
+  // silhouette without paying for invisible sub-pixel tessellation at street scale.
+  const segU = isRich ? 7 : 6;
+  const segV = isRich ? 4 : 3;
   const _macroN = new THREE.Vector3();
   const _lobeN = new THREE.Vector3();
 

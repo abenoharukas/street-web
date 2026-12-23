@@ -829,6 +829,8 @@ export class AnimePostNode extends TempNode {
 
     this._hdrSceneMaterial = new NodeMaterial();
     this._hdrSceneMaterial.name = 'AnimePost.hdrSceneMat';
+    this._hdrSceneWetMaterial = new NodeMaterial();
+    this._hdrSceneWetMaterial.name = 'AnimePost.hdrSceneWetMat';
     this._downMaterials = this._downRTs.map((_, idx) => {
       const m = new NodeMaterial();
       m.name = `AnimePost.downMat${idx}`;
@@ -975,9 +977,13 @@ export class AnimePostNode extends TempNode {
   setSize(width, height) {
     const w = Math.max(2, Math.floor(width));
     const h = Math.max(2, Math.floor(height));
+    const gw = w;
+    const gh = h;
 
-    if (this._gbufRT.width !== w || this._gbufRT.height !== h) {
-      this._gbufRT.setSize(w, h);
+    if (this._gbufRT.width !== gw || this._gbufRT.height !== gh) {
+      this._gbufRT.setSize(gw, gh);
+    }
+    if (this._hdrSceneRT.width !== w || this._hdrSceneRT.height !== h) {
       this._hdrSceneRT.setSize(w, h);
       this._finalRT.setSize(w, h);
 
@@ -1097,7 +1103,8 @@ export class AnimePostNode extends TempNode {
     renderer.transparent = prevTransparent;
 
     // 1. Linear-HDR Hero Cel Unification + Wet SSR + Contact AO + 1px Fine Anime Hairlines (full-res)
-    _quadMesh.material = this._hdrSceneMaterial;
+    const wet = this.u.uWetness.value > 0.03;
+    _quadMesh.material = wet ? this._hdrSceneWetMaterial : this._hdrSceneMaterial;
     renderer.setRenderTarget(this._hdrSceneRT);
     _quadMesh.render(renderer);
 
@@ -1151,7 +1158,7 @@ export class AnimePostNode extends TempNode {
     };
 
     // Pass 1: Linear-HDR Hero Tower Cel Unification + Wet Puddle SSR + 1px Fine Anime Hairline Outlines
-    const hdrScenePassFn = Fn(() => {
+    const buildHdrScenePassFn = (includeSsr) => Fn(() => {
       const texel = uTexel;
       const uvMin = texel.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
@@ -1170,21 +1177,7 @@ export class AnimePostNode extends TempNode {
       const uvAoE = clamp(uvC.add(vec2(aoStep.x, 0.0)), uvMin, uvMax);
 
       const gc = this._gbufTexNode.sample(uvC);
-      const gn = this._gbufTexNode.sample(uvN);
-      const gs = this._gbufTexNode.sample(uvS);
-      const gw = this._gbufTexNode.sample(uvW);
-      const ge = this._gbufTexNode.sample(uvE);
-
       const dc = this._depthTexNode.sample(uvC).r;
-      const dn = this._depthTexNode.sample(uvN).r;
-      const ds = this._depthTexNode.sample(uvS).r;
-      const dw = this._depthTexNode.sample(uvW).r;
-      const de = this._depthTexNode.sample(uvE).r;
-
-      const dAoN = this._depthTexNode.sample(uvAoN).r;
-      const dAoS = this._depthTexNode.sample(uvAoS).r;
-      const dAoW = this._depthTexNode.sample(uvAoW).r;
-      const dAoE = this._depthTexNode.sample(uvAoE).r;
 
       const rawLin = max(this.inputNode.sample(uvC).rgb, vec3(0.0)).toVar();
       const cls0 = gc.a;
@@ -1192,7 +1185,6 @@ export class AnimePostNode extends TempNode {
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
       const zc = invViewZ(dc);
       const distM = float(1.0).div(max(zc, 1e-5));
-      const maxCls = max(cls0, max(max(gn.a, gs.a), max(gw.a, ge.a)));
 
       // 1. Unify untouched glTF hero buildings (Highrise House & The Stack, cls ~ 0.44) into crisp Cel-Anime
       //    cerulean-cobalt shadows, warm sunlit cel planes, and Shinkai sky-blue aerial perspective (even in Overview at 850 m!)
@@ -1233,7 +1225,10 @@ export class AnimePostNode extends TempNode {
       });
 
       // 2. Linear-HDR Screen-Space Puddle Mirror Reflections (SSR, `after-rain` `road.ts`)
+      // Compile the ray-marching loop only into the wet material. Keeping it in the dry
+      // shader consumes registers even when the uniform branch skips the reflection.
       const puddleReflMask = float(0.0).toVar();
+      if (includeSsr) {
       const isGroundPixel = abs(cls0.sub(0.22)).lessThan(0.03);
       If(u.uWetness.greaterThan(0.03).and(isGroundPixel).and(isBgDepth(dc).not()).and(distM.lessThan(185.0)), () => {
         const worldN = normalize(gc.rgb.mul(2.0).sub(1.0));
@@ -1364,15 +1359,32 @@ export class AnimePostNode extends TempNode {
           });
         });
       });
+      }
 
       const outLin = vec3(rawLin).toVar();
       const isLum = cls0.greaterThanEqual(0.88);
 
       // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to 2450 m; Far-Shell skips G-Buffer!)
-      If(maxCls.greaterThanEqual(0.05).and(distM.lessThan(2450.0)), () => {
+      // Sample the neighbourhood only for pixels that can actually receive these effects.
+      If(distM.lessThan(2450.0), () => {
+        const gn = this._gbufTexNode.sample(uvN);
+        const gs = this._gbufTexNode.sample(uvS);
+        const gw = this._gbufTexNode.sample(uvW);
+        const ge = this._gbufTexNode.sample(uvE);
+        const dn = this._depthTexNode.sample(uvN).r;
+        const ds = this._depthTexNode.sample(uvS).r;
+        const dw = this._depthTexNode.sample(uvW).r;
+        const de = this._depthTexNode.sample(uvE).r;
+        const maxCls = max(cls0, max(max(gn.a, gs.a), max(gw.a, ge.a)));
+
+        If(maxCls.greaterThanEqual(0.05), () => {
         // 3a. Short-range concave Contact AO (`<44 m`)
         const contactFade = float(1.0).sub(smoothstep(18.0, 44.0, distM));
         If(contactFade.greaterThan(0.001).and(cls0.greaterThan(0.05)).and(isLum.not()).and(isBgDepth(dc).not()), () => {
+          const dAoN = this._depthTexNode.sample(uvAoN).r;
+          const dAoS = this._depthTexNode.sample(uvAoS).r;
+          const dAoW = this._depthTexNode.sample(uvAoW).r;
+          const dAoE = this._depthTexNode.sample(uvAoE).r;
           const vpC = viewPosFromDepth(uvC, dc);
           const worldNc = normalize(gc.rgb.mul(2.0).sub(1.0));
           const viewNc = normalize(this._uViewMatrix.mul(vec4(worldNc, 0.0)).xyz);
@@ -1466,6 +1478,7 @@ export class AnimePostNode extends TempNode {
         inkLin.assign(mix(inkLin, vec3(0.10, 0.22, 0.46).add(u.uFogColor.mul(0.26)), hazeBlend));
 
         outLin.assign(mix(outLin, inkLin, edge));
+        });
       });
 
       const lumTag = isLum.select(float(1.0), float(0.0));
@@ -1565,8 +1578,11 @@ export class AnimePostNode extends TempNode {
     });
 
     const sharedCtx = builder.getSharedContext();
-    this._hdrSceneMaterial.fragmentNode = hdrScenePassFn().context(sharedCtx);
+    this._hdrSceneMaterial.fragmentNode = buildHdrScenePassFn(false)().context(sharedCtx);
     this._hdrSceneMaterial.needsUpdate = true;
+
+    this._hdrSceneWetMaterial.fragmentNode = buildHdrScenePassFn(true)().context(sharedCtx);
+    this._hdrSceneWetMaterial.needsUpdate = true;
 
     for (let i = 0; i < this._downMaterials.length; i++) {
       const srcNode = i === 0 ? this._hdrSceneTexNode : this._downTexNodes[i - 1];
@@ -1605,6 +1621,7 @@ export class AnimePostNode extends TempNode {
     for (const rt of this._upRTs) rt.dispose();
     this._finalRT.dispose();
     this._hdrSceneMaterial.dispose();
+    this._hdrSceneWetMaterial.dispose();
     for (const m of this._downMaterials) m.dispose();
     for (const m of this._upMaterials) m.dispose();
     this._standMaterial.dispose();
