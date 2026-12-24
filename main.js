@@ -1,6 +1,5 @@
-// Playground: the street from the ThreeRT `the-stack2-day` study, with any of
-// the blender-works models standing in it. Models are added from the palette,
-// keep their real scale, and stay in the scene together.
+// Playground: the street from the ThreeRT `the-stack2-day` study, with the
+// fixed blender-works hero models standing in it at real scale.
 // Also serves as the live interactive 3D viewport inside ComfyUI (`?embed=comfy`),
 // receiving declarative `TownSpec` updates via `postMessage` (`bw:applyTownSpec`).
 import * as THREE from 'three/webgpu';
@@ -101,9 +100,7 @@ if (devFpsEl && isDevEnv) {
 let fpsFrameCount = 0;
 let fpsWindowStart = 0;
 let lastActiveFps = 0;
-const palette = document.querySelector('#palette');
 const placedList = document.querySelector('#placed');
-const placedCount = document.querySelector('#placed-count');
 const toast = document.querySelector('#toast');
 const loadingCard = document.querySelector('#loading');
 const loadingTitleEl = document.querySelector('#loading-title');
@@ -232,7 +229,7 @@ function renderStreamHud() {
     if (streamMetaEl) streamMetaEl.textContent = '100%';
     streamHideTimer = setTimeout(() => {
       streamHudEl.classList.add('is-hidden');
-      // Clear finished tasks once hidden so future manual palette clicks start fresh
+      // Clear finished tasks once hidden so future scene updates start fresh
       for (const [k, v] of streamTasks.entries()) {
         if (v.done || v.error) streamTasks.delete(k);
       }
@@ -836,7 +833,6 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     await nextPaint();
     atmosphere.applyAtmosphere();
     renderPlaced();
-    renderPalette();
     atmosphere.requestShadowUpdate();
     markDirty(2);
     updateStreamTask(streamKey, {
@@ -874,15 +870,8 @@ function removeEntry(entry, { silent = false } = {}) {
   reservedPlots.delete(entry.plot);
   syncPlotFillers();
   renderPlaced();
-  renderPalette();
   atmosphere.requestShadowUpdate();
   if (!silent) setStatus(`${entry.label} removed`);
-}
-
-function clearAll() {
-  for (const entry of [...placed]) removeEntry(entry, { silent: true });
-  setStatus('Scene cleared');
-  showToast('Scene cleared.');
 }
 
 // ------------------------------------------------------------------ ComfyUI / Declarative TownSpec Hot-Swap
@@ -1042,60 +1031,28 @@ export function applyTownSpec(rawSpec, options = {}) {
 }
 
 // ------------------------------------------------------------------ panel
-function renderPalette() {
-  const counts = new Map();
-  for (const entry of placed) counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
-  palette.innerHTML = MODELS.map((model) => `
-    <button class="palette-button" data-model="${model.id}">
-      <span class="palette-index">${String(MODELS.indexOf(model) + 1).padStart(2, '0')}</span>
-      <span class="palette-name">${model.label}<small>${model.meta}</small></span>
-      <span class="palette-action">${counts.get(model.id) ? `+ again` : '+ add'}</span>
-    </button>
-  `).join('');
-}
-
 function renderPlaced() {
-  placedCount.textContent = `${placed.length} / ${PLOTS.length}`;
   if (!placed.length) {
-    placedList.innerHTML = '<p class="empty">No model yet. Add one from the palette — the street stays the same.</p>';
+    placedList.innerHTML = '<p class="empty">Loading the fixed scene…</p>';
     return;
   }
   placedList.innerHTML = placed.map((entry) => `
-    <div class="placed-row${entry.hidden ? ' is-hidden' : ''}" data-ticket="${entry.ticket}">
+    <div class="placed-row" data-ticket="${entry.ticket}">
       <button class="placed-focus" data-act="focus">
         <span class="placed-ticket">${String(entry.ticket).padStart(2, '0')}</span>
-        <span class="placed-name">${entry.label}<small>plot ${plotName(entry.plot)}</small></span>
+        <span class="placed-name">${entry.label}<small>plot ${plotName(entry.plot)} · fixed</small></span>
       </button>
-      <button class="placed-icon" data-act="hide" title="${entry.hidden ? 'Show' : 'Hide'}">${entry.hidden ? '○' : '●'}</button>
-      <button class="placed-icon" data-act="remove" title="Remove">×</button>
     </div>
   `).join('');
 }
-
-palette.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-model]');
-  if (button) addModel(button.dataset.model);
-});
 
 placedList.addEventListener('click', (event) => {
   const row = event.target.closest('[data-ticket]');
   if (!row) return;
   const entry = placed.find((item) => String(item.ticket) === row.dataset.ticket);
-  if (!entry) return;
-  const action = event.target.closest('[data-act]')?.dataset.act;
-  if (action === 'remove') {
-    removeEntry(entry);
-  } else if (action === 'hide') {
-    entry.hidden = !entry.hidden;
-    entry.group.visible = !entry.hidden;
-    renderPlaced();
-    atmosphere.requestShadowUpdate();
-  } else {
-    frameEntry(entry);
-  }
+  if (entry) frameEntry(entry);
 });
 
-document.querySelector('#clear-scene').addEventListener('click', clearAll);
 viewButtons.forEach((button) => button.addEventListener('click', () => applyView(button.dataset.view)));
 
 window.addEventListener('keydown', (event) => {
@@ -1106,8 +1063,6 @@ window.addEventListener('keydown', (event) => {
     walk.toggle();
     return;
   }
-  const index = Number(event.key);
-  if (index >= 1 && index <= MODELS.length) addModel(MODELS[index - 1].id);
   if (key === 'm') applyView('shotengai');
   if (key === 'h') applyView('mall');
   if (key === 'o') applyView('overview');
@@ -1510,12 +1465,14 @@ for (const def of giSliderDefs) {
   });
 }
 
-const giDebugCollapseBtn = document.getElementById('gi-debug-collapse');
+const giDebugToggleBtn = document.getElementById('gi-debug-toggle');
 const giDebugBody = document.getElementById('gi-debug-body');
-if (giDebugCollapseBtn && giDebugBody) {
-  giDebugCollapseBtn.addEventListener('click', () => {
-    const hidden = giDebugBody.toggleAttribute('hidden');
-    giDebugCollapseBtn.textContent = hidden ? '+' : '−';
+if (giDebugToggleBtn && giDebugBody) {
+  giDebugToggleBtn.addEventListener('click', () => {
+    const expanded = giDebugToggleBtn.getAttribute('aria-expanded') === 'true';
+    giDebugToggleBtn.setAttribute('aria-expanded', String(!expanded));
+    giDebugToggleBtn.textContent = expanded ? '展开' : '收起';
+    giDebugBody.hidden = expanded;
   });
 }
 
@@ -2110,7 +2067,6 @@ const wantRealistic =
 setAnimeMode(!wantRealistic);
 atmosphere.applyAtmosphere({ forceEnv: true, deferShadow: true });
 syncEnvUI();
-renderPalette();
 renderPlaced();
 const startView = resolvePresetView('street');
 camera.position.copy(startView.position);
