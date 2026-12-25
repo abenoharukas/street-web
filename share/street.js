@@ -150,6 +150,133 @@ function normalizeForMerge(geomList) {
   });
 }
 
+function mergeProtoBatchDirect(protos, matsFlat, extraGeoms) {
+  const pCount = protos.length;
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (let i = 0; i < pCount; i++) {
+    const g = protos[i];
+    totalVerts += g.attributes.position.count;
+    totalIndices += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const normExtra = extraGeoms && extraGeoms.length ? normalizeForMerge(extraGeoms) : [];
+  for (let i = 0; i < normExtra.length; i++) {
+    const g = normExtra[i];
+    if (g.attributes.aWindowSeed) {
+      // Custom shader attributes present: fall back cleanly to standard mergeGeometries
+      for (let k = 0; k < pCount; k++) {
+        const clone = protos[k].clone();
+        _matrix.fromArray(matsFlat, k * 16);
+        clone.applyMatrix4(_matrix);
+        normExtra.push(clone);
+      }
+      const merged = mergeGeometries(normExtra, false);
+      normExtra.forEach((x) => x.dispose());
+      return merged;
+    }
+    totalVerts += g.attributes.position.count;
+    totalIndices += g.index.count;
+  }
+  if (totalVerts === 0) return null;
+
+  const outPos = new Float32Array(totalVerts * 3);
+  const outNorm = new Float32Array(totalVerts * 3);
+  const outUv = new Float32Array(totalVerts * 2);
+  const outIdx = totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
+
+  let vOff = 0;
+  let iOff = 0;
+
+  for (let i = 0; i < pCount; i++) {
+    const g = protos[i];
+    const pArr = g.attributes.position.array;
+    const nArr = g.attributes.normal.array;
+    const uArr = g.attributes.uv.array;
+    const idxAttr = g.index;
+    const vc = g.attributes.position.count;
+
+    const mo = i * 16;
+    const m0 = matsFlat[mo], m1 = matsFlat[mo + 1], m2 = matsFlat[mo + 2];
+    const m4 = matsFlat[mo + 4], m5 = matsFlat[mo + 5], m6 = matsFlat[mo + 6];
+    const m8 = matsFlat[mo + 8], m9 = matsFlat[mo + 9], m10 = matsFlat[mo + 10];
+    const m12 = matsFlat[mo + 12], m13 = matsFlat[mo + 13], m14 = matsFlat[mo + 14];
+
+    // Cofactor matrix for exact inverse-transpose normal transform
+    const c0 = m5 * m10 - m9 * m6;
+    const c1 = m6 * m8 - m4 * m10;
+    const c2 = m4 * m9 - m5 * m8;
+    const c4 = m9 * m2 - m1 * m10;
+    const c5 = m0 * m10 - m8 * m2;
+    const c6 = m8 * m1 - m0 * m9;
+    const c8 = m1 * m6 - m5 * m2;
+    const c9 = m2 * m4 - m0 * m6;
+    const c10 = m0 * m5 - m4 * m1;
+    const det = m0 * c0 + m4 * c4 + m8 * c8;
+    const flip = det < 0;
+
+    let vp = vOff * 3;
+    for (let v = 0; v < vc; v++) {
+      const s3 = v * 3;
+      const x = pArr[s3], y = pArr[s3 + 1], z = pArr[s3 + 2];
+      outPos[vp] = m0 * x + m4 * y + m8 * z + m12;
+      outPos[vp + 1] = m1 * x + m5 * y + m9 * z + m13;
+      outPos[vp + 2] = m2 * x + m6 * y + m10 * z + m14;
+
+      const nx0 = nArr[s3], ny0 = nArr[s3 + 1], nz0 = nArr[s3 + 2];
+      let nx = c0 * nx0 + c4 * ny0 + c8 * nz0;
+      let ny = c1 * nx0 + c5 * ny0 + c9 * nz0;
+      let nz = c2 * nx0 + c6 * ny0 + c10 * nz0;
+      if (flip) { nx = -nx; ny = -ny; nz = -nz; }
+      const invL = 1.0 / (Math.hypot(nx, ny, nz) || 1.0);
+      outNorm[vp] = nx * invL;
+      outNorm[vp + 1] = ny * invL;
+      outNorm[vp + 2] = nz * invL;
+      vp += 3;
+    }
+    outUv.set(uArr.subarray(0, vc * 2), vOff * 2);
+
+    if (idxAttr) {
+      const iArr = idxAttr.array;
+      const ic = idxAttr.count;
+      if (flip) {
+        for (let k = 0; k < ic; k += 3) {
+          outIdx[iOff + k] = iArr[k] + vOff;
+          outIdx[iOff + k + 1] = iArr[k + 2] + vOff;
+          outIdx[iOff + k + 2] = iArr[k + 1] + vOff;
+        }
+      } else {
+        for (let k = 0; k < ic; k++) outIdx[iOff + k] = iArr[k] + vOff;
+      }
+      iOff += ic;
+    } else {
+      for (let k = 0; k < vc; k++) outIdx[iOff + k] = vOff + k;
+      iOff += vc;
+    }
+    vOff += vc;
+  }
+
+  for (let i = 0; i < normExtra.length; i++) {
+    const g = normExtra[i];
+    const vc = g.attributes.position.count;
+    outPos.set(g.attributes.position.array.subarray(0, vc * 3), vOff * 3);
+    outNorm.set(g.attributes.normal.array.subarray(0, vc * 3), vOff * 3);
+    outUv.set(g.attributes.uv.array.subarray(0, vc * 2), vOff * 2);
+    const iArr = g.index.array;
+    const ic = g.index.count;
+    for (let k = 0; k < ic; k++) outIdx[iOff + k] = iArr[k] + vOff;
+    vOff += vc;
+    iOff += ic;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(outNorm, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
+  merged.setIndex(new THREE.BufferAttribute(outIdx, 1));
+  return merged;
+}
+
 class Bucket {
   constructor(material) {
     this.material = applyDepthLayer(material);
@@ -159,6 +286,41 @@ class Bucket {
     this.geometries = [];
     this.wideTiers = [[], [], []];
     this.chunks = new Map();
+    this.protoChunks = new Map();
+  }
+
+  _chunkKeyFor(cx, cz, tIdx) {
+    if (this.globalTier0 && tIdx === 0) {
+      return cz < 130 ? 'm_north' : 'm_south';
+    }
+    if (tIdx === 2) {
+      const s2 = this.chunkSize * 0.5;
+      return `f${Math.floor(cx / s2)},${Math.floor(cz / s2)}`;
+    }
+    return `${Math.floor(cx / this.chunkSize)},${Math.floor(cz / this.chunkSize)}`;
+  }
+
+  pushProto(proto, matElems, wx, wz, tier) {
+    const tIdx = Math.max(0, Math.min(2, tier | 0));
+    if (tIdx > this.maxTier) return this;
+    if (this.chunkSize <= 0) {
+      const g = proto.clone();
+      _matrix.fromArray(matElems);
+      g.applyMatrix4(_matrix);
+      this.geometries.push(g);
+      return this;
+    }
+    const key = this._chunkKeyFor(wx, wz, tIdx);
+    let tiers = this.protoChunks.get(key);
+    if (!tiers) {
+      tiers = [null, { protos: [], mats: [] }, { protos: [], mats: [] }];
+      this.protoChunks.set(key, tiers);
+    }
+    const slot = tiers[tIdx];
+    slot.protos.push(proto);
+    const mOut = slot.mats;
+    for (let i = 0; i < 16; i++) mOut.push(matElems[i]);
+    return this;
   }
 
   pushWorld(geometry, wx, wz, tier = null) {
@@ -218,11 +380,11 @@ class Bucket {
       this.geometries.push(geometry);
       return this;
     }
-    if (isWide || (this.globalTier0 && tIdx === 0)) {
+    if (isWide) {
       this.wideTiers[tIdx].push(geometry);
       return this;
     }
-    const key = `${Math.floor(cx / this.chunkSize)},${Math.floor(cz / this.chunkSize)}`;
+    const key = this._chunkKeyFor(cx, cz, tIdx);
     let tiers = this.chunks.get(key);
     if (!tiers) {
       tiers = [[], [], []];
@@ -242,14 +404,24 @@ class Bucket {
     return this;
   }
 
-  _buildMeshFromList(geomList, targetParent, meshName, castShadow, receiveShadow, expandBox = null) {
-    if (!geomList || !geomList.length) return null;
-    resolveStaticCoplanarGeometries(geomList);
-    const normalized = normalizeForMerge(geomList);
-    geomList.length = 0;
-    const merged = mergeGeometries(normalized, false);
-    normalized.forEach((g) => g.dispose());
+  _attachOrMergeMesh(merged, targetParent, meshName, castShadow, receiveShadow, expandBox = null) {
     if (!merged) return null;
+    const existing = targetParent?.children?.find((c) => c.isMesh && c.material === this.material && c.name === meshName);
+    if (existing?.geometry) {
+      const pair = normalizeForMerge([existing.geometry, merged]);
+      const combined = mergeGeometries(pair, false);
+      if (pair[0] !== existing.geometry) pair[0].dispose();
+      if (pair[1] !== merged) pair[1].dispose();
+      merged.dispose();
+      if (combined) {
+        existing.geometry.dispose();
+        combined.computeBoundingBox();
+        combined.computeBoundingSphere();
+        if (expandBox && combined.boundingBox) expandBox.union(combined.boundingBox);
+        existing.geometry = combined;
+        return existing;
+      }
+    }
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
     if (expandBox && merged.boundingBox) {
@@ -262,6 +434,16 @@ class Bucket {
     mesh.frustumCulled = true;
     targetParent.add(mesh);
     return mesh;
+  }
+
+  _buildMeshFromList(geomList, targetParent, meshName, castShadow, receiveShadow, expandBox = null, resolveCoplanar = true) {
+    if (!geomList || !geomList.length) return null;
+    if (resolveCoplanar) resolveStaticCoplanarGeometries(geomList);
+    const normalized = normalizeForMerge(geomList);
+    geomList.length = 0;
+    const merged = mergeGeometries(normalized, false);
+    normalized.forEach((g) => g.dispose());
+    return this._attachOrMergeMesh(merged, targetParent, meshName, castShadow, receiveShadow, expandBox);
   }
 
   build(parent, { name, castShadow = true, receiveShadow = true, getChunkTierGroup = null, getWideTierGroup = null } = {}) {
@@ -278,7 +460,19 @@ class Bucket {
           if (tiers[t].length) this.geometries.push(...tiers[t]);
         }
       }
+      for (const pTiers of this.protoChunks.values()) {
+        for (let t = 1; t <= 2; t++) {
+          const slot = pTiers[t];
+          if (slot && slot.protos.length) {
+            const mg = mergeProtoBatchDirect(slot.protos, slot.mats, null);
+            if (mg) this.geometries.push(mg);
+            slot.protos.length = 0;
+            slot.mats.length = 0;
+          }
+        }
+      }
       this.chunks.clear();
+      this.protoChunks.clear();
       return this._buildMeshFromList(this.geometries, parent, baseName, castShadow, receiveShadow);
     }
 
@@ -300,37 +494,64 @@ class Bucket {
           `${baseName}_wide__t${t}`,
           castShadow && t <= 1,
           receiveShadow,
+          null,
+          t === 0,
         );
         if (m) builtCount += 1;
       }
     }
 
-    for (const [chunkKey, tiers] of this.chunks.entries()) {
+    const allKeys = new Set([...this.chunks.keys(), ...this.protoChunks.keys()]);
+    for (const chunkKey of allKeys) {
+      const tiers = this.chunks.get(chunkKey);
+      const pTiers = this.protoChunks.get(chunkKey);
       for (let t = 0; t <= 2; t++) {
-        const list = tiers[t];
-        if (!list.length) continue;
+        const list = tiers ? tiers[t] : null;
+        const pSlot = pTiers ? pTiers[t] : null;
+        const hasGeoms = Boolean(list && list.length);
+        const hasProtos = Boolean(pSlot && pSlot.protos.length);
+        if (!hasGeoms && !hasProtos) continue;
+
         const tGroup = getChunkTierGroup(chunkKey, t);
         const chunkBox = tGroup?.parent?.userData?.boundingBox ?? null;
-        const m = this._buildMeshFromList(
-          list,
-          tGroup,
-          `${baseName}_${chunkKey}__t${t}`,
-          castShadow && t <= 1,
-          receiveShadow,
-          chunkBox,
-        );
+        let m = null;
+        if (hasProtos) {
+          const merged = mergeProtoBatchDirect(pSlot.protos, pSlot.mats, hasGeoms ? list : null);
+          pSlot.protos.length = 0;
+          pSlot.mats.length = 0;
+          if (hasGeoms) list.length = 0;
+          m = this._attachOrMergeMesh(
+            merged,
+            tGroup,
+            `${baseName}_${chunkKey}__t${t}`,
+            castShadow && t <= 1,
+            receiveShadow,
+            chunkBox,
+          );
+        } else {
+          m = this._buildMeshFromList(
+            list,
+            tGroup,
+            `${baseName}_${chunkKey}__t${t}`,
+            castShadow && t <= 1,
+            receiveShadow,
+            chunkBox,
+            t === 0,
+          );
+        }
         if (m) builtCount += 1;
       }
     }
     this.chunks.clear();
+    this.protoChunks.clear();
     return builtCount > 0 ? true : null;
   }
 }
 
 /** Catenary overhead power/telecom cable between two 3D points (supports sloped spans). */
 function wireGeometry(a, b, sag, radius = 0.024) {
-  const SEGMENTS = 16;
-  const SIDES = 4;
+  const SEGMENTS = 10;
+  const SIDES = 3;
   const [ax, ay, az] = a;
   const [bx, by, bz] = b;
   const dx = bx - ax;
@@ -4356,7 +4577,10 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
       const showT1 = distSq <= t1Sq;
       const showT2 = distSq <= t2Sq;
       if (tg[1]) tg[1].visible = showT1;
-      if (tg[2]) tg[2].visible = showT2;
+      if (tg[2]) {
+        tg[2].visible = showT2;
+        tg[2].userData.skipAnimeGBuf = distSq > 48.0 * 48.0;
+      }
       if (showT1) tier1Active += 1;
       if (showT2) tier2Active += 1;
     }

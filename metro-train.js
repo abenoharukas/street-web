@@ -18,6 +18,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { terrainHeightAt } from './share/terrain.js';
 import metroUrl from './vehicles/metro_5500_asakusa.glb?url';
 
@@ -177,22 +178,83 @@ export async function loadMetroConsists({ line = FALLBACK_LINE, count = 3, stand
     throw new Error('metro glb: could not find the lead / coach / rear car nodes');
   }
 
+  const buildMergedCarProto = (protoRoot) => {
+    protoRoot.updateWorldMatrix(true, true);
+    const invRoot = protoRoot.matrixWorld.clone().invert();
+    const byMat = new Map();
+    const relMat = new THREE.Matrix4();
+    protoRoot.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      relMat.multiplyMatrices(invRoot, o.matrixWorld);
+      const groups = o.geometry.groups?.length
+        ? o.geometry.groups
+        : [{ start: 0, count: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count, materialIndex: 0 }];
+      for (const grp of groups) {
+        const mat = mats[grp.materialIndex] ?? mats[0];
+        if (!mat) continue;
+        const src = o.geometry;
+        const pos = src.attributes.position;
+        if (!pos) continue;
+        const sub = new THREE.BufferGeometry();
+        sub.setAttribute('position', pos.clone());
+        if (src.attributes.normal) sub.setAttribute('normal', src.attributes.normal.clone());
+        else sub.computeVertexNormals();
+        if (src.attributes.uv) sub.setAttribute('uv', src.attributes.uv.clone());
+        else sub.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+        if (src.index) {
+          const subIdx = new Uint32Array(grp.count);
+          for (let k = 0; k < grp.count; k++) subIdx[k] = src.index.getX(grp.start + k);
+          sub.setIndex(new THREE.BufferAttribute(subIdx, 1));
+        } else {
+          const subIdx = new Uint32Array(grp.count);
+          for (let k = 0; k < grp.count; k++) subIdx[k] = grp.start + k;
+          sub.setIndex(new THREE.BufferAttribute(subIdx, 1));
+        }
+        sub.applyMatrix4(relMat);
+        let list = byMat.get(mat);
+        if (!list) {
+          list = [];
+          byMat.set(mat, list);
+        }
+        list.push(sub);
+      }
+    });
+    const mergedGroup = new THREE.Group();
+    for (const [mat, list] of byMat.entries()) {
+      const merged = list.length === 1 ? list[0] : mergeGeometries(list, false);
+      if (list.length > 1) list.forEach((g) => g.dispose());
+      if (!merged) continue;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, mat);
+      const isGlassOrGlow = Boolean(mat.transparent || (mat.transmission ?? 0) > 0 || (mat.emissiveIntensity ?? 0) > 1.0);
+      mesh.castShadow = !isGlassOrGlow;
+      mesh.receiveShadow = !mat.transparent;
+      mergedGroup.add(mesh);
+    }
+    return mergedGroup;
+  };
+
+  if (!source.userData._mergedCarProtos) {
+    source.userData._mergedCarProtos = {
+      head: buildMergedCarProto(protos.head),
+      coach: buildMergedCarProto(protos.coach),
+      tail: buildMergedCarProto(protos.tail),
+    };
+  }
+  const mergedProtos = source.userData._mergedCarProtos;
+
   const group = new THREE.Group();
   group.name = METRO_TRACK.groupName;
 
   for (const { track, cars } of plans) {
     cars.forEach((car, i) => {
-      const proto = car.isHead ? protos.head : car.isTail ? protos.tail : protos.coach;
+      const proto = car.isHead ? mergedProtos.head : car.isTail ? mergedProtos.tail : mergedProtos.coach;
       const node = proto.clone(true);
       node.name = `${track.id}_${i}`;
       node.position.set(car.x, car.y, car.z);
       node.rotation.y = car.yaw + (car.isTail ? Math.PI : 0);
-      node.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        }
-      });
       group.add(node);
     });
   }

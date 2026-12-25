@@ -826,6 +826,8 @@ export class AnimePostNode extends TempNode {
     this._opaqueGBufMats = new Map();
     this._cutoutGBufMats = new WeakMap();
     this._matKindCache = new WeakMap();
+    this._gbufCacheEpoch = 1;
+    this._lastHeroSig = '';
 
     this._hdrSceneMaterial = new NodeMaterial();
     this._hdrSceneMaterial.name = 'AnimePost.hdrSceneMat';
@@ -915,32 +917,7 @@ export class AnimePostNode extends TempNode {
     return false;
   }
 
-  _resolveGBufMaterial(object, material) {
-    if (!object.isMesh || object.name === 'sky' || !material || !material.visible) return null;
-    for (let p = object; p; p = p.parent) {
-      if (p.userData?.skipAnimeGBuf) return null;
-    }
-    if (material.transparent || (material.transmission ?? 0) > 0) return null;
-    if (material.blending === THREE.AdditiveBlending) return null;
-
-    let meta = this._matKindCache.get(material);
-    if (!meta) {
-      const matName = material.name || '';
-      const nl = matName.toLowerCase();
-      const isHero = this._isInsideHeroBuilding(object);
-      const isFlat = !isHero && (material.userData?.animeFlatOverlay ?? isFlatOverlayMaterialName(nl));
-      const isWet = !isHero && (material.userData?.animeWetGround ?? isWetGroundMaterialName(nl));
-      const kind = material.userData?.animeKind ?? classifyAnimeMaterialKind(matName, {
-        isTower: isHero,
-        isWetGround: isWet,
-      });
-      meta = { kind, isHero, isFlat };
-      this._matKindCache.set(material, meta);
-    }
-
-    if (meta.isFlat) return null;
-
-    const activeGlow = this.u.uGlowFactor.value > 0.14;
+  _buildGBufMatForState(material, meta, activeGlow) {
     const emInt = material.emissiveIntensity ?? 0;
     const isLitNow =
       (meta.kind === ANIME_KIND_LUMINOUS && activeGlow && emInt > 0.15) ||
@@ -972,6 +949,54 @@ export class AnimePostNode extends TempNode {
       return this._getCutoutGBufMaterial(material, clsKey, clsVal);
     }
     return this._getOpaqueGBufMaterial(clsKey, clsVal, material.side ?? THREE.FrontSide, material);
+  }
+
+  _resolveGBufMaterial(object, material) {
+    if (!object.isMesh || !material || !material.visible) return null;
+    const activeGlow = this.u.uGlowFactor.value > 0.14;
+    const ud = object.userData;
+    const emBucket = activeGlow ? ((material.emissiveIntensity ?? 0) > 1.05 ? 2 : ((material.emissiveIntensity ?? 0) > 0.15 ? 1 : 0)) : 0;
+    if (ud._gbufEpoch === this._gbufCacheEpoch && ud._gbufSrcMat === material && ud._gbufEmBucket === emBucket) {
+      return ud._gbufResolved;
+    }
+
+    if (object.name === 'sky' || material.transparent || (material.transmission ?? 0) > 0 || material.blending === THREE.AdditiveBlending) {
+      ud._gbufEpoch = this._gbufCacheEpoch;
+      ud._gbufSrcMat = material;
+      ud._gbufEmBucket = emBucket;
+      ud._gbufResolved = null;
+      return null;
+    }
+    for (let p = object; p; p = p.parent) {
+      if (p.userData?.skipAnimeGBuf) return null;
+    }
+
+    const isHero = this._isInsideHeroBuilding(object);
+    let byHero = this._matKindCache.get(material);
+    if (!byHero) {
+      byHero = [null, null];
+      this._matKindCache.set(material, byHero);
+    }
+    let meta = byHero[isHero ? 1 : 0];
+    if (!meta) {
+      const matName = material.name || '';
+      const nl = matName.toLowerCase();
+      const isFlat = !isHero && (material.userData?.animeFlatOverlay ?? isFlatOverlayMaterialName(nl));
+      const isWet = !isHero && (material.userData?.animeWetGround ?? isWetGroundMaterialName(nl));
+      const kind = material.userData?.animeKind ?? classifyAnimeMaterialKind(matName, {
+        isTower: isHero,
+        isWetGround: isWet,
+      });
+      meta = { kind, isHero, isFlat };
+      byHero[isHero ? 1 : 0] = meta;
+    }
+
+    const resolved = meta.isFlat ? null : this._buildGBufMatForState(material, meta, activeGlow);
+    ud._gbufEpoch = this._gbufCacheEpoch;
+    ud._gbufSrcMat = material;
+    ud._gbufEmBucket = emBucket;
+    ud._gbufResolved = resolved;
+    return resolved;
   }
 
   setSize(width, height) {
@@ -1032,11 +1057,19 @@ export class AnimePostNode extends TempNode {
     this._uFar.value = ANIME_GBUF_FAR;
 
     this._heroRootSet.clear();
+    let heroSig = '';
     if (Array.isArray(this.placed)) {
       for (let i = 0; i < this.placed.length; i++) {
         const entry = this.placed[i];
-        if (entry?.group && !entry.hidden) this._heroRootSet.add(entry.group);
+        if (entry?.group && !entry.hidden) {
+          this._heroRootSet.add(entry.group);
+          heroSig += `${entry.ticket},`;
+        }
       }
+    }
+    if (heroSig !== this._lastHeroSig) {
+      this._lastHeroSig = heroSig;
+      this._gbufCacheEpoch += 1;
     }
 
     const prevTransparent = renderer.transparent;
@@ -1062,7 +1095,7 @@ export class AnimePostNode extends TempNode {
         if (sub.userData?.skipAnimeGBuf) {
           sub.visible = false;
           hiddenSprawlRoots.push(sub);
-        } else if (sub.name === 'distant_town_sprawl') {
+        } else if (sub.name === 'distant_town_sprawl' || sub.userData?.tierGroups) {
           const grand = sub.children;
           for (let k = 0; k < grand.length; k++) {
             const gc = grand[k];
@@ -1108,16 +1141,18 @@ export class AnimePostNode extends TempNode {
     renderer.setRenderTarget(this._hdrSceneRT);
     _quadMesh.render(renderer);
 
-    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid
-    for (let i = 0; i < this._downRTs.length; i++) {
-      _quadMesh.material = this._downMaterials[i];
-      renderer.setRenderTarget(this._downRTs[i]);
-      _quadMesh.render(renderer);
-    }
-    for (let i = 0; i < this._upRTs.length; i++) {
-      _quadMesh.material = this._upMaterials[i];
-      renderer.setRenderTarget(this._upRTs[i]);
-      _quadMesh.render(renderer);
+    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid (skipped entirely when Bloom is disabled!)
+    if (this.u.uHalationEnabled.value > 0.001) {
+      for (let i = 0; i < this._downRTs.length; i++) {
+        _quadMesh.material = this._downMaterials[i];
+        renderer.setRenderTarget(this._downRTs[i]);
+        _quadMesh.render(renderer);
+      }
+      for (let i = 0; i < this._upRTs.length; i++) {
+        _quadMesh.material = this._upMaterials[i];
+        renderer.setRenderTarget(this._upRTs[i]);
+        _quadMesh.render(renderer);
+      }
     }
 
     // 3. Final Linear-HDR Bloom Composite + Anime Color-Preserving Shoulder Curve Pass (full-res)
@@ -1558,10 +1593,12 @@ export class AnimePostNode extends TempNode {
       ).toVar();
 
       // Add 4-octave linear-HDR lens bloom + subtle warm amber film halation
-      const glowTight = this._downTexNodes[0].sample(uvC).rgb;
-      const glowMulti = this._upTexNodes[2].sample(uvC).rgb;
-      const bloomLin = glowTight.mul(0.040).add(glowMulti.mul(0.44)).mul(u.uHalationEnabled);
-      hdrCol.addAssign(bloomLin);
+      If(u.uHalationEnabled.greaterThan(0.001), () => {
+        const glowTight = this._downTexNodes[0].sample(uvC).rgb;
+        const glowMulti = this._upTexNodes[2].sample(uvC).rgb;
+        const bloomLin = glowTight.mul(0.040).add(glowMulti.mul(0.44)).mul(u.uHalationEnabled);
+        hdrCol.addAssign(bloomLin);
+      });
 
       const vignette = float(1.0).sub(r2.mul(0.035));
       const exposedLin = hdrCol.mul(u.uExposure.mul(1.12)).mul(vignette);

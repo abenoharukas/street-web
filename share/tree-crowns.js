@@ -358,27 +358,29 @@ function createLeafClusterTexture() {
   // gray into the cutout edge and create pale halos around every tuft.
   const sourceColor = colorPixels.slice();
   const sourceAlpha = alphaPixels.slice();
-  for (const radius of [18, 12, 7, 3.5, 1.5]) {
+  for (const radius of [18, 11, 5, 2]) {
     for (let k = 0; k < 8; k++) {
       const angle = (k / 8) * Math.PI * 2;
       const dx = Math.round(Math.cos(angle) * radius);
       const dy = Math.round(Math.sin(angle) * radius);
-      for (let y = 0; y < size; y++) {
-        const sy = y + dy;
-        if (sy < 0 || sy >= size) continue;
-        for (let x = 0; x < size; x++) {
-          const sx = x + dx;
-          if (sx < 0 || sx >= size) continue;
-          const source = (sy * size + sx) * 4;
-          const alpha = sourceAlpha[source] / 255;
-          if (alpha <= 0) continue;
-          const destination = (y * size + x) * 4;
-          for (let channel = 0; channel < 3; channel++) {
-            colorPixels[destination + channel] = Math.round(
-              sourceColor[source + channel] * alpha
-              + colorPixels[destination + channel] * (1 - alpha),
-            );
-          }
+      const y0 = Math.max(0, -dy);
+      const y1 = Math.min(size, size - dy);
+      const x0 = Math.max(0, -dx);
+      const x1 = Math.min(size, size - dx);
+      for (let y = y0; y < y1; y++) {
+        const rowDest = y * size;
+        const rowSrc = (y + dy) * size + dx;
+        for (let x = x0; x < x1; x++) {
+          const destination = (rowDest + x) * 4;
+          if (sourceAlpha[destination] >= 250) continue;
+          const source = (rowSrc + x) * 4;
+          const sA = sourceAlpha[source];
+          if (sA === 0) continue;
+          const alpha = sA / 255;
+          const inv = 1 - alpha;
+          colorPixels[destination] = (sourceColor[source] * alpha + colorPixels[destination] * inv + 0.5) | 0;
+          colorPixels[destination + 1] = (sourceColor[source + 1] * alpha + colorPixels[destination + 1] * inv + 0.5) | 0;
+          colorPixels[destination + 2] = (sourceColor[source + 2] * alpha + colorPixels[destination + 2] * inv + 0.5) | 0;
         }
       }
     }
@@ -393,28 +395,35 @@ function createLeafClusterTexture() {
     item.magFilter = THREE.LinearFilter;
     item.minFilter = THREE.LinearMipmapLinearFilter;
     item.generateMipmaps = true;
-    item.anisotropy = 8;
+    item.anisotropy = 4;
     item.needsUpdate = true;
   }
   return { map, alphaMap };
 }
 
-const LEAF_CLUSTER_TEXTURE = createLeafClusterTexture();
-const foliagePositionNode = Fn(() => {
-  const offset = attribute('aSprayOffset', 'vec3');
-  const cosine = offset.z.cos();
-  const sine = offset.z.sin();
-  const rotated = vec2(
-    offset.x.mul(cosine).sub(offset.y.mul(sine)),
-    offset.x.mul(sine).add(offset.y.mul(cosine)),
-  );
-  const worldRight = cameraWorldMatrix[0].xyz.normalize();
-  const worldUp = cameraWorldMatrix[1].xyz.normalize();
-  const localRight = modelWorldMatrixInverse.mul(vec4(worldRight, 0)).xyz;
-  const localUp = modelWorldMatrixInverse.mul(vec4(worldUp, 0)).xyz;
-  return positionLocal.add(localRight.mul(rotated.x)).add(localUp.mul(rotated.y));
-})();
-const foliageMaskNode = texture(LEAF_CLUSTER_TEXTURE.alphaMap).r.greaterThan(0.40);
+let _leafClusterAssets = null;
+function getLeafClusterAssets() {
+  if (!_leafClusterAssets) {
+    const tex = createLeafClusterTexture();
+    const posNode = Fn(() => {
+      const offset = attribute('aSprayOffset', 'vec3');
+      const cosine = offset.z.cos();
+      const sine = offset.z.sin();
+      const rotated = vec2(
+        offset.x.mul(cosine).sub(offset.y.mul(sine)),
+        offset.x.mul(sine).add(offset.y.mul(cosine)),
+      );
+      const worldRight = cameraWorldMatrix[0].xyz.normalize();
+      const worldUp = cameraWorldMatrix[1].xyz.normalize();
+      const localRight = modelWorldMatrixInverse.mul(vec4(worldRight, 0)).xyz;
+      const localUp = modelWorldMatrixInverse.mul(vec4(worldUp, 0)).xyz;
+      return positionLocal.add(localRight.mul(rotated.x)).add(localUp.mul(rotated.y));
+    })();
+    const maskNode = texture(tex.alphaMap).r.greaterThan(0.40);
+    _leafClusterAssets = { tex, posNode, maskNode };
+  }
+  return _leafClusterAssets;
+}
 
 function buildTreeCrown(tree, box, index) {
   const size = box.max.clone().sub(box.min);
@@ -562,7 +571,7 @@ function buildTreeCrown(tree, box, index) {
       puff.core ? 0.58 : (puff.lower ? 0.68 : 0.76),
     );
 
-    const shellCount = puff.core ? 7 : 14;
+    const shellCount = puff.core ? 5 : 10;
     for (let i = 0; i < shellCount; i++) {
       const fraction = (i + 0.5) / shellCount;
       const yUnit = 1.0 - fraction * 1.92;
@@ -582,7 +591,7 @@ function buildTreeCrown(tree, box, index) {
       ).normalize();
       const globalNormal = anchor.clone().sub(fork).normalize();
       const normal = localNormal.lerp(globalNormal, 0.42).add(new THREE.Vector3(0, 0.22, 0)).normalize();
-      const width = Math.max(rx, rz) * (0.98 + random() * 0.42);
+      const width = Math.max(rx, rz) * (1.06 + random() * 0.42);
       const height = width * (0.86 + random() * 0.20);
       appendCard(
         anchor,
@@ -811,21 +820,22 @@ export function replaceHighriseTreeCrowns(root) {
   const geometry = crownGeometries.length ? mergeGeometries(crownGeometries, false) : null;
   let crowns = null;
   if (geometry) {
+    const { tex, posNode, maskNode } = getLeafClusterAssets();
     const material = new THREE.MeshStandardNodeMaterial({
       name: 'Tree_Foliage_Anime',
       userData: { animeCutoutFoliage: true },
       color: new THREE.Color(0xffffff),
       roughness: 0.88,
       metalness: 0,
-      map: LEAF_CLUSTER_TEXTURE.map,
-      alphaMap: LEAF_CLUSTER_TEXTURE.alphaMap,
+      map: tex.map,
+      alphaMap: tex.alphaMap,
       alphaTest: 0.40,
-      alphaToCoverage: true,
+      alphaToCoverage: false,
       side: THREE.DoubleSide,
       vertexColors: true,
-      positionNode: foliagePositionNode,
+      positionNode: posNode,
       normalNode: normalViewGeometry,
-      maskNode: foliageMaskNode,
+      maskNode,
     });
     crowns = new THREE.Mesh(geometry, material);
     crowns.name = 'Tree_Canopy_Anime';

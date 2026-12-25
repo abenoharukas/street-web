@@ -90,6 +90,7 @@ const _euler = new THREE.Euler();
 const _pos = new THREE.Vector3();
 const _scale = new THREE.Vector3(1, 1, 1);
 const _one = new THREE.Vector3(1, 1, 1);
+const _upVec3 = new THREE.Vector3(0, 1, 0);
 
 function ensureIndexedClean(geom) {
   if (!geom.attributes.normal) geom.computeVertexNormals();
@@ -112,10 +113,10 @@ const PROTO_CYL8 = ensureIndexedClean(new THREE.CylinderGeometry(1, 1, 1, 8));
 const PROTO_CYL12 = ensureIndexedClean(new THREE.CylinderGeometry(1, 1, 1, 12));
 const PROTO_CONE10 = ensureIndexedClean(new THREE.ConeGeometry(1, 1, 10));
 const PROTO_TAPER_POLE = ensureIndexedClean(new THREE.CylinderGeometry(0.65, 1.0, 1, 12));
-const PROTO_TAPER_TRUNK = ensureIndexedClean(new THREE.CylinderGeometry(0.58, 1.0, 1, 10));
-const PROTO_TAPER_LIMB = ensureIndexedClean(new THREE.CylinderGeometry(0.46, 1.0, 1, 7));
-const PROTO_POT_BODY = ensureIndexedClean(new THREE.CylinderGeometry(1.0, 0.74, 1, 14));
-const PROTO_SPHERE = ensureIndexedClean(new THREE.SphereGeometry(1, 16, 12));
+const PROTO_TAPER_TRUNK = ensureIndexedClean(new THREE.CylinderGeometry(0.58, 1.0, 1, 8));
+const PROTO_TAPER_LIMB = ensureIndexedClean(new THREE.CylinderGeometry(0.46, 1.0, 1, 5));
+const PROTO_POT_BODY = ensureIndexedClean(new THREE.CylinderGeometry(1.0, 0.74, 1, 10));
+const PROTO_SPHERE = ensureIndexedClean(new THREE.SphereGeometry(1, 10, 8));
 const PROTO_BULB_CORE = ensureIndexedClean(new THREE.SphereGeometry(1, 6, 5));
 const PROTO_MICRO_SPHERE = ensureIndexedClean(new THREE.SphereGeometry(1, 6, 4));
 const PROTO_BELL_CAP = ensureIndexedClean(new THREE.CylinderGeometry(0.28, 1.0, 1, 12));
@@ -298,7 +299,7 @@ function buildBotanicalCrownGeometry({
 
   // Smooth normals carry the rounded anime shading; these budgets keep the crown
   // silhouette without paying for invisible sub-pixel tessellation at street scale.
-  const segU = isRich ? 7 : 6;
+  const segU = isRich ? 6 : 5;
   const segV = isRich ? 4 : 3;
   const _macroN = new THREE.Vector3();
   const _lobeN = new THREE.Vector3();
@@ -359,27 +360,30 @@ function buildBotanicalCrownGeometry({
     }
   }
 
-  // Scatter small folded leaves over the tuft shell. These are real triangles, not
-  // alpha cards, so they break the crown silhouette into fine anime leaf-edge gaps.
+  // Scatter small folded leaves over the tuft shell. Two-triangle folded diamonds keep the
+  // exact silhouette breakup without millions of sub-pixel interior triangles across the city.
   if (!pineMode && !rosetteMode) {
-    const leafCount = isRich ? 144 : 72;
+    const leafCount = isRich ? 36 : 16;
     const leafUp = new THREE.Vector3(0, 1, 0);
     const leafSide = new THREE.Vector3(1, 0, 0);
     const leafN = new THREE.Vector3();
     const leafT = new THREE.Vector3();
     const leafB = new THREE.Vector3();
     const leafAlt = new THREE.Vector3();
-    const leafP = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const leafRidge = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    const pTip = new THREE.Vector3();
+    const pLeft = new THREE.Vector3();
+    const pBase = new THREE.Vector3();
+    const pRight = new THREE.Vector3();
     const leafE1 = new THREE.Vector3();
     const leafE2 = new THREE.Vector3();
     const leafCross = new THREE.Vector3();
-    const addLeafTriangle = (a, b, c, outward, offset) => {
-      leafE1.subVectors(b, a);
-      leafE2.subVectors(c, a);
+    const emitLeafTri = (pA, pB, pC, iA, iB, iC, outward, offset) => {
+      leafE1.subVectors(pB, pA);
+      leafE2.subVectors(pC, pA);
       leafCross.crossVectors(leafE1, leafE2);
-      if (leafCross.dot(outward) < 0) idx.push(offset + c, offset + b, offset + a);
-      else idx.push(offset + a, offset + b, offset + c);
+      if (leafCross.dot(outward) < 0) idx.push(offset + iC, offset + iB, offset + iA);
+      else idx.push(offset + iA, offset + iB, offset + iC);
     };
     for (let i = 0; i < leafCount; i++) {
       const yy = 1.0 - 2.0 * (i + 0.5) / leafCount;
@@ -390,28 +394,24 @@ function buildBotanicalCrownGeometry({
       leafT.crossVectors(leafAlt, leafN).normalize();
       leafB.crossVectors(leafN, leafT).normalize();
       const shell = 0.92 + seeded(i, 12) * 0.12;
-      const center = leafP[0].copy(leafN).multiplyScalar(shell);
+      center.copy(leafN).multiplyScalar(shell);
       center.y = leafN.y * 0.70 * shell + 0.06;
-      const length = (isRich ? 0.055 : 0.075) * (0.75 + seeded(i, 13) * 0.5);
-      const width = length * (0.32 + seeded(i, 14) * 0.14);
+      const length = (isRich ? 0.068 : 0.084) * (0.78 + seeded(i, 13) * 0.46);
+      const width = length * (0.36 + seeded(i, 14) * 0.14);
       const baseVert = pos.length / 3;
-      leafP[1].copy(center).addScaledVector(leafT, length);
-      leafP[2].copy(center).addScaledVector(leafT, -length * 0.72).addScaledVector(leafB, width);
-      leafP[3].copy(center).addScaledVector(leafT, -length * 0.72).addScaledVector(leafB, -width);
+      pTip.copy(center).addScaledVector(leafT, length).addScaledVector(leafN, length * 0.14);
+      pLeft.copy(center).addScaledVector(leafB, width);
+      pBase.copy(center).addScaledVector(leafT, -length * 0.78).addScaledVector(leafN, length * 0.12);
+      pRight.copy(center).addScaledVector(leafB, -width);
       const ny = leafN.y * 0.7 + 0.3;
       const nLength = Math.hypot(leafN.x, ny, leafN.z);
-      for (const p of leafP) {
+      for (const p of [pTip, pLeft, pBase, pRight]) {
         pos.push(p.x, p.y, p.z);
         norm.push(leafN.x / nLength, ny / nLength, leafN.z / nLength);
         uv.push(0.5, 0.5);
       }
-      leafRidge.copy(center).addScaledVector(leafN, length * 0.24);
-      pos.push(leafRidge.x, leafRidge.y, leafRidge.z);
-      norm.push(leafN.x / nLength, ny / nLength, leafN.z / nLength);
-      uv.push(0.5, 0.5);
-      addLeafTriangle(leafP[1], leafP[2], leafRidge, leafN, baseVert);
-      addLeafTriangle(leafP[1], leafRidge, leafP[3], leafN, baseVert);
-      addLeafTriangle(leafP[2], leafP[3], leafRidge, leafN, baseVert);
+      emitLeafTri(pTip, pLeft, pBase, 0, 1, 2, leafN, baseVert);
+      emitLeafTri(pTip, pBase, pRight, 0, 2, 3, leafN, baseVert);
     }
   }
 
@@ -423,11 +423,11 @@ function buildBotanicalCrownGeometry({
   return g;
 }
 
-export const PROTO_LEAF_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 20, radius: 1.0, cardSize: 0.94 });
-const PROTO_LEAF_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 8, radius: 1.0, cardSize: 1.06 });
-const PROTO_PINE_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 14, radius: 1.0, heightScale: 0.52, cardSize: 0.92, pineMode: true });
-const PROTO_PINE_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 7, radius: 1.0, heightScale: 0.52, cardSize: 1.04, pineMode: true });
-const PROTO_SHRUB_ROSETTE = buildBotanicalCrownGeometry({ cards: 11, radius: 1.0, heightScale: 0.85, cardSize: 0.98, rosetteMode: true });
+export const PROTO_LEAF_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 12, radius: 1.0, cardSize: 0.96 });
+const PROTO_LEAF_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 7, radius: 1.0, cardSize: 1.06 });
+const PROTO_PINE_CROWN_RICH = buildBotanicalCrownGeometry({ cards: 10, radius: 1.0, heightScale: 0.52, cardSize: 0.94, pineMode: true });
+const PROTO_PINE_CROWN_LITE = buildBotanicalCrownGeometry({ cards: 6, radius: 1.0, heightScale: 0.52, cardSize: 1.04, pineMode: true });
+const PROTO_SHRUB_ROSETTE = buildBotanicalCrownGeometry({ cards: 7, radius: 1.0, heightScale: 0.85, cardSize: 0.98, rosetteMode: true });
 const PROTO_HEDGE_FRINGE = buildBotanicalCrownGeometry({ cards: 5, radius: 1.0, heightScale: 0.55, cardSize: 0.95, rosetteMode: true });
 
 /**
@@ -486,8 +486,8 @@ function buildChochinShellGeometry(segsU = 18, segsV = 14, ribs = 14) {
   return g;
 }
 
-const PROTO_CHOCHIN_RICH = buildChochinShellGeometry(14, 16, 14);
-const PROTO_CHOCHIN_LITE = buildChochinShellGeometry(10, 10, 7);
+const PROTO_CHOCHIN_RICH = buildChochinShellGeometry(11, 10, 11);
+const PROTO_CHOCHIN_LITE = buildChochinShellGeometry(8, 7, 7);
 
 // Cleaned real 3D Japanese Kei-Car assets (`suzuki_alto_kei.glb` & `kei_tall_wagon.glb`)
 // are loaded synchronously via `KEI_VEHICLE_PROTOS` from `./kei-vehicles.js`.
@@ -857,7 +857,7 @@ const _TIER2_EXACT = new Set([
   'road_tomare', 'ditch_slab', 'manhole_cover', 'drain_grate', 'tactile_yellow',
   'wire', 'pole_reflector', 'street_flag', 'electric_meter', 'stop_sign_face',
   'postbox_front', 'bus_stop_disc', 'bus_timetable', 'notice_poster',
-  'vend_face', 'terrace_halo', 'ac_body', 'ceramic_pot', 'foliage_shrub',
+  'vend_face', 'terrace_halo', 'ac_body', 'ceramic_pot', 'foliage_shrub', 'overhead_wire',
 ]);
 const _TIER2_PREFIXES = [
   'pole_plaque_', 'stand_sign_', 'vend_display_', 'flower_', 'kei_plate_',
@@ -881,7 +881,7 @@ export function classifyPieceTier(bucket, maxDim, minDim, explicitTier = null) {
     if (name === 'warm_lamp' || name === 'terrace_lamp_glow') {
       return maxDim >= 0.22 ? 1 : 2;
     }
-    if (name.startsWith('sleeve_sign_') || name.startsWith('podium_poster_') || name.startsWith('noren_')) {
+    if (name === 'gutter_metal' || name.startsWith('sleeve_sign_') || name.startsWith('podium_poster_') || name.startsWith('noren_')) {
       return 1;
     }
   }
@@ -985,13 +985,18 @@ export class LotContext {
     _scale.set(sx, sy, sz);
     _localMat.compose(_pos, _quat, _scale);
     _mat4.multiplyMatrices(this.worldMatrix, _localMat);
+    if (tier >= 1 && typeof bucket?.pushProto === 'function' && maxD <= bucket.chunkSize) {
+      bucket.pushProto(proto, _mat4.elements, _mat4.elements[12], _mat4.elements[14], tier);
+      return;
+    }
     const g = proto.clone();
     g.applyMatrix4(_mat4);
     pushToBucket(bucket, g, _mat4, tier);
   }
 
   addBox(bucket, w, h, d, lx = 0, ly = 0, lz = 0, rx = 0, ry = 0, rz = 0) {
-    const tier = classifyPieceTier(bucket, Math.max(w, h, d), Math.min(w, h, d), this.tier);
+    const maxD = Math.max(w, h, d);
+    const tier = classifyPieceTier(bucket, maxD, Math.min(w, h, d), this.tier);
     if (bucket?.maxTier !== undefined && tier > bucket.maxTier) return;
     _euler.set(rx, ry, rz, 'YXZ');
     _quat.setFromEuler(_euler);
@@ -999,6 +1004,10 @@ export class LotContext {
     _scale.set(w, h, d);
     _localMat.compose(_pos, _quat, _scale);
     _mat4.multiplyMatrices(this.worldMatrix, _localMat);
+    if (tier >= 1 && typeof bucket?.pushProto === 'function' && maxD <= bucket.chunkSize) {
+      bucket.pushProto(PROTO_BOX, _mat4.elements, _mat4.elements[12], _mat4.elements[14], tier);
+      return;
+    }
     const g = PROTO_BOX.clone();
     g.applyMatrix4(_mat4);
     pushToBucket(bucket, g, _mat4, tier);
@@ -1011,17 +1020,22 @@ export class LotContext {
     const dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return;
-    const tier = classifyPieceTier(bucket, Math.max(len, t), t, this.tier);
+    const maxD = Math.max(len, t);
+    const tier = classifyPieceTier(bucket, maxD, t, this.tier);
     if (bucket?.maxTier !== undefined && tier > bucket.maxTier) return;
     const mx = (a[0] + b[0]) * 0.5;
     const my = (a[1] + b[1]) * 0.5;
     const mz = (a[2] + b[2]) * 0.5;
-    const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
-    _quat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    _pos.set(dx / len, dy / len, dz / len);
+    _quat.setFromUnitVectors(_upVec3, _pos);
     _pos.set(mx, my, mz);
     _scale.set(t, len, t);
     _localMat.compose(_pos, _quat, _scale);
     _mat4.multiplyMatrices(this.worldMatrix, _localMat);
+    if (tier >= 1 && typeof bucket?.pushProto === 'function' && maxD <= bucket.chunkSize) {
+      bucket.pushProto(PROTO_BOX, _mat4.elements, _mat4.elements[12], _mat4.elements[14], tier);
+      return;
+    }
     const g = PROTO_BOX.clone();
     g.applyMatrix4(_mat4);
     pushToBucket(bucket, g, _mat4, tier);
@@ -1034,17 +1048,22 @@ export class LotContext {
     const dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return;
-    const tier = classifyPieceTier(bucket, Math.max(len, rBase * 2), rBase * 2, this.tier);
+    const maxD = Math.max(len, rBase * 2);
+    const tier = classifyPieceTier(bucket, maxD, rBase * 2, this.tier);
     if (bucket?.maxTier !== undefined && tier > bucket.maxTier) return;
     const mx = (a[0] + b[0]) * 0.5;
     const my = (a[1] + b[1]) * 0.5;
     const mz = (a[2] + b[2]) * 0.5;
-    const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
-    _quat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    _pos.set(dx / len, dy / len, dz / len);
+    _quat.setFromUnitVectors(_upVec3, _pos);
     _pos.set(mx, my, mz);
     _scale.set(rBase, len, rBase);
     _localMat.compose(_pos, _quat, _scale);
     _mat4.multiplyMatrices(this.worldMatrix, _localMat);
+    if (tier >= 1 && typeof bucket?.pushProto === 'function' && maxD <= bucket.chunkSize) {
+      bucket.pushProto(PROTO_TAPER_LIMB, _mat4.elements, _mat4.elements[12], _mat4.elements[14], tier);
+      return;
+    }
     const g = PROTO_TAPER_LIMB.clone();
     g.applyMatrix4(_mat4);
     pushToBucket(bucket, g, _mat4, tier);
@@ -1717,7 +1736,7 @@ export function addGardenTree(lot, mats, lx, lz, scale = 1.0, style = 'leafy', r
       const cl = clusters[i];
       const target = i === 0 ? subT1 : subT2;
       subT2.addLimb(mats.trunk, forkOrigin, [cl.p[0] * 0.88, cl.p[1] + 0.08 * scale, cl.p[2] * 0.88], 0.072 * scale);
-      if (rich) {
+      if (rich && scale >= 0.98) {
         const bend = [cl.p[0] * 0.56, forkY + (cl.p[1] - forkY) * 0.56, cl.p[2] * 0.56];
         for (const side of [-1, 1]) {
           subT2.addLimb(
@@ -2504,7 +2523,7 @@ export function buildKeiCarInstances(parent, mats, {
 }
 
 const PROTO_BIKE_TIRE = ensureIndexedClean((() => {
-  const g = new THREE.TorusGeometry(1.0, 0.082, 8, 20);
+  const g = new THREE.TorusGeometry(1.0, 0.082, 5, 12);
   g.rotateY(Math.PI * 0.5);
   return g;
 })());
@@ -3432,11 +3451,11 @@ export function addChochinRow(lot, mats, {
     // Top & bottom black-lacquered wooden collars (口輪・重化) + thin gold trim bands
     const rimRTop = rx * 0.48;
     const rimRBot = rx * 0.45;
-    lot.addProto(mats.darkMetal, PROTO_CYL12, lx, y + ry + 0.012, z, rimRTop, 0.042, rimRTop);
-    lot.addProto(mats.darkMetal, PROTO_CYL12, lx, y - ry - 0.012, z, rimRBot, 0.042, rimRBot);
+    lot.addProto(mats.darkMetal, PROTO_CYL8, lx, y + ry + 0.012, z, rimRTop, 0.042, rimRTop);
+    lot.addProto(mats.darkMetal, PROTO_CYL8, lx, y - ry - 0.012, z, rimRBot, 0.042, rimRBot);
     if (rich) {
-      lot.addProto(mats.archGoldTrim, PROTO_CYL12, lx, y + ry - 0.008, z, rimRTop * 1.03, 0.012, rimRTop * 1.03);
-      lot.addProto(mats.archGoldTrim, PROTO_CYL12, lx, y - ry + 0.008, z, rimRBot * 1.03, 0.012, rimRBot * 1.03);
+      lot.addProto(mats.archGoldTrim, PROTO_CYL8, lx, y + ry - 0.008, z, rimRTop * 1.03, 0.012, rimRTop * 1.03);
+      lot.addProto(mats.archGoldTrim, PROTO_CYL8, lx, y - ry + 0.008, z, rimRBot * 1.03, 0.012, rimRBot * 1.03);
       lot.addProto(mats.darkMetal, PROTO_CYL6, lx, y - ry - 0.046, z, 0.022, 0.036, 0.022);
     }
   }

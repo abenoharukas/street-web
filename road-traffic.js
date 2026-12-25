@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCleanVehicles } from './share/japanese-buildings.js';
 import { createClosedLoopTrafficSim } from './share/town-sim.js';
 
@@ -171,8 +172,82 @@ function prepareVehicleTemplate(proto, modelKey, sharedLampMats) {
   const frontBumperZ = frontSign > 0 ? fullBox.max.z : fullBox.min.z;
   const rearBumperZ = frontSign > 0 ? fullBox.min.z : fullBox.max.z;
 
+  const partBuckets = new Map();
+  for (const part of preparedParts) {
+    const isBody = part.role === 'body' || /body/i.test(part.name);
+    const isGlass = /glass|lens/i.test(part.name) || part.role === 'headlamp' || part.role === 'taillamp';
+    const cast = isBody;
+    const recv = !isGlass;
+    const key = `${part.mat.uuid}|${cast ? 1 : 0}|${recv ? 1 : 0}`;
+    let b = partBuckets.get(key);
+    if (!b) {
+      b = { mat: part.mat, castShadow: cast, receiveShadow: recv, isBody, geos: [] };
+      partBuckets.set(key, b);
+    } else if (isBody) {
+      b.isBody = true;
+    }
+    b.geos.push(part.geo);
+  }
+
+  const mergedParts = [];
+  const mergedGeosToDispose = [];
+  const normalizeCarGeo = (src) => {
+    const g = new THREE.BufferGeometry();
+    const pos = src.attributes.position;
+    g.setAttribute('position', pos.clone());
+    if (src.attributes.normal) g.setAttribute('normal', src.attributes.normal.clone());
+    else g.computeVertexNormals();
+    if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv.clone());
+    else g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+    if (src.index) {
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(src.index.array), 1));
+    } else {
+      const idxArr = new Uint32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) idxArr[i] = i;
+      g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    }
+    return g;
+  };
+
+  for (const b of partBuckets.values()) {
+    if (b.geos.length === 1) {
+      mergedParts.push({
+        geo: b.geos[0],
+        mat: b.mat,
+        castShadow: b.castShadow,
+        receiveShadow: b.receiveShadow,
+        isBody: b.isBody,
+      });
+      continue;
+    }
+    const normList = b.geos.map(normalizeCarGeo);
+    const merged = mergeGeometries(normList, false);
+    normList.forEach((g) => g.dispose());
+    if (merged) {
+      merged.computeBoundingSphere();
+      mergedGeosToDispose.push(merged);
+      mergedParts.push({
+        geo: merged,
+        mat: b.mat,
+        castShadow: b.castShadow,
+        receiveShadow: b.receiveShadow,
+        isBody: b.isBody,
+      });
+    } else {
+      for (const g of b.geos) {
+        mergedParts.push({
+          geo: g,
+          mat: b.mat,
+          castShadow: b.castShadow,
+          receiveShadow: b.receiveShadow,
+          isBody: b.isBody,
+        });
+      }
+    }
+  }
+
   return {
-    parts: preparedParts,
+    parts: mergedParts,
     head,
     tail,
     frontSign,
@@ -181,6 +256,7 @@ function prepareVehicleTemplate(proto, modelKey, sharedLampMats) {
     width: Math.max(1.5, size.x),
     dispose() {
       for (const m of bodyMatMap.values()) m.dispose();
+      for (const g of mergedGeosToDispose) g.dispose();
     },
   };
 }
@@ -192,11 +268,9 @@ function buildCleanCarMesh(template, modelKey, fxGeos, fxMats) {
   let bodyMesh = null;
   for (const part of template.parts) {
     const mesh = new THREE.Mesh(part.geo, part.mat);
-    const isBody = part.role === 'body' || /body/i.test(part.name);
-    const isGlass = /glass|lens/i.test(part.name) || part.role === 'headlamp' || part.role === 'taillamp';
-    mesh.castShadow = isBody;
-    mesh.receiveShadow = !isGlass;
-    if (isBody && !bodyMesh) bodyMesh = mesh;
+    mesh.castShadow = Boolean(part.castShadow);
+    mesh.receiveShadow = Boolean(part.receiveShadow);
+    if (part.isBody && !bodyMesh) bodyMesh = mesh;
     group.add(mesh);
   }
 
@@ -409,6 +483,7 @@ export async function createRoadTraffic({ mats, spec }) {
           if (meshGroup.userData.bodyMesh) {
             meshGroup.userData.bodyMesh.castShadow = dSq <= SHADOW_SQ;
           }
+          meshGroup.userData.skipAnimeGBuf = dSq > 105 * 105;
         }
         meshGroup.visible = true;
         meshGroup.position.set(simCar.x, simCar.y, simCar.z);

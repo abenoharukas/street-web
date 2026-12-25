@@ -27,6 +27,7 @@ import {
   sqrt,
   texture,
   uniform,
+  uv,
   vec2,
   vec3,
   vec4,
@@ -272,18 +273,18 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     uFireCloudColor: uniform(new THREE.Color('#ff5d30')),
     uFireCloudGold: uniform(new THREE.Color('#ffd67a')),
     uCloudShadowColor: uniform(new THREE.Color('#2c354c')),
-    uFireCloudStrength: uniform(0.0),
-    uTyndall: uniform(0.0),
+    uFireCloudStrength: uniform(0.0, 'float'),
+    uTyndall: uniform(0.0, 'float'),
     uSunColor: uniform(new THREE.Color('#fff0d4')),
     uSunDirection: uniform(new THREE.Vector3(0.6, 0.55, -0.5)),
     uMoonDirection: uniform(new THREE.Vector3(-0.3, 0.55, -0.4)),
-    uStarIntensity: uniform(0.0),
-    uMoonVisibility: uniform(0.0),
-    uCloudCover: uniform(0.30),
-    uCloudDarkness: uniform(0.0),
+    uStarIntensity: uniform(0.0, 'float'),
+    uMoonVisibility: uniform(0.0, 'float'),
+    uCloudCover: uniform(0.30, 'float'),
+    uCloudDarkness: uniform(0.0, 'float'),
     uCloudTint: uniform(new THREE.Color('#ffffff')),
-    uAfterglowStrength: uniform(0.0),
-    uTime: uniform(0.0),
+    uAfterglowStrength: uniform(0.0, 'float'),
+    uTime: uniform(0.0, 'float'),
     uAnimeMode: animeUniforms ? animeUniforms.uAnimeMode : uniform(0.0),
     uNightT: animeUniforms ? animeUniforms.uNightT : uniform(0.0),
   };
@@ -442,7 +443,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   }, { q: 'vec3', return: 'float' });
 
   const skyEvalCumulusRing = Fn(([
-    rd, up, sunNorm, sunXZ, baseUp, maxHeight, freq, coverThresh, windAng, seed,
+    rd, up, sunNorm, sunXZ, baseUp, maxHeight, freq, coverThresh, windAng, seed, cloudDark,
   ]) => {
     const out = vec4(0.0).toVar();
     const hLen = length(rd.xz);
@@ -493,8 +494,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
               () => {
                 const dFromTop = topUp.sub(up);
                 const dFromBot = up.sub(botUp);
-                const topFeather = mix(0.0065, 0.024, skyUniforms.uCloudDarkness);
-                const botFeather = mix(0.0110, 0.038, skyUniforms.uCloudDarkness);
+                const topFeather = float(0.0065).add(cloudDark.mul(0.0175));
+                const botFeather = float(0.0110).add(cloudDark.mul(0.0270));
                 const alpha = smoothstep(topFeather.mul(-0.25), topFeather, dFromTop)
                   .mul(smoothstep(botFeather.mul(-0.25), botFeather, dFromBot))
                   .mul(smoothstep(0.0, 0.014, thickHere));
@@ -550,11 +551,12 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     coverThresh: 'float',
     windAng: 'float',
     seed: 'vec3',
+    cloudDark: 'float',
     return: 'vec4',
   });
 
   const skyEvalDomeCumulus = Fn(([
-    rd, up, sunXZ, minUp, macroFreq, puffFreq, coverThresh, windAng, drift, seed,
+    rd, up, sunXZ, minUp, macroFreq, puffFreq, coverThresh, windAng, drift, seed, cloudDark,
   ]) => {
     const out = vec4(0.0).toVar();
     const cs = cos(windAng);
@@ -592,7 +594,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         rawMound.mul(1.32),
       );
       const field = moundCore.add(cauliDisp);
-      const domeFeather = mix(0.018, 0.058, skyUniforms.uCloudDarkness);
+      const domeFeather = float(0.018).add(cloudDark.mul(0.040));
       const alpha = smoothstep(-0.008, domeFeather, field);
       If(alpha.greaterThan(0.002), () => {
         const sunWXZ = vec2(
@@ -633,11 +635,27 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     windAng: 'float',
     drift: 'vec3',
     seed: 'vec3',
+    cloudDark: 'float',
     return: 'vec4',
   });
 
-  const skyColorNode = Fn(() => {
-    const direction = normalize(positionWorld.sub(cameraPosition));
+  // Seam-free C-infinity South-Pole Stereographic Sky Projection:
+  // Maps zenith -> (0.5, 0.5), entire 360° horizon -> smooth circle of radius 0.35 (well inside [0,1]^2),
+  // and continues smoothly down to dir.y = -0.36 with ZERO fold, ZERO trig, and ZERO azimuth seam!
+  const stereoDecodeSkyDir = Fn(([uvCoord]) => {
+    const p = uvCoord.sub(0.5).div(0.35);
+    const r2 = dot(p, p);
+    const inv = float(1.0).div(float(1.0).add(r2));
+    return vec3(p.x.mul(2.0).mul(inv), float(1.0).sub(r2).mul(inv), p.y.mul(2.0).mul(inv));
+  }, { uvCoord: 'vec2', return: 'vec3' });
+
+  const stereoEncodeSkyUv = Fn(([dir]) => {
+    const p = dir.xz.div(max(float(1.0).add(dir.y), 0.25));
+    return clamp(p.mul(0.35).add(0.5), vec2(0.5 / 1024.0), vec2(1.0 - 0.5 / 1024.0));
+  }, { dir: 'vec3', return: 'vec2' });
+
+  const skyBackdropBakeNode = Fn(() => {
+    const direction = stereoDecodeSkyDir(uv());
     const up = clamp(direction.y, 0.0, 1.0);
     const isAnime = skyUniforms.uAnimeMode.greaterThan(0.5);
 
@@ -707,39 +725,19 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     const bgSky = vec3(color).toVar();
 
     const sunElev = clamp(sunNorm.y.mul(4.5).add(0.38), 0.0, 1.0);
-    const sunClear = float(1.0).sub(smoothstep(0.72, 0.98, skyUniforms.uCloudCover));
-    const sunTerm = pow(sunDot, 1600.0).mul(14.0).mul(sunClear)
-      .add(pow(sunDot, 14.0).mul(0.42))
-      .add(pow(sunDot, 3.8).mul(0.12));
-    color.addAssign(skyUniforms.uSunColor.mul(sunTerm).mul(sunElev));
-
-    If(skyUniforms.uStarIntensity.greaterThan(0.01).and(up.greaterThan(0.03)), () => {
-      const starGrid = isAnime.select(float(260.0), float(340.0));
-      const starThresh = isAnime.select(float(0.9885), float(0.9915));
-      const starSpan = isAnime.select(float(0.0115), float(0.0085));
-      const starGain = isAnime.select(float(1.85), float(1.35));
-      const twinkleFreq = isAnime.select(float(3.1), float(2.2));
-      const starCell = floor(direction.mul(starGrid));
-      const starSeed = tslHash3(starCell);
-      If(starSeed.greaterThan(starThresh), () => {
-        const twinkle = float(0.65).add(sin(skyUniforms.uTime.mul(twinkleFreq).add(starSeed.mul(80.0))).mul(0.35));
-        const starMask = smoothstep(0.03, 0.32, up).mul(float(1.0).sub(smoothstep(0.25, 0.78, skyUniforms.uCloudCover)));
-        const starBright = starSeed.sub(starThresh).div(starSpan).mul(twinkle).mul(starMask).mul(skyUniforms.uStarIntensity).mul(starGain);
-        color.addAssign(vec3(0.88, 0.93, 1.0).mul(starBright));
-      });
-    });
+    const sunHalo = pow(sunDot, 14.0).mul(0.42).add(pow(sunDot, 3.8).mul(0.12));
+    color.addAssign(skyUniforms.uSunColor.mul(sunHalo).mul(sunElev));
 
     const moonNorm = normalize(skyUniforms.uMoonDirection);
     If(skyUniforms.uMoonVisibility.greaterThan(0.01).and(up.greaterThan(0.0)), () => {
       const moonDist = length(direction.sub(moonNorm));
       const moonClear = float(1.0).sub(smoothstep(0.55, 0.96, skyUniforms.uCloudCover));
-      // Real lunar angular radius (~0.26 deg ≈ 0.0045 rad, ~1/8 of the old oversized disc)
-      const moonDisc = float(1.0).sub(smoothstep(0.0040, 0.0052, moonDist));
       const moonHalo = exp(moonDist.mul(-18.0)).mul(0.075).add(exp(moonDist.mul(-4.5)).mul(0.018));
-      color.addAssign(vec3(0.88, 0.92, 0.98).mul(moonDisc.mul(1.05).add(moonHalo)).mul(moonClear).mul(skyUniforms.uMoonVisibility));
+      color.addAssign(vec3(0.88, 0.92, 0.98).mul(moonHalo).mul(moonClear).mul(skyUniforms.uMoonVisibility));
     });
 
     const cloudCoverage = float(0.0).toVar();
+    const celestialTrans = float(1.0).toVar();
     If(up.greaterThan(0.006).and(skyUniforms.uCloudCover.greaterThan(0.02)), () => {
       If(isAnime, () => {
         // Unified Horizon-to-Zenith 3D Studio Ghibli / 80s OVA 4-Tone Cel/Gouache Cumulus & Cirrus
@@ -816,6 +814,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
               nightSkyT.mul(0.85),
             );
             color.assign(mix(color, cirCol, wisp.mul(cirFade).mul(0.32)));
+          celestialTrans.mulAssign(float(1.0).sub(wisp.mul(cirFade).mul(0.32)));
           });
         });
 
@@ -832,7 +831,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         );
         // Layer 1: Far Horizon Cumulus Range
         const farThresh = mix(0.47, 0.19, cloudCover);
-        const farC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.018, 0.118, 14.2, farThresh, uTime.mul(0.0025), vec3(3.7, 1.2, -5.4));
+        const farC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.018, 0.118, 14.2, farThresh, uTime.mul(0.0025), vec3(3.7, 1.2, -5.4), cloudDarkness);
         If(farC.w.greaterThan(0.002), () => {
           const fCol = mix(
             mix(shadeGhibliCloud(farC.x.add(sunForward.mul(0.20)), farC.y), rainCloudTint, effRainFlatten),
@@ -842,12 +841,13 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const fA = farC.w.mul(horizonVis).mul(0.94);
           color.assign(mix(color, fCol, fA));
           cloudCoverage.assign(max(cloudCoverage, fA));
+          celestialTrans.mulAssign(float(1.0).sub(fA));
         });
 
         // Layer 2: Mid-Distance Horizon Hero Cumulus & Congestus Towers (入道雲)
         const rainBounceDamp = float(1.0).sub(cloudDarkness.mul(0.80));
         const midThresh = mix(0.49, 0.21, cloudCover);
-        const midC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.068, 0.255, 7.8, midThresh, uTime.mul(0.0045).add(0.4), vec3(-6.3, 4.1, 8.7));
+        const midC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.068, 0.255, 7.8, midThresh, uTime.mul(0.0045).add(0.4), vec3(-6.3, 4.1, 8.7), cloudDarkness);
         If(midC.w.greaterThan(0.002), () => {
           const underBounce = smoothstep(0.03, 0.24, midC.z)
             .mul(float(1.0).sub(smoothstep(0.24, 0.56, midC.z)))
@@ -863,11 +863,12 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const mA = midC.w.mul(horizonVis).mul(0.96);
           color.assign(mix(color, mCol, mA));
           cloudCoverage.assign(max(cloudCoverage, mA));
+          celestialTrans.mulAssign(float(1.0).sub(mA));
         });
 
         // Layer 3: Lower-Mid Fair-Weather Cumulus Humilis
         const upThresh = mix(0.55, 0.24, cloudCover);
-        const upC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.192, 0.205, 6.3, upThresh, uTime.mul(0.006).add(1.9), vec3(9.1, -5.7, 3.2));
+        const upC = skyEvalCumulusRing(direction, up, sunNorm, sunXZ, 0.192, 0.205, 6.3, upThresh, uTime.mul(0.006).add(1.9), vec3(9.1, -5.7, 3.2), cloudDarkness);
         If(upC.w.greaterThan(0.002), () => {
           const underBounce = smoothstep(0.03, 0.24, upC.z)
             .mul(float(1.0).sub(smoothstep(0.24, 0.56, upC.z)))
@@ -882,6 +883,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const uA = upC.w.mul(0.95);
           color.assign(mix(color, uCol, uA));
           cloudCoverage.assign(max(cloudCoverage, uA));
+          celestialTrans.mulAssign(float(1.0).sub(uA));
         });
 
         // Layer 4: Secondary High-Sky 3D Dome Cumulus
@@ -890,7 +892,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const secC = skyEvalDomeCumulus(
             direction, up, sunXZ, 0.26,
             3.8, 11.8, secThresh, 0.48,
-            vec3(uTime.mul(0.0035), 0.0, uTime.mul(0.0018)), vec3(5.7, -3.1, 8.4),
+            vec3(uTime.mul(0.0035), 0.0, uTime.mul(0.0018)), vec3(5.7, -3.1, 8.4), cloudDarkness,
           );
           If(secC.w.greaterThan(0.002), () => {
             const sCol = mix(
@@ -901,6 +903,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
             const sA = secC.w.mul(0.96);
             color.assign(mix(color, sCol, sA));
             cloudCoverage.assign(max(cloudCoverage, sA));
+            celestialTrans.mulAssign(float(1.0).sub(sA));
           });
         });
 
@@ -910,7 +913,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const domC = skyEvalDomeCumulus(
             direction, up, sunXZ, 0.28,
             2.65, 9.0, domThresh, -0.32,
-            vec3(uTime.mul(0.0052), 0.0, uTime.mul(0.0024)), vec3(-4.2, 6.8, -2.9),
+            vec3(uTime.mul(0.0052), 0.0, uTime.mul(0.0024)), vec3(-4.2, 6.8, -2.9), cloudDarkness,
           );
           If(domC.w.greaterThan(0.002), () => {
             const ubScale = float(0.22).mul(float(1.0).sub(smoothstep(0.45, 0.85, up).mul(0.65)));
@@ -923,6 +926,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
             const dA = domC.w.mul(0.98);
             color.assign(mix(color, dCol, dA));
             cloudCoverage.assign(max(cloudCoverage, dA));
+            celestialTrans.mulAssign(float(1.0).sub(dA));
           });
         });
       }).Else(() => {
@@ -945,6 +949,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const darkCloud = mix(skyUniforms.uMidSky.mul(0.58), vec3(0.16, 0.20, 0.28), 0.58);
           const cloud = mix(litCloud, darkCloud, skyUniforms.uCloudDarkness);
           color.assign(mix(color, cloud, coverage.mul(mix(0.72, 0.90, skyUniforms.uCloudCover))));
+          celestialTrans.mulAssign(float(1.0).sub(coverage.mul(mix(0.72, 0.90, skyUniforms.uCloudCover))));
 
           If(skyUniforms.uFireCloudStrength.greaterThan(0.05), () => {
             const fgUv = direction.xz.div(up.add(0.14)).mul(0.34).add(vec2(-4.2, 5.8)).add(windDrift.mul(1.35));
@@ -955,6 +960,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
             const fgRim = smoothstep(0.56, 0.62, fgNoise).mul(float(1.0).sub(smoothstep(0.62, 0.70, fgNoise)));
             const fgCol = mix(skyUniforms.uCloudShadowColor, skyUniforms.uFireCloudColor, fgRim.mul(0.55));
             color.assign(mix(color, fgCol, fgMask.mul(skyUniforms.uFireCloudStrength).mul(0.82)));
+            celestialTrans.mulAssign(float(1.0).sub(fgMask.mul(skyUniforms.uFireCloudStrength).mul(0.82)));
           });
         });
       });
@@ -978,6 +984,97 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       color.addAssign(skyUniforms.uSunColor.mul(shafts).mul(effTyndall).mul(isAnime.select(float(0.36), float(0.58))));
     });
 
+    return vec4(color, clamp(celestialTrans, 0.0, 1.0));
+  });
+
+  const _skyCacheRT = new THREE.RenderTarget(1024, 1024, {
+    type: THREE.HalfFloatType,
+    depthBuffer: false,
+    stencilBuffer: false,
+  });
+  _skyCacheRT.texture.minFilter = THREE.LinearFilter;
+  _skyCacheRT.texture.magFilter = THREE.LinearFilter;
+  _skyCacheRT.texture.wrapS = THREE.ClampToEdgeWrapping;
+  _skyCacheRT.texture.wrapT = THREE.ClampToEdgeWrapping;
+  _skyCacheRT.texture.generateMipmaps = false;
+
+  const _skyBakeMat = new THREE.NodeMaterial();
+  _skyBakeMat.name = 'Atmosphere.SkyOctBake';
+  _skyBakeMat.lights = false;
+  _skyBakeMat.fog = false;
+  _skyBakeMat.toneMapped = false;
+  _skyBakeMat.fragmentNode = skyBackdropBakeNode();
+  const _skyBakeQuad = new THREE.QuadMesh(_skyBakeMat);
+  const _skyCacheTexNode = texture(_skyCacheRT.texture).setUpdateMatrix(false);
+  let _skyDirty = true;
+  let _lastSkyBakeMs = -1e9;
+  let _lastSkyAnimeMode = -1;
+  let _skySavedRendererState = {};
+
+  function bakeSkyIfNeeded(nowMs = performance.now(), force = false) {
+    const curAnime = skyUniforms.uAnimeMode.value;
+    if (curAnime !== _lastSkyAnimeMode) {
+      _lastSkyAnimeMode = curAnime;
+      _skyDirty = true;
+    }
+    if (!force && !_skyDirty && nowMs - _lastSkyBakeMs < 250) return;
+    _skyDirty = false;
+    _lastSkyBakeMs = nowMs;
+    _skySavedRendererState = THREE.RendererUtils.resetRendererState(renderer, _skySavedRendererState);
+    renderer.autoClear = true;
+    renderer.setRenderTarget(_skyCacheRT);
+    _skyBakeQuad.render(renderer);
+    THREE.RendererUtils.restoreRendererState(renderer, _skySavedRendererState);
+  }
+
+  const skyFastDomeNode = Fn(() => {
+    const direction = normalize(positionWorld.sub(cameraPosition));
+    const up = clamp(direction.y, 0.0, 1.0);
+    const isAnime = skyUniforms.uAnimeMode.greaterThan(0.5);
+    const baked = _skyCacheTexNode.sample(stereoEncodeSkyUv(direction));
+    const color = vec3(baked.rgb).toVar();
+    const trans = baked.a;
+
+    If(trans.greaterThan(0.004).and(up.greaterThan(0.0)), () => {
+      const celestial = vec3(0.0).toVar();
+      const sunNorm = normalize(skyUniforms.uSunDirection);
+      const sunDot = max(dot(direction, sunNorm), 0.0);
+      If(sunDot.greaterThan(0.992), () => {
+        const sunElev = clamp(sunNorm.y.mul(4.5).add(0.38), 0.0, 1.0);
+        const sunClear = float(1.0).sub(smoothstep(0.72, 0.98, skyUniforms.uCloudCover));
+        const sunCore = pow(sunDot, 1600.0).mul(14.0).mul(sunClear);
+        celestial.addAssign(skyUniforms.uSunColor.mul(sunCore).mul(sunElev));
+      });
+
+      If(skyUniforms.uStarIntensity.greaterThan(0.01).and(up.greaterThan(0.03)), () => {
+        const starGrid = isAnime.select(float(260.0), float(340.0));
+        const starThresh = isAnime.select(float(0.9885), float(0.9915));
+        const starSpan = isAnime.select(float(0.0115), float(0.0085));
+        const starGain = isAnime.select(float(1.85), float(1.35));
+        const twinkleFreq = isAnime.select(float(3.1), float(2.2));
+        const starCell = floor(direction.mul(starGrid));
+        const starSeed = tslHash3(starCell);
+        If(starSeed.greaterThan(starThresh), () => {
+          const twinkle = float(0.65).add(sin(skyUniforms.uTime.mul(twinkleFreq).add(starSeed.mul(80.0))).mul(0.35));
+          const starMask = smoothstep(0.03, 0.32, up).mul(float(1.0).sub(smoothstep(0.25, 0.78, skyUniforms.uCloudCover)));
+          const starBright = starSeed.sub(starThresh).div(starSpan).mul(twinkle).mul(starMask).mul(skyUniforms.uStarIntensity).mul(starGain);
+          celestial.addAssign(vec3(0.88, 0.93, 1.0).mul(starBright));
+        });
+      });
+
+      If(skyUniforms.uMoonVisibility.greaterThan(0.01), () => {
+        const moonNorm = normalize(skyUniforms.uMoonDirection);
+        const moonDist = length(direction.sub(moonNorm));
+        If(moonDist.lessThan(0.008), () => {
+          const moonClear = float(1.0).sub(smoothstep(0.55, 0.96, skyUniforms.uCloudCover));
+          const moonDisc = float(1.0).sub(smoothstep(0.0040, 0.0052, moonDist));
+          celestial.addAssign(vec3(0.88, 0.92, 0.98).mul(moonDisc.mul(1.05)).mul(moonClear).mul(skyUniforms.uMoonVisibility));
+        });
+      });
+
+      color.addAssign(celestial.mul(trans));
+    });
+
     return vec4(color, 1.0);
   });
 
@@ -987,10 +1084,10 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     toneMapped: false,
     fog: false,
   });
-  skyMaterial.colorNode = skyColorNode();
+  skyMaterial.colorNode = skyFastDomeNode();
   skyMaterial.uniforms = skyUniforms;
 
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(12000, 48, 24), skyMaterial);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(12000, 32, 16), skyMaterial);
   sky.name = 'sky';
   sky.frustumCulled = false;
   scene.add(sky);
@@ -1117,34 +1214,51 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     if (!force && _lampFocus.distanceToSquared(lastPoolSortPos) < 64) return;
     lastPoolSortPos.copy(_lampFocus);
 
-    const combined = [];
-    for (let i = 0; i < allLampSpots.length; i++) combined.push(allLampSpots[i]);
+    let b0 = null, b1 = null, b2 = null, b3 = null;
+    let k0 = Infinity, k1 = Infinity, k2 = Infinity, k3 = Infinity;
+    const fx = _lampFocus.x;
+    const fy = _lampFocus.y;
+    const fz = _lampFocus.z;
+    const considerSpot = (spot) => {
+      const dx = spot.x - fx;
+      const dy = (spot.y - fy) * 0.5;
+      const dz = spot.z - fz;
+      const dist2 = dx * dx + dy * dy + dz * dz;
+      if (dist2 >= k3) return;
+      if (dist2 < k0) {
+        k3 = k2; b3 = b2;
+        k2 = k1; b2 = b1;
+        k1 = k0; b1 = b0;
+        k0 = dist2; b0 = spot;
+      } else if (dist2 < k1) {
+        k3 = k2; b3 = b2;
+        k2 = k1; b2 = b1;
+        k1 = dist2; b1 = spot;
+      } else if (dist2 < k2) {
+        k3 = k2; b3 = b2;
+        k2 = dist2; b2 = spot;
+      } else {
+        k3 = dist2; b3 = spot;
+      }
+    };
+    for (let i = 0; i < allLampSpots.length; i++) considerSpot(allLampSpots[i]);
     for (let e = 0; e < placed.length; e++) {
       const entry = placed[e];
       if (entry.hidden || !entry.realtimeLampSpots?.length) continue;
-      for (let j = 0; j < entry.realtimeLampSpots.length; j++) {
-        combined.push(entry.realtimeLampSpots[j]);
-      }
+      const rts = entry.realtimeLampSpots;
+      for (let j = 0; j < rts.length; j++) considerSpot(rts[j]);
     }
-    const ranked = combined
-      .map((spot) => {
-        const dx = spot.x - _lampFocus.x;
-        const dy = (spot.y - _lampFocus.y) * 0.5;
-        const dz = spot.z - _lampFocus.z;
-        return { spot, d2: dx * dx + dy * dy + dz * dz };
-      })
-      .sort((a, b) => a.d2 - b.d2);
-
+    const winners = [b0, b1, b2, b3];
     for (let i = 0; i < nightLights.length; i++) {
-      const item = ranked[i];
+      const spot = winners[i];
       const pt = nightLights[i];
-      if (!item) {
+      if (!spot) {
         pt.intensity = 0;
         continue;
       }
-      pt.position.set(item.spot.x, item.spot.y, item.spot.z);
-      pt.color.setHex(item.spot.colorHex ?? 0xffb969);
-      pt.intensity = currentGlowFactor * (item.spot.intensityScale ?? 26.0);
+      pt.position.set(spot.x, spot.y, spot.z);
+      pt.color.setHex(spot.colorHex ?? 0xffb969);
+      pt.intensity = currentGlowFactor * (spot.intensityScale ?? 26.0);
     }
   }
 
@@ -1734,7 +1848,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       lastShadowHour = h;
     }
 
+    _skyDirty = true;
     ensureStaticEnvironment();
+    bakeSkyIfNeeded(performance.now(), true);
   }
 
   // ------------------------------------------------------------------ per-frame tick
@@ -1751,6 +1867,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     if (state.playing) {
       state.hour = (state.hour + dt * 0.32 * state.speed) % 24;
       applyAtmosphere();
+    } else {
+      bakeSkyIfNeeded(now, false);
     }
     syncShadowCameraToViewer();
     updateNearestLampLights(false);

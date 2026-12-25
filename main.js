@@ -270,8 +270,9 @@ const envToggleBtn = document.querySelector('#env-toggle');
 
 // ------------------------------------------------------------------ renderer (WebGPU + WebGL 2 fallback)
 beginBootStep('1/4 · 初始化 WebGPU 渲染器', 10);
+const wantMsaa4 = urlParams.get('msaa') === '4';
 const renderer = new THREE.WebGPURenderer({
-  antialias: true,
+  antialias: wantMsaa4,
   powerPreference: 'high-performance',
   reversedDepthBuffer: true,
 });
@@ -304,7 +305,7 @@ const camera = new THREE.PerspectiveCamera(DEFAULT_FOV_DEG, 1, 1.5, 24000);
 // and the 4-stage 80s Gouache + Cel-Anime Rostrum Stand & Film Halation pipeline.
 const postProcessing = new THREE.PostProcessing(renderer);
 postProcessing.outputColorTransform = false;
-const scenePass = pass(scene, camera);
+const scenePass = pass(scene, camera, { samples: wantMsaa4 ? 4 : 0 });
 const scenePassColor = scenePass.getTextureNode('output');
 const bloomPass = bloom(scenePassColor, 0.12, 0.32, 1.18);
 bloomPass.smoothWidth.value = 0.24;
@@ -325,7 +326,26 @@ controls.maxDistance = 4800;
 const walkToggleBtn = document.querySelector('#walk-toggle');
 const walkHud = document.querySelector('#walk-hud');
 
+let _surfCacheX = NaN;
+let _surfCacheZ = NaN;
+let _surfCacheFeet = NaN;
+let _surfCacheStep = NaN;
+let _surfCacheGen = -1;
+let _surfCacheY = 0;
+let _surfIndexEpoch = 0;
+
 function surfaceHeightAt(x, z, currentFeetY = null, stepUp = 0.60) {
+  const feetKey = currentFeetY === null ? -99999 : currentFeetY;
+  const gen = _surfIndexEpoch + placed.length * 131;
+  if (
+    gen === _surfCacheGen &&
+    Math.abs(x - _surfCacheX) < 1e-3 &&
+    Math.abs(z - _surfCacheZ) < 1e-3 &&
+    Math.abs(feetKey - _surfCacheFeet) < 1e-2 &&
+    Math.abs(stepUp - _surfCacheStep) < 1e-3
+  ) {
+    return _surfCacheY;
+  }
   let y = groundHeightAt(x, z, currentFeetY, stepUp);
   const idx = streetGroup?.userData?.surfaceIndex;
   if (idx) {
@@ -343,6 +363,12 @@ function surfaceHeightAt(x, z, currentFeetY = null, stepUp = 0.60) {
     const hy = entry._floorIndex.sampleHeight(x, z, currentFeetY, stepUp);
     if (hy > y) y = hy;
   }
+  _surfCacheGen = gen;
+  _surfCacheX = x;
+  _surfCacheZ = z;
+  _surfCacheFeet = feetKey;
+  _surfCacheStep = stepUp;
+  _surfCacheY = y;
   return y;
 }
 
@@ -381,10 +407,22 @@ const streetOpts = {
     logBootStep(label, dt, streetStepPct);
   },
 };
-let streetGroup = buildStreet(scene, streetOpts);
-streetGroup.userData.onAsyncDirty = () => {
+let _bootStreamingActive = false;
+let _deferredBootShadow = false;
+function requestCoalescedShadowUpdate() {
+  if (_bootStreamingActive) {
+    _deferredBootShadow = true;
+    markDirty(2);
+    return;
+  }
   atmosphere.requestShadowUpdate();
   markDirty(2);
+}
+
+let streetGroup = buildStreet(scene, streetOpts);
+streetGroup.userData.onAsyncDirty = () => {
+  _surfIndexEpoch += 1;
+  requestCoalescedShadowUpdate();
 };
 let streetStreamToken = 1;
 let currentGeomSig = geometrySignature(getActiveTownSpec());
@@ -831,10 +869,10 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
       progress: 0.94,
     });
     await nextPaint();
-    atmosphere.applyAtmosphere();
+    _surfIndexEpoch += 1;
+    atmosphere.applyAtmosphere({ deferShadow: _bootStreamingActive });
     renderPlaced();
-    atmosphere.requestShadowUpdate();
-    markDirty(2);
+    requestCoalescedShadowUpdate();
     updateStreamTask(streamKey, {
       label: `主楼 ${config.label}`,
       stateText: `✓ ${plotName(targetPlot)}`,
@@ -1818,10 +1856,10 @@ function animateFrame(now) {
     updateTween(now);
     controls.update();
   }
-  // A tall target puts the orbit above the horizon on purpose; keep the eye
-  // itself off the ground.
-  const minOrbitY = surfaceHeightAt(camera.position.x, camera.position.z, camera.position.y - 0.8, 0.25) + 0.8;
-  if (!walk.active && !tour.active && camera.position.y < minOrbitY) camera.position.y = minOrbitY;
+  if (!walk.active && !tour.active) {
+    const minOrbitY = surfaceHeightAt(camera.position.x, camera.position.z, camera.position.y - 0.8, 0.25) + 0.8;
+    if (camera.position.y < minOrbitY) camera.position.y = minOrbitY;
+  }
 
   const camMoved =
     _lastCamPos.distanceToSquared(camera.position) > 1e-8 ||
@@ -1906,7 +1944,7 @@ function animateFrame(now) {
       shadowBakeTier0: bakingShadows,
       occluderBoxes: getHeroOccluderBoxes(),
       tier1Dist: 220,
-      tier2Dist: 110,
+      tier2Dist: 95,
     });
     if (cullStats?.pendingLazyBuilds > 0 || cullStats?.builtLazyCount > 0) {
       if (cullStats.builtLazyCount > 0 && !cullStats.pendingLazyBuilds) {
@@ -2027,7 +2065,7 @@ function renderTourFrame(simMs) {
     shadowBakeTier0: false,
     occluderBoxes: getHeroOccluderBoxes(),
     tier1Dist: 220,
-    tier2Dist: 110,
+    tier2Dist: 95,
   });
   updatePlacedMeshCulling(camera, false);
   updateBloomStrength();
@@ -2081,7 +2119,7 @@ updateStreetCulling(streetGroup, camera, {
   shadowBakeTier0: false,
   occluderBoxes: getHeroOccluderBoxes(),
   tier1Dist: 220,
-  tier2Dist: 110,
+  tier2Dist: 95,
 });
 
 // Render the very first visible 3D frame NOW (< 2s!) and bake directional shadows on Frame 2
@@ -2140,6 +2178,10 @@ async function runPostBootStreaming() {
     return protos;
   });
 
+  // Allow Frame 2's initial street shadow to bake first, then coalesce all intermediate streaming shadow bakes
+  await nextPaint();
+  _bootStreamingActive = true;
+
   // Kick off hero GLB network downloads in parallel right away while Stage 2 procedural batches stream 1/frame
   let heroPromise;
   if (initialComfySpec) {
@@ -2186,15 +2228,16 @@ async function runPostBootStreaming() {
       shadowBakeTier0: i === batches.length - 1,
       occluderBoxes: getHeroOccluderBoxes(),
       tier1Dist: 220,
-      tier2Dist: 110,
+      tier2Dist: 95,
     });
     if (postBatchStats?.pendingLazyBuilds > 0) {
       markDirty(2);
     }
     if (i === batches.length - 1) {
+      _surfIndexEpoch += 1;
       atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
-      atmosphere.applyAtmosphere();
-      atmosphere.requestShadowUpdate();
+      atmosphere.applyAtmosphere({ deferShadow: _bootStreamingActive });
+      requestCoalescedShadowUpdate();
       updateStreamTask('districts', {
         label: '周边商业与住宅街区',
         stateText: `✓ ${batches.length}/${batches.length}`,
@@ -2208,6 +2251,12 @@ async function runPostBootStreaming() {
   await Promise.all([heroPromise, vehiclesWarmPromise]);
   await nextPaint();
   await Promise.all([syncMetroTrain(), syncRoadTraffic()]);
+  _bootStreamingActive = false;
+  if (_deferredBootShadow) {
+    _deferredBootShadow = false;
+    atmosphere.requestShadowUpdate();
+    markDirty(2);
+  }
   setStatus(`Ready · 首帧 ${(firstFrameMs / 1000).toFixed(2)}s`);
 }
 
