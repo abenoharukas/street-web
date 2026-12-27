@@ -15,7 +15,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { KEI_VEHICLE_PROTOS } from './kei-vehicles.js';
-import { registerLotFloors } from './walk-surfaces.js';
+import { registerLotFloors, registerLotRamp, registerLotSurface } from './walk-surfaces.js';
 
 let _cleanVehiclesCache = null;
 let _cleanVehiclesPromise = null;
@@ -846,7 +846,7 @@ export function hippedRoofGeometry(W, rise, D, fasciaH = 0.16, tileW = 2.2, tile
  */
 const _TIER0_EXACT = new Set([
   'road', 'lane', 'promenade_paver', 'sidewalk', 'plaza', 'plaza_border',
-  'lot_pad', 'park_grass', 'park_gravel_ground', 'asphalt_apron', 'terrace_wall', 'block_wall',
+  'lot_pad', 'park_grass', 'park_gravel_ground', 'park_sand', 'asphalt_apron', 'terrace_wall', 'block_wall',
   'shotengai_banner', 'tower_beacon', 'kabuki_fascia', 'imai_fascia',
 ]);
 const _TIER0_PREFIXES = [
@@ -1077,7 +1077,7 @@ function addFoundationPlinth(lot, mats, { x = 0, z = 0, w, d, h = 0.24, y0 = 0.0
   lot.addBox(mats.concrete, w + 0.07, h, d + 0.07, x, y0 + h * 0.5, z);
   if (tier >= 2) {
     // Dark crawlspace vent grilles (基礎換気口) along front plinth
-    const zFront = z + (d + 0.07) * 0.5 + 0.01;
+    const zFront = z + (d + 0.07) * 0.5 + 0.014;
     for (const dx of [-w * 0.28, w * 0.28]) {
       lot.addBox(mats.darkMetal, 0.38, 0.11, 0.02, x + dx, y0 + h * 0.52, zFront);
     }
@@ -1206,7 +1206,7 @@ function addWindowAssembly(lot, mats, rnd, {
       const bx = -paneW * 0.5 + (bi + 0.5) * subPaneW;
       const bMat = bi === 0 && floorLit ? primaryPaneMat : pickPaneMat(bayProb);
       const bCellX = (baseCellX + bi * 19) & 127;
-      sub.add(bMat, windowPaneBox(subPaneW + 0.006, paneH, 0.016, bCellX, cellY), bx, 0, zOff);
+      sub.add(bMat, windowPaneBox(Math.max(0.16, subPaneW - 0.004), paneH, 0.016, bCellX, cellY), bx, 0, zOff);
     }
   };
 
@@ -1220,29 +1220,31 @@ function addWindowAssembly(lot, mats, rnd, {
   emitGlassPanes(0.010);
 
   // 2. Slim 4-sided flush aluminum perimeter frame (アルミサッシ) + protruding drip sill (水切り)
-  sub.addBox(fMat, w, ft, jambDepth, 0, h * 0.5 - ft * 0.5, jambDepth * 0.5);
-  sub.addBox(fMat, w, ft, jambDepth, 0, -h * 0.5 + ft * 0.5, jambDepth * 0.5);
-  sub.addBox(fMat, ft, h - ft * 2, jambDepth, -w * 0.5 + ft * 0.5, 0, jambDepth * 0.5);
-  sub.addBox(fMat, ft, h - ft * 2, jambDepth, w * 0.5 - ft * 0.5, 0, jambDepth * 0.5);
+  const frameD = jambDepth - 0.003;
+  const frameZ = 0.003 + frameD * 0.5;
+  sub.addBox(fMat, w, ft, frameD, 0, h * 0.5 - ft * 0.5, frameZ);
+  sub.addBox(fMat, w, ft, frameD, 0, -h * 0.5 + ft * 0.5, frameZ);
+  sub.addBox(fMat, ft, h - ft * 2, frameD, -w * 0.5 + ft * 0.5, 0, frameZ);
+  sub.addBox(fMat, ft, h - ft * 2, frameD, w * 0.5 - ft * 0.5, 0, frameZ);
   if (style !== 'slit') {
-    sub.addBox(fMat, w + 0.055, 0.026, 0.078, 0, -h * 0.5 + 0.008, 0.039);
+    sub.addBox(fMat, w + 0.055, 0.026, 0.074, 0, -h * 0.5 + 0.008, 0.043);
   }
   if (hasShutter) {
     // Protruding Japanese roll-up storm shutter housing (シャッターボックス) + bottom guide lip
-    sub.addBox(fMat, w + 0.04, 0.145, 0.112, 0, h * 0.5 + 0.072, 0.056);
-    sub.addBox(mats.silverMetal ?? fMat, w + 0.02, 0.020, 0.120, 0, h * 0.5 + 0.005, 0.060);
+    sub.addBox(fMat, w + 0.04, 0.145, 0.108, 0, h * 0.5 + 0.072, 0.058);
+    sub.addBox(mats.silverMetal ?? fMat, w + 0.02, 0.020, 0.112, 0, h * 0.5 + 0.005, 0.064);
   }
 
   // 3. Minimal slim vertical mullions aligned exactly with large plate-glass bay dividers
   if (style === 'koshido') {
-    // Traditional protruding cedar wooden lattice (木製出格子・虫籠窓)
+    // Traditional protruding cedar wooden lattice (木製出格子・虫籠窓) — strictly clear of outer frame jambDepth
     const bars = Math.max(6, Math.round(w / 0.16));
     const latticeMat = mats.woodWarm;
-    sub.addBox(latticeMat, w + 0.02, 0.036, 0.068, 0, h * 0.5 - 0.018, 0.045);
-    sub.addBox(latticeMat, w + 0.02, 0.036, 0.068, 0, -h * 0.5 + 0.018, 0.045);
+    sub.addBox(latticeMat, w + 0.02, 0.034, 0.040, 0, h * 0.5 - 0.022, 0.068);
+    sub.addBox(latticeMat, w + 0.02, 0.034, 0.040, 0, -h * 0.5 + 0.022, 0.068);
     for (let i = 0; i <= bars; i++) {
       const bx = -w * 0.48 + (w * 0.96 * i) / bars;
-      sub.addBox(latticeMat, 0.024, h - 0.04, 0.032, bx, 0, 0.068);
+      sub.addBox(latticeMat, 0.024, h - 0.078, 0.032, bx, 0, 0.068);
     }
   } else if (largeBays > 1) {
     for (let i = 1; i < largeBays; i++) {
@@ -1349,7 +1351,7 @@ function addAcWithDuct(lot, mats, {
   } else {
     // Concrete ground pad blocks (プラロック架台)
     for (const bx of [-0.26, 0.26]) {
-      sub.addBox(mats.concrete, 0.12, 0.08, 0.34, bx, -0.04, 0.20);
+      sub.addBox(mats.concrete, 0.12, 0.072, 0.34, bx, -0.036, 0.20);
     }
   }
 
@@ -1397,7 +1399,7 @@ function buildGabledRoof(lot, mats, {
 
   if (ridgeAxis === 'z') {
     lot.add(roofBucket, box(slopeLen + 0.06, 0.13, lenOut, 1.8, 1.8), x - halfOut * 0.5, cy, z, 0, 0, angle);
-    lot.add(roofBucket, box(slopeLen + 0.06, 0.13, lenOut, 1.8, 1.8), x + halfOut * 0.5, cy, z, 0, 0, -angle);
+    lot.add(roofBucket, box(slopeLen + 0.06, 0.13, lenOut - 0.008, 1.8, 1.8), x + halfOut * 0.5, cy, z, 0, 0, -angle);
     // Tiered ridge cap (棟瓦) + end-cap鬼瓦 blocks
     const ridgeH = isKawara ? 0.22 : 0.13;
     lot.addBox(trimBucket, 0.28, ridgeH, lenOut + 0.06, x, y + rise + ridgeH * 0.5 + 0.06, z);
@@ -1406,17 +1408,17 @@ function buildGabledRoof(lot, mats, {
         lot.addBox(trimBucket, 0.34, 0.30, 0.16, x, y + rise + 0.16, z + sz * (lenOut * 0.5 + 0.04));
       }
     }
-    // Sloped gable bargeboards (破風板) on front & back gable rakes
+    // Sloped gable bargeboards (破風板) stepped proud of roof slab ends & staggered at apex
     if (tier >= 1) {
       for (const sz of [-1, 1]) {
-        const rakeZ = z + sz * (lenOut * 0.5 - 0.04);
-        lot.addBox(trimBucket, slopeLen + 0.08, 0.19, 0.08, x - halfOut * 0.5, cy - 0.02, rakeZ, 0, 0, angle);
-        lot.addBox(trimBucket, slopeLen + 0.08, 0.19, 0.08, x + halfOut * 0.5, cy - 0.02, rakeZ, 0, 0, -angle);
+        const rakeZ = z + sz * (lenOut * 0.5 + 0.025);
+        lot.addBox(trimBucket, slopeLen + 0.08, 0.19, 0.07, x - halfOut * 0.5, cy - 0.02, rakeZ, 0, 0, angle);
+        lot.addBox(trimBucket, slopeLen + 0.08, 0.19, 0.056, x + halfOut * 0.5, cy - 0.02, rakeZ, 0, 0, -angle);
       }
     }
   } else {
     lot.add(roofBucket, box(lenOut, 0.13, slopeLen + 0.06, 1.8, 1.8), x, cy, z + halfOut * 0.5, angle, 0, 0);
-    lot.add(roofBucket, box(lenOut, 0.13, slopeLen + 0.06, 1.8, 1.8), x, cy, z - halfOut * 0.5, -angle, 0, 0);
+    lot.add(roofBucket, box(lenOut - 0.008, 0.13, slopeLen + 0.06, 1.8, 1.8), x, cy, z - halfOut * 0.5, -angle, 0, 0);
     const ridgeH = isKawara ? 0.22 : 0.13;
     lot.addBox(trimBucket, lenOut + 0.06, ridgeH, 0.28, x, y + rise + ridgeH * 0.5 + 0.06, z);
     if (isKawara && tier >= 1) {
@@ -1426,9 +1428,9 @@ function buildGabledRoof(lot, mats, {
     }
     if (tier >= 1) {
       for (const sx of [-1, 1]) {
-        const rakeX = x + sx * (lenOut * 0.5 - 0.04);
-        lot.addBox(trimBucket, 0.08, 0.19, slopeLen + 0.08, rakeX, cy - 0.02, z + halfOut * 0.5, angle, 0, 0);
-        lot.addBox(trimBucket, 0.08, 0.19, slopeLen + 0.08, rakeX, cy - 0.02, z - halfOut * 0.5, -angle, 0, 0);
+        const rakeX = x + sx * (lenOut * 0.5 + 0.025);
+        lot.addBox(trimBucket, 0.07, 0.19, slopeLen + 0.08, rakeX, cy - 0.02, z + halfOut * 0.5, angle, 0, 0);
+        lot.addBox(trimBucket, 0.056, 0.19, slopeLen + 0.08, rakeX, cy - 0.02, z - halfOut * 0.5, -angle, 0, 0);
       }
     }
   }
@@ -1532,9 +1534,21 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
 
   // Fallback to clean monoslope if footprint is too narrow for a carved courtyard
   if (spanW < 5.2 || spanD < 5.2) {
+    const narrowRise = Math.min(rise, 1.55);
     buildMonoslopeRoof(lot, mats, {
-      x, y, z, w, d, rise: Math.min(rise, 1.55), overhang, highSide,
+      x, y, z, w, d, rise: narrowRise, overhang, highSide,
       roofBucket, wallBlankBucket, tier,
+    });
+    const subFallback = lot.subContext(x, z, rotY, y);
+    const fbAng = Math.atan2(narrowRise, spanD);
+    const topOff = 0.08 + 0.07 / Math.cos(fbAng);
+    registerLotRamp(subFallback, mats, {
+      x: 0,
+      z: 0,
+      w: spanW + overhang * 2,
+      d: spanD + overhang * 2,
+      yAtNegZ: narrowRise + topOff,
+      yAtPosZ: topOff,
     });
     return;
   }
@@ -1554,8 +1568,8 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
   const holeZ0 = cz - cd * 0.5;
   const holeZ1 = cz + cd * 0.5;
 
-  // 1. Exterior sloped perimeter walls (high back wall + left/right triangular wedge walls)
-  sub.add(wallBlankBucket, box(spanW, rise, 0.26, 2.4, 2.4), 0, rise * 0.5, -spanD * 0.5 + 0.13);
+  // 1. Exterior sloped perimeter walls (high back wall strictly between left/right triangular wedge walls)
+  sub.add(wallBlankBucket, box(Math.max(0.2, spanW - 0.52), rise, 0.26, 2.4, 2.4), 0, rise * 0.5, -spanD * 0.5 + 0.13);
   sub.add(wallBlankBucket, wedgeWallGeometry(spanD, rise, 0.26), -spanW * 0.5 + 0.13, 0, 0, 0, Math.PI * 0.5, 0);
   sub.add(wallBlankBucket, wedgeWallGeometry(spanD, rise, 0.26), spanW * 0.5 - 0.13, 0, 0, 0, Math.PI * 0.5, 0);
 
@@ -1572,6 +1586,15 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
     const mz = (pz0 + pz1) * 0.5;
     const my = roofAtZ(mz) + 0.08;
     sub.add(roofBucket, box(pw, 0.14, pd / cosA, 1.8, 1.8), mx, my, mz, ang, 0, 0);
+    const topOff = 0.08 + 0.07 / cosA;
+    registerLotRamp(sub, mats, {
+      x: mx,
+      z: mz,
+      w: pw,
+      d: pd,
+      yAtNegZ: roofAtZ(pz0) + topOff,
+      yAtPosZ: roofAtZ(pz1) + topOff,
+    });
   };
   addSlopedPanel(xMin, xMax, zMin, holeZ0);
   addSlopedPanel(xMin, xMax, holeZ1, zMax);
@@ -1585,12 +1608,12 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
     const midY = roofAtZ(0) + 0.08;
     sub.addBox(trimMat, 0.07, 0.17, fullSlopeLen + 0.04, xMin, midY, 0, ang, 0, 0);
     sub.addBox(trimMat, 0.07, 0.17, fullSlopeLen + 0.04, xMax, midY, 0, ang, 0, 0);
-    // Sky-well inner rim coping along all 4 cutout sides
-    sub.addBox(trimMat, cw + 0.08, 0.16, 0.07, cx, roofAtZ(holeZ0) + 0.08, holeZ0);
-    sub.addBox(trimMat, cw + 0.08, 0.16, 0.07, cx, roofAtZ(holeZ1) + 0.08, holeZ1);
+    // Sky-well inner rim coping along all 4 cutout sides (non-overlapping corners)
+    sub.addBox(trimMat, Math.max(0.2, cw - 0.07), 0.16, 0.07, cx, roofAtZ(holeZ0) + 0.08, holeZ0);
+    sub.addBox(trimMat, Math.max(0.2, cw - 0.07), 0.16, 0.07, cx, roofAtZ(holeZ1) + 0.08, holeZ1);
     const wellSlopeD = cd / cosA;
-    sub.addBox(trimMat, 0.07, 0.16, wellSlopeD + 0.04, holeX0, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
-    sub.addBox(trimMat, 0.07, 0.16, wellSlopeD + 0.04, holeX1, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
+    sub.addBox(trimMat, 0.07, 0.168, wellSlopeD + 0.07, holeX0, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
+    sub.addBox(trimMat, 0.07, 0.168, wellSlopeD + 0.07, holeX1, roofAtZ(cz) + 0.08, cz, ang, 0, 0);
   }
 
   // 3. Recessed warm cedar-wood & bright plaster sky-well courtyard (`中庭天井`)
@@ -1598,14 +1621,15 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
   const deckY = 0.06;
   // Warm timber courtyard floor deck
   sub.addBox(mats.woodWarm, cw + 0.12, 0.10, cd + 0.12, cx, deckY, cz);
+  registerLotSurface(sub, mats, { x: cx, z: cz, w: cw + 0.12, d: cd + 0.12, topY: deckY + 0.05 });
   // 4 vertical inner courtyard lining walls meeting the sloped cutout cleanly
-  const hBack = Math.max(0.45, roofAtZ(holeZ0) - deckY);
-  const hFront = Math.max(0.28, roofAtZ(holeZ1) - deckY);
-  const hMid = Math.max(0.40, roofAtZ(cz) - deckY);
-  sub.addBox(wellInnerMat, cw + 0.14, hBack, 0.10, cx, deckY + hBack * 0.5, holeZ0 - 0.05);
-  sub.addBox(wellInnerMat, cw + 0.14, hFront, 0.10, cx, deckY + hFront * 0.5, holeZ1 + 0.05);
-  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.14, holeX0 - 0.05, deckY + hMid * 0.5, cz);
-  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.14, holeX1 + 0.05, deckY + hMid * 0.5, cz);
+  const hBack = Math.max(0.45, roofAtZ(holeZ0) - 0.02 - deckY);
+  const hFront = Math.max(0.28, roofAtZ(holeZ1) - 0.02 - deckY);
+  const hMid = Math.max(0.40, roofAtZ(cz) - 0.02 - deckY);
+  sub.addBox(wellInnerMat, cw + 0.22, hBack, 0.10, cx, deckY + hBack * 0.5, holeZ0 - 0.06);
+  sub.addBox(wellInnerMat, cw + 0.22, hFront, 0.10, cx, deckY + hFront * 0.5, holeZ1 + 0.06);
+  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.02, holeX0 - 0.06, deckY + hMid * 0.5, cz);
+  sub.addBox(wellInnerMat, 0.10, hMid, cd + 0.02, holeX1 + 0.06, deckY + hMid * 0.5, cz);
 
   // Subtle glowing horizontal clerestory window inside the tall back wall of the carved `天井`
   if (hBack >= 0.78 && mats.windowLitWarm) {
@@ -1621,6 +1645,7 @@ function buildAtriumMonoslopeRoof(lot, mats, rnd, {
   const planD = Math.min(1.35, cd * 0.52);
   sub.addBox(mats.roofWhite ?? mats.concrete, planW, 0.34, planD, cx, deckY + 0.20, cz);
   sub.addBox(mats.parkGrass ?? mats.hedge, planW - 0.18, 0.08, planD - 0.18, cx, deckY + 0.39, cz);
+  registerLotSurface(sub, mats, { x: cx, z: cz, w: planW, d: planD, topY: deckY + 0.43 });
   if (tier >= 1) {
     const treeSub = sub.subContext(cx, cz, 0, deckY + 0.38);
     const tStyle = rnd() < 0.72 ? 'leafy' : (rnd() < 0.55 ? 'autumn' : 'pine');
@@ -1643,8 +1668,8 @@ function buildCleanWhiteRoofDeck(lot, mats, rnd, {
   const parapetMat = deckMat === mats.roofWhite ? (mats.roofWhite ?? wallMat) : mats.concrete;
   lot.addBox(parapetMat, w + pt, 0.44, pt, x, y + 0.32, z + d * 0.5);
   lot.addBox(parapetMat, w + pt, 0.38, pt, x, y + 0.29, z - d * 0.5);
-  lot.addBox(parapetMat, pt, 0.38, d, x - w * 0.5, y + 0.29, z);
-  lot.addBox(parapetMat, pt, 0.38, d, x + w * 0.5, y + 0.29, z);
+  lot.addBox(parapetMat, pt, 0.38, Math.max(0.2, d - pt), x - w * 0.5, y + 0.29, z);
+  lot.addBox(parapetMat, pt, 0.38, Math.max(0.2, d - pt), x + w * 0.5, y + 0.29, z);
   lot.addBox(trimMat, w + pt + 0.05, 0.045, pt + 0.06, x, y + 0.55, z + d * 0.5);
 
   // Modern architectural rooftop garden / warm-wood sky terrace accent instead of a clunky concrete box
@@ -1675,8 +1700,8 @@ function buildLeanToEave(lot, mats, { x, y, z, w, depth = 1.15, drop = 0.28, roo
   const angle = Math.atan2(drop, depth);
   const len = Math.hypot(depth, drop);
   lot.add(roofBucket, box(w, 0.09, len, 1.5, 1.5), x, y - drop * 0.5, z + depth * 0.5, angle, 0, 0);
-  // Front fascia trim & rain gutter along lean-to eave (霧除け庇)
-  lot.addBox(mats.woodDark, w + 0.04, 0.11, 0.06, x, y - drop - 0.01, z + depth);
+  // Front fascia trim & rain gutter along lean-to eave (霧除け庇) — positioned cleanly in front of sloped nose
+  lot.addBox(mats.woodDark, w + 0.04, 0.11, 0.06, x, y - drop - 0.01, z + depth + 0.035);
   if (withBrackets) {
     for (const bx of [-w * 0.38, 0, w * 0.38]) {
       lot.addStrut(mats.woodDark, [x + bx, y - 0.42, z + 0.03], [x + bx, y - drop * 0.72, z + depth * 0.68], 0.055);
@@ -1840,7 +1865,7 @@ export function addPottedPlant(lot, mats, { x, z, scale = 1.0, yaw = 0 }) {
   // Tapered ceramic pot body + rolled lip rim + dark soil bed
   sub.addProto(mats.ceramicPot ?? mats.woodDark, PROTO_POT_BODY, 0, potH * 0.5, 0, potR, potH, potR);
   sub.addProto(mats.ceramicPot ?? mats.woodDark, PROTO_CYL12, 0, potH - 0.02 * scale, 0, potR * 1.08, 0.045 * scale, potR * 1.08);
-  sub.addProto(mats.trunk, PROTO_CYL12, 0, potH - 0.03 * scale, 0, potR * 0.90, 0.025 * scale, potR * 0.90);
+  sub.addProto(mats.trunk, PROTO_CYL12, 0, potH - 0.026 * scale, 0, potR * 0.90, 0.024 * scale, potR * 0.90);
   // Multi-layered evergreen Nandina/Aralia botanical rosette
   const shrubMat = mats.foliageShrub ?? mats.foliageFresh;
   sub.addProto(shrubMat, PROTO_SHRUB_ROSETTE, 0, potH + 0.14 * scale, 0, 0.38 * scale, 0.42 * scale, 0.38 * scale, 0, 0.4, 0);
@@ -2566,7 +2591,7 @@ function buildLotExterior(lot, mats, rnd, {
   lotW, lotD, drivewaySide = -1, hasCarport = false, hasCar = false,
   wallStyle = 'block', tier = 2,
 }) {
-  lot.addBox(mats.lotPad, lotW - 0.25, 0.06, lotD - 0.25, 0, 0.03, 0);
+  lot.addBox(mats.lotPad, lotW - 0.16, 0.06, lotD - 0.16, 0, 0.03, 0);
 
   const isHedge = wallStyle === 'hedge';
   const wallH = isHedge ? 1.04 : 1.18;
@@ -2579,7 +2604,7 @@ function buildLotExterior(lot, mats, rnd, {
     return box(w, h, d);
   };
 
-  lot.add(perimBucket, wallBox(lotW - 0.3, wallH, wallThick), 0, wallH * 0.5, -lotD * 0.5 + 0.2);
+  lot.add(perimBucket, wallBox(Math.max(0.5, lotW - 0.4 - wallThick), wallH, wallThick), 0, wallH * 0.5, -lotD * 0.5 + 0.2);
   lot.add(perimBucket, wallBox(wallThick, wallH, lotD - 0.4), -lotW * 0.5 + 0.2, wallH * 0.5, 0);
   lot.add(perimBucket, wallBox(wallThick, wallH, lotD - 0.4), lotW * 0.5 - 0.2, wallH * 0.5, 0);
 
@@ -2684,7 +2709,7 @@ function addGenkanAndBalcony(lot, mats, {
     lot.addBox(mats.darkMetal, 1.12, 2.22, 0.10, gx, 1.36, gz + 0.04);
     lot.addBox(mats.woodWarm, 0.96, 2.12, 0.08, gx, 1.34, gz + 0.07);
     // Vertical frosted glass vision slit in modern Japanese Genkan door
-    lot.addBox(mats.frostedPanel, 0.11, 1.45, 0.09, gx + 0.22, 1.38, gz + 0.075);
+    lot.addBox(mats.frostedPanel, 0.11, 1.45, 0.08, gx + 0.22, 1.38, gz + 0.082);
     lot.addBox(mats.darkMetal, 1.74, 0.09, 1.05, gx, 2.58, gz + 0.48);
   }
   if (tier >= 2) {
@@ -2696,7 +2721,7 @@ function addGenkanAndBalcony(lot, mats, {
     lot.addBox(mats.concrete, 0.58, 0.045, 0.34, gx, 0.045, gz + 1.34);
     lot.addBox(mats.concrete, 0.54, 0.045, 0.32, gx + 0.06, 0.045, gz + 1.82);
     addPottedPlant(lot, mats, { x: gx - 0.92, z: gz + 0.62, scale: 0.82, yaw: 0.9 });
-    lot.addBox(mats.silverMetal, 0.22, 0.32, 0.11, gx + 1.12, 1.68, gz + 0.055);
+    lot.addBox(mats.silverMetal, 0.22, 0.32, 0.11, gx + 1.12, 1.68, gz + 0.06);
     lot.addProto(mats.silverMetal, PROTO_CYL6, gx + 1.12, 2.38, gz + 0.035, 0.016, 1.12, 0.016);
     addAcWithDuct(lot, mats, {
       x: gx - 1.52, y: 0.14, z: gz + 0.02, rotY: 0, wallMount: false, ductH: 1.85,
@@ -2707,10 +2732,11 @@ function addGenkanAndBalcony(lot, mats, {
     const bd = 1.04;
     lot.addBox(mats.concrete, balconyW, 0.16, bd, balconyX, balconyY, balconyZ + bd * 0.5);
     const screenBucket = balconyStyle === 'wood' ? mats.woodWarm : (balconyStyle === 'frosted' ? mats.frostedPanel : mats.balconyWall);
-    lot.addBox(screenBucket, balconyW, 1.08, 0.09, balconyX, balconyY + 0.59, balconyZ + bd - 0.045);
+    lot.addBox(screenBucket, balconyW, 1.04, 0.09, balconyX, balconyY + 0.60, balconyZ + bd - 0.045);
     if (tier >= 1) {
-      lot.addBox(screenBucket, 0.09, 1.08, bd, balconyX - balconyW * 0.5 + 0.045, balconyY + 0.59, balconyZ + bd * 0.5);
-      lot.addBox(screenBucket, 0.09, 1.08, bd, balconyX + balconyW * 0.5 - 0.045, balconyY + 0.59, balconyZ + bd * 0.5);
+      const sideD = bd - 0.09;
+      lot.addBox(screenBucket, 0.09, 1.04, sideD, balconyX - balconyW * 0.5 + 0.045, balconyY + 0.60, balconyZ + sideD * 0.5);
+      lot.addBox(screenBucket, 0.09, 1.04, sideD, balconyX + balconyW * 0.5 - 0.045, balconyY + 0.60, balconyZ + sideD * 0.5);
       // Aluminum top handrail coping (笠木手摺) + laundry pole brackets (物干し金具)!
       lot.addBox(mats.silverMetal, balconyW + 0.04, 0.055, 0.13, balconyX, balconyY + 1.15, balconyZ + bd - 0.045);
       if (tier >= 2) {
@@ -2845,8 +2871,8 @@ export function buildKirizumaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   const wingD = 1.65;
   const wingH = 2.95;
   const wingX = hx - driveSide * (w * 0.16);
-  const wingZ = hz + d * 0.5 + wingD * 0.5 - 0.1;
-  addFoundationPlinth(lot, mats, { x: wingX, z: wingZ, w: wingW, d: wingD, tier });
+  const wingZ = hz + d * 0.5 + wingD * 0.5;
+  addFoundationPlinth(lot, mats, { x: wingX, z: wingZ + 0.035, w: wingW, d: wingD - 0.07, tier });
   lot.add(mats.woodAccentWall, box(wingW, wingH, wingD, 3.2, 2.9), wingX, 0.24 + wingH * 0.5, wingZ);
   buildLeanToEave(lot, mats, {
     x: wingX, y: 0.24 + wingH + 0.16, z: hz + d * 0.5 - 0.1,
@@ -2914,10 +2940,10 @@ export function buildKatanagareHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   });
   addIkkodateWindows(lot, mats, rnd, { x: xA, z: hz, w: wA, d, twoStorey: true, tier });
 
-  const wB = w * 0.48;
+  const wB = w * 0.38;
   const hB = h - 0.75;
-  const xB = hx + driveSide * (w * 0.25);
-  addFoundationPlinth(lot, mats, { x: xB, z: hz - 0.15, w: wB, d: d * 0.88, tier });
+  const xB = xA + driveSide * (wA * 0.5 + wB * 0.5);
+  addFoundationPlinth(lot, mats, { x: xB + driveSide * 0.035, z: hz - 0.15, w: wB - 0.07, d: d * 0.88, tier });
   lot.add(secondaryWall, box(wB, hB, d * 0.88, 3.2, 2.85), xB, 0.24 + hB * 0.5, hz - 0.15);
   lot.add(roof, box(wB + 0.4, 0.16, d * 0.88 + 0.4, 1.8, 1.8), xB, 0.24 + hB + 0.08, hz - 0.15);
   // Modern vertical slit & side/rear windows on secondary wing!
@@ -3035,7 +3061,7 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
 
   const w1 = w * 0.48;
   lot.add(wall, box(w1, h1, d, 3.0, 2.85), -driveSide * (w - w1) * 0.5, h1 * 0.5, hz);
-  lot.add(wall, box(w, h1, d * 0.36, 3.0, 2.85), 0, h1 * 0.5, hz - d * 0.32);
+  lot.add(wall, box(w - w1, h1, d * 0.36, 3.0, 2.85), driveSide * w1 * 0.5, h1 * 0.5, hz - d * 0.32);
   lot.addBox(mats.darkMetal, 0.24, h1, 0.24, driveSide * (w * 0.5 - 0.18), h1 * 0.5, hz + d * 0.5 - 0.2);
 
   if (tier >= 1 && rnd() < 0.72) {
@@ -3106,7 +3132,7 @@ export function buildKyoshoHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     tier,
   });
   lot.addBox(mats.concrete, w * 0.82, 0.14, 0.88, 0, h1 + 2.95, hz + d * 0.5 + 0.44);
-  lot.addBox(mats.frostedPanel, w * 0.82, 1.0, 0.08, 0, h1 + 3.48, hz + d * 0.5 + 0.84);
+  lot.addBox(mats.frostedPanel, w * 0.82, 0.96, 0.08, 0, h1 + 3.50, hz + d * 0.5 + 0.84);
   lot.addBox(mats.silverMetal, w * 0.84, 0.05, 0.12, 0, h1 + 4.01, hz + d * 0.5 + 0.84);
   if (tier >= 2) {
     addBicycleCluster(lot, mats, -driveSide * (w * 0.42), hz + d * 0.5 + 0.9, 1, 0.3);
@@ -3123,7 +3149,7 @@ export function buildMachiyaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   });
 
   // Tile-capped courtyard wooden fence (塀瓦)
-  lot.add(mats.kawaraDark, box(lotW * 0.52, 0.12, 0.42, 1.4, 1.4), -driveSide * (lotW * 0.22), 1.12, lotD * 0.5 - 0.22);
+  lot.add(mats.kawaraDark, box(lotW * 0.52, 0.12, 0.42, 1.4, 1.4), -driveSide * (lotW * 0.22), 1.14, lotD * 0.5 - 0.22);
 
   const w = Math.min(lotW - 2.6, 7.2 + rnd() * 1.6);
   const d = Math.min(lotD - 4.4, 6.4 + rnd() * 1.2);
@@ -3145,7 +3171,7 @@ export function buildMachiyaHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     // Sliding hikido timber entrance door
     lot.addBox(mats.woodDark, 1.48, 2.15, 0.08, driveSide * (w * 0.24), 1.29, hz + d * 0.5 + 0.03);
     const doorSeed = Math.abs(Math.imul(Math.round(lot.cx * 17), 73856093) ^ Math.imul(Math.round(lot.cz * 29), 19349663)) & 127;
-    lot.add(mats.windowLitAmber, windowPaneBox(1.26, 1.88, 0.04, doorSeed, 7), driveSide * (w * 0.24), 1.32, hz + d * 0.5 + 0.05);
+    lot.add(mats.windowLitAmber, windowPaneBox(1.26, 1.88, 0.036, doorSeed, 7), driveSide * (w * 0.24), 1.32, hz + d * 0.5 + 0.056);
     for (let kx = -0.52; kx <= 0.52; kx += 0.17) {
       lot.addBox(mats.woodWarm, 0.025, 1.9, 0.04, driveSide * (w * 0.24) + kx, 1.32, hz + d * 0.5 + 0.075);
     }
@@ -3221,11 +3247,11 @@ export function buildCourtyardHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   });
 
   const legW = w * 0.44;
-  const legD = d * 0.48;
+  const legD = d * 0.46;
   const legH = 3.15;
   const legX = -driveSide * (w * 0.5 - legW * 0.5);
   const legZ = hz + d * 0.5 - legD * 0.5;
-  addFoundationPlinth(lot, mats, { x: legX, z: legZ, w: legW, d: legD, tier });
+  addFoundationPlinth(lot, mats, { x: legX, z: legZ + 0.035, w: legW, d: legD - 0.07, tier });
   lot.add(mats.woodAccentWall, box(legW, legH, legD, 3.2, 3.15), legX, 0.24 + legH * 0.5, legZ);
   lot.add(roof, box(legW + 0.36, 0.16, legD + 0.36, 1.8, 1.8), legX, 0.24 + legH + 0.08, legZ);
 
@@ -3315,9 +3341,10 @@ export function buildAtriumShedHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
 
   addFoundationPlinth(lot, mats, { x: hx, z: hz, w, d, tier });
   lot.add(wallMain, box(w, h, d, 3.2, 2.9), hx, 0.24 + h * 0.5, hz);
-  // Warm cedar accent entry recess band on 1F
+  // Warm cedar accent entry cladding on 1F — thin proud cladding behind Genkan door & meter
+  const entryCladDepth = tier >= 1 ? 0.024 : 0;
   if (tier >= 1) {
-    lot.addBox(mats.woodWarm, Math.min(2.6, w * 0.36), 2.55, 0.14, hx + driveSide * (w * 0.24), 1.52, hz + d * 0.5 + 0.04);
+    lot.addBox(mats.woodWarm, Math.min(2.6, w * 0.36), 2.55, entryCladDepth, hx + driveSide * (w * 0.24), 1.52, hz + d * 0.5 + entryCladDepth * 0.5);
   }
 
   const highSides = ['-z', '+z', '-x', '+x'];
@@ -3336,7 +3363,7 @@ export function buildAtriumShedHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
   addIkkodateWindows(lot, mats, rnd, { x: hx, z: hz, w, d, twoStorey: true, gx, tier });
   addGenkanAndBalcony(lot, mats, {
     gx,
-    gz: hz + d * 0.5,
+    gz: hz + d * 0.5 + entryCladDepth,
     balconyX: hx - driveSide * (w * 0.18),
     balconyY: 3.18,
     balconyW: w * 0.46,
@@ -3344,7 +3371,7 @@ export function buildAtriumShedHouse(lot, mats, rnd, { lotW, lotD, tier = 2 }) {
     balconyStyle: 'wood',
     tier,
   });
-  registerLotFloors(lot, mats, { x: hx, z: hz, w, d, floorYs: [0.28, 3.18], roofY: 0.24 + h + 0.85 });
+  registerLotFloors(lot, mats, { x: hx, z: hz, w, d, floorYs: [0.28, 3.18], roofY: null });
 }
 
 const IKKODATE_BUILDERS = [
@@ -3517,12 +3544,14 @@ function addShop3DFacade(lot, mats, {
     const kickH = 0.18;
     sub.addBox(mats.darkMetal, w, kickH, 0.08, 0, kickH * 0.5, 0.01);
     sub.addBox(frame, w, 0.10, 0.09, 0, h - 0.05, 0.01);
-    sub.addBox(frame, w, 0.055, 0.08, 0, h - 0.52, 0.01);
+    sub.addBox(frame, w, 0.055, 0.07, 0, h - 0.52, 0.015);
+    const kPostH = Math.max(0.2, h - kickH - 0.10);
+    const kPostCy = kickH + kPostH * 0.5;
     for (let i = 0; i <= bayCount; i++) {
       const mx = -w * 0.5 + i * bayW;
-      sub.addBox(frame, i === 0 || i === bayCount ? 0.09 : 0.07, h, 0.09, mx, h * 0.5, 0.01);
+      sub.addBox(frame, i === 0 || i === bayCount ? 0.09 : 0.07, kPostH, 0.09, mx, kPostCy, 0.01);
       if (i < bayCount) {
-        sub.addBox(frame, 0.055, h - kickH - 0.10, 0.08, mx + bayW * 0.5, kickH + (h - kickH - 0.10) * 0.5, 0.01);
+        sub.addBox(frame, 0.055, kPostH, 0.08, mx + bayW * 0.5, kPostCy, 0.01);
       }
     }
     return;
@@ -3536,13 +3565,15 @@ function addShop3DFacade(lot, mats, {
     sub.addBox(mats.concrete, w, baseH, 0.10, 0, baseH * 0.5, 0.01);
     sub.addBox(wood, w, 0.11, 0.10, 0, h - 0.055, 0.01);
 
+    const postH = Math.max(0.2, h - baseH - 0.11);
+    const postCy = baseH + postH * 0.5;
     for (let i = 0; i < bayCount; i++) {
       const x0 = -w * 0.5 + i * bayW;
       const x1 = x0 + bayW;
       const splitX = x0 + bayW * 0.46;
-      sub.addBox(wood, 0.09, h, 0.10, x0 + 0.045, h * 0.5, 0.01);
-      if (i === bayCount - 1) sub.addBox(wood, 0.09, h, 0.10, x1 - 0.045, h * 0.5, 0.01);
-      sub.addBox(wood, 0.08, h, 0.10, splitX, h * 0.5, 0.01);
+      sub.addBox(wood, 0.09, postH, 0.10, x0 + 0.045, postCy, 0.01);
+      if (i === bayCount - 1) sub.addBox(wood, 0.09, postH, 0.10, x1 - 0.045, postCy, 0.01);
+      sub.addBox(wood, 0.08, postH, 0.10, splitX, postCy, 0.01);
 
       // Left sliding hikido door with 3D wooden koushi lattice (木格子)
       const doorW = Math.max(0.4, splitX - x0 - 0.10);
@@ -3563,7 +3594,7 @@ function addShop3DFacade(lot, mats, {
       // Right counter window above cedar wainscoting (腰壁)
       const winW = Math.max(0.4, x1 - splitX - 0.10);
       const winCx = (splitX + x1) * 0.5;
-      sub.addBox(wainscot, winW + 0.04, wainH, 0.09, winCx, baseH + wainH * 0.5, 0.01);
+      sub.addBox(wainscot, winW, wainH - 0.004, 0.09, winCx, baseH + 0.004 + (wainH - 0.004) * 0.5, 0.01);
       sub.addBox(wood, winW + 0.06, 0.05, 0.11, winCx, baseH + wainH, 0.015);
       const upperH = Math.max(0.4, h - baseH - wainH - 0.11);
       const upperCy = baseH + wainH + upperH * 0.5;
@@ -3586,20 +3617,22 @@ function addShop3DFacade(lot, mats, {
   const wainH = Math.min(0.72, h * 0.25);
   sub.addBox(mats.darkMetal, w, kickH, 0.09, 0, kickH * 0.5, 0.01);
   sub.addBox(frame, w, 0.10, 0.09, 0, h - 0.05, 0.01);
-  sub.addBox(frame, w, 0.055, 0.08, 0, h - 0.48, 0.01);
+  sub.addBox(frame, w, 0.055, 0.07, 0, h - 0.48, 0.015);
+  const fPostH = Math.max(0.2, h - kickH - 0.10);
+  const fPostCy = kickH + fPostH * 0.5;
 
   for (let i = 0; i < bayCount; i++) {
     const x0 = -w * 0.5 + i * bayW;
     const x1 = x0 + bayW;
     const splitX = x0 + bayW * 0.64;
-    sub.addBox(frame, 0.085, h, 0.09, x0 + 0.042, h * 0.5, 0.01);
-    if (i === bayCount - 1) sub.addBox(frame, 0.085, h, 0.09, x1 - 0.042, h * 0.5, 0.01);
-    sub.addBox(frame, 0.075, h, 0.09, splitX, h * 0.5, 0.01);
+    sub.addBox(frame, 0.085, fPostH, 0.09, x0 + 0.042, fPostCy, 0.01);
+    if (i === bayCount - 1) sub.addBox(frame, 0.085, fPostH, 0.09, x1 - 0.042, fPostCy, 0.01);
+    sub.addBox(frame, 0.075, fPostH, 0.09, splitX, fPostCy, 0.01);
 
     // Display window wainscoting + central mullion
     const dispW = Math.max(0.4, splitX - x0 - 0.08);
     const dispCx = (x0 + splitX) * 0.5;
-    sub.addBox(wainscot, dispW + 0.04, wainH, 0.085, dispCx, kickH + wainH * 0.5, 0.01);
+    sub.addBox(wainscot, dispW, wainH - 0.004, 0.085, dispCx, kickH + 0.004 + (wainH - 0.004) * 0.5, 0.01);
     sub.addBox(frame, dispW + 0.06, 0.045, 0.10, dispCx, kickH + wainH, 0.015);
     sub.addBox(frame, 0.048, h - kickH - wainH - 0.10, 0.075, dispCx, kickH + wainH + (h - kickH - wainH - 0.10) * 0.5, 0.01);
 
@@ -3673,16 +3706,16 @@ function addShop3DInterior(lot, mats, rnd, {
 
   // 1. Enclosed room interior shell (thin manifold slabs tucked inside building exterior walls)
   if (!openBackSide) {
-    roomBox(wallM, -hw, hw, 0, h, depth, depth + wallT); // back wall
+    roomBox(wallM, -hw, hw, 0.006, h - 0.006, depth, depth + wallT); // back wall
   }
   if (!openLeftSide) {
-    roomBox(wallM, -hw - wallT, -hw, 0, h, dStart, depth + wallT); // left wall
+    roomBox(wallM, -hw - wallT, -hw, 0.006, h - 0.006, dStart, depth + wallT); // left wall
   }
   if (!openRightSide) {
-    roomBox(wallM, hw, hw + wallT, 0, h, dStart, depth + wallT); // right wall
+    roomBox(wallM, hw, hw + wallT, 0.006, h - 0.006, dStart, depth + wallT); // right wall
   }
-  roomBox(ceilM, -hw - wallT, hw + wallT, h, h + wallT, dStart, depth + wallT); // ceiling
-  roomBox(floorM, -hw - wallT, hw + wallT, -wallT, 0, dStart, depth + wallT); // floor
+  roomBox(ceilM, -hw - wallT, hw + wallT, h + 0.006, h + wallT + 0.006, dStart, depth + wallT); // ceiling
+  roomBox(floorM, -hw - wallT, hw + wallT, -wallT - 0.006, -0.006, dStart, depth + wallT); // floor
 
   const goodsMats = [mats.shop3dGoodsRed, mats.shop3dGoodsBlue, mats.shop3dGoodsOchre, mats.shop3dGoodsGreen];
   const nBays = Math.max(1, Math.round(w / 2.5));
@@ -3812,34 +3845,38 @@ function addHollow1FShell(lot, wallBucket, {
       lot.add(wallBucket, box(wallT, yBot, width, 3.0, yBot), wx, yBot * 0.5, zCenter);
     }
   };
-  // Back wall (optionally opened for a rear street-facing shopfront!)
+  // Back wall strictly between left/right side walls (zero corner coplanar overlap)
+  const innerHalfW = bw * 0.5 - wallT;
   if (!openBackWindow) {
-    lot.add(wallBucket, box(bw, h1, wallT, 3.0, h1), 0, h1 * 0.5, backZ + wallT * 0.5);
+    lot.add(wallBucket, box(Math.max(0.2, bw - wallT * 2), h1, wallT, 3.0, h1), 0, h1 * 0.5, backZ + wallT * 0.5);
   } else {
     const { xCenter = 0, width, yBot, yTop } = openBackWindow;
-    const xMin = xCenter - width * 0.5;
-    const xMax = xCenter + width * 0.5;
-    const leftLen = xMin - (-bw * 0.5);
-    const rightLen = bw * 0.5 - xMax;
+    const xMin = Math.max(-innerHalfW, xCenter - width * 0.5);
+    const xMax = Math.min(innerHalfW, xCenter + width * 0.5);
+    const clampedW = Math.max(0.1, xMax - xMin);
+    const clampedCx = (xMin + xMax) * 0.5;
+    const leftLen = xMin - (-innerHalfW);
+    const rightLen = innerHalfW - xMax;
     if (leftLen > 0.08) {
-      lot.add(wallBucket, box(leftLen, h1, wallT, 3.0, h1), -bw * 0.5 + leftLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
+      lot.add(wallBucket, box(leftLen, h1, wallT, 3.0, h1), -innerHalfW + leftLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
     }
     if (rightLen > 0.08) {
       lot.add(wallBucket, box(rightLen, h1, wallT, 3.0, h1), xMax + rightLen * 0.5, h1 * 0.5, backZ + wallT * 0.5);
     }
     if (yTop < h1 - 0.05) {
       const topH = h1 - yTop;
-      lot.add(wallBucket, box(width, topH, wallT, 3.0, topH), xCenter, yTop + topH * 0.5, backZ + wallT * 0.5);
+      lot.add(wallBucket, box(clampedW, topH, wallT, 3.0, topH), clampedCx, yTop + topH * 0.5, backZ + wallT * 0.5);
     }
     if (yBot > 0.05) {
-      lot.add(wallBucket, box(width, yBot, wallT, 3.0, yBot), xCenter, yBot * 0.5, backZ + wallT * 0.5);
+      lot.add(wallBucket, box(clampedW, yBot, wallT, 3.0, yBot), clampedCx, yBot * 0.5, backZ + wallT * 0.5);
     }
   }
   addSideWall(-1, openLeftWindow);
   addSideWall(1, openRightWindow);
-  // Upper front lintel header & floor-separator ceiling slab at top of 1F
-  lot.add(wallBucket, box(bw, 0.48, 0.36, 3.0, 0.48), 0, h1 - 0.24, frontZ - 0.18);
-  lot.add(wallBucket, box(bw - wallT, 0.16, bd - wallT, 3.0, 3.0), 0, h1 - 0.08, bz);
+  // Upper front lintel header (strictly between side walls) & ceiling slab strictly behind lintel
+  lot.add(wallBucket, box(Math.max(0.2, bw - wallT * 2), 0.48, 0.36, 3.0, 0.48), 0, h1 - 0.24, frontZ - 0.18);
+  const ceilD = Math.max(0.2, bd - wallT - 0.36);
+  lot.add(wallBucket, box(Math.max(0.2, bw - wallT * 2), 0.16, ceilD, 3.0, 3.0), 0, h1 - 0.08, backZ + wallT + ceilD * 0.5);
 }
 
 /**
@@ -3854,7 +3891,7 @@ function addCornerSideStorefront(lot, mats, {
   addShop3DFacade(lot, mats, {
     w: sideW, h: sideH, x: sx * (bw * 0.5 - 0.08), yBot, z: sideZ, rotY, shopKind,
   });
-  lot.addBox(mats.concrete, 0.28, yBot, sideW + 0.16, sx * (bw * 0.5 + 0.04), yBot * 0.5, sideZ);
+  lot.addBox(mats.concrete, 0.18, yBot, sideW + 0.16, sx * (bw * 0.5 + 0.09), yBot * 0.5, sideZ);
   if (isMachiya) {
     const sub = lot.subContext(sx * bw * 0.5, sideZ, rotY, 0);
     buildLeanToEave(sub, mats, {
@@ -3913,9 +3950,12 @@ function addRecessedStorefront(lot, mats, rnd, {
   const bayH = h1 - 0.62;
   const zGlass = frontZ - recess;
 
-  // Left & right structural facade pilasters (柱)
-  lot.add(pierMat, box(pierW, h1, recess + 0.18, 1.2, 2.8), -bw * 0.5 + pierW * 0.5, h1 * 0.5, frontZ - recess * 0.5);
-  lot.add(pierMat, box(pierW, h1, recess + 0.18, 1.2, 2.8), bw * 0.5 - pierW * 0.5, h1 * 0.5, frontZ - recess * 0.5);
+  // Left & right structural facade pilasters (柱) — inset inside exterior side walls & below 0.48 m front lintel
+  const pierInset = 0.012;
+  const pierSpanW = pierW - pierInset;
+  const pierH = Math.max(0.4, h1 - 0.48);
+  lot.add(pierMat, box(pierSpanW, pierH, recess + 0.18, 1.2, 2.8), -bw * 0.5 + pierInset + pierSpanW * 0.5, pierH * 0.5, frontZ - recess * 0.5);
+  lot.add(pierMat, box(pierSpanW, pierH, recess + 0.18, 1.2, 2.8), bw * 0.5 - pierInset - pierSpanW * 0.5, pierH * 0.5, frontZ - recess * 0.5);
 
   // Real 3D storefront framing + clear architectural glass + furnished 3D shop interior
   addShop3DFacade(lot, mats, { w: innerW, h: bayH, x: 0, yBot: 0.14, z: zGlass, shopKind });
@@ -3925,23 +3965,23 @@ function addRecessedStorefront(lot, mats, rnd, {
   });
 
   // Granite threshold step (沓石) & overhead alcove soffit ceiling + warm entrance downlights
-  lot.addBox(mats.concrete, innerW + 0.08, 0.14, recess + 0.16, 0, 0.07, frontZ - recess * 0.5 + 0.04);
+  lot.addBox(mats.concrete, innerW + 0.08, 0.132, recess + 0.12, 0, 0.066, frontZ - recess * 0.5 + 0.05);
   lot.addBox(mats.concrete, innerW, 0.16, recess + 0.12, 0, h1 - 0.42, frontZ - recess * 0.5);
   for (let i = 0; i < bayCount; i++) {
     const lx = -innerW * 0.5 + (i + 0.5) * bayTileW;
     lot.addProto(mats.warmLamp, PROTO_CYL8, lx, h1 - 0.51, frontZ - recess * 0.45, 0.07, 0.025, 0.07);
   }
 
-  // Roll-up steel shutter box (シャッターボックス) tucked under the lintel
-  lot.addBox(shutterMat ?? mats.silverMetal, innerW, 0.22, 0.18, 0, h1 - 0.52, frontZ - 0.08);
+  // Roll-up steel shutter box (シャッターボックス) tucked cleanly under the soffit
+  lot.addBox(shutterMat ?? mats.silverMetal, Math.max(0.4, innerW - 0.016), 0.18, 0.18, 0, h1 - 0.59, frontZ - 0.08);
 
   // Protruding 3D framed horizontal fascia signboard (看板) with exact 6:1 aspect ratio (1:1 CJK glyphs)!
   if (withFascia && fasciaBucket) {
     const signW = Math.min(bw - 0.36, 5.1);
     const signH = signW / 6.0;
     const signY = h1 - 0.06;
-    lot.addBox(mats.darkMetal, signW + 0.08, signH + 0.08, 0.16, 0, signY, frontZ + 0.08);
-    lot.add(fasciaBucket, signBox(signW, signH, 0.18), 0, signY, frontZ + 0.10);
+    lot.addBox(mats.darkMetal, signW + 0.08, signH + 0.08, 0.15, 0, signY, frontZ + 0.085);
+    lot.add(fasciaBucket, signBox(signW, signH, 0.16), 0, signY, frontZ + 0.11);
   }
 }
 
@@ -3971,10 +4011,14 @@ export function buildKonbini(lot, mats, rnd, { w = 13.5, d = 11.5, twoStorey = f
     openRightWindow: openRight ? { zCenter: sideZ, width: sideW, yBot: 0.12, yTop: 0.12 + bayH } : null,
     openBackWindow: openBack ? { xCenter: 0, width: backBayW, yBot: 0.12, yTop: 0.12 + bayH } : null,
   });
-  // Front corner piers + upper fascia wall above the 2.95 m glass band
-  lot.add(mats.commUpperLight, box(0.45, h1, 0.36, 1.0, h1), -bw * 0.5 + 0.225, h1 * 0.5, frontZ - 0.18);
-  lot.add(mats.commUpperLight, box(0.45, h1, 0.36, 1.0, h1), bw * 0.5 - 0.225, h1 * 0.5, frontZ - 0.18);
-  lot.add(mats.commUpperLight, box(bayW, h1 - (0.12 + bayH), 0.36, 3.0, 1.0), 0, (0.12 + bayH + h1) * 0.5, frontZ - 0.18);
+  // Front corner piers + upper fascia wall strictly inside side walls & below 0.48 m front lintel
+  const kPierH = Math.max(0.4, h1 - 0.48);
+  lot.add(mats.commUpperLight, box(0.25, kPierH, 0.36, 1.0, kPierH), -bw * 0.5 + 0.20 + 0.125, kPierH * 0.5, frontZ - 0.18);
+  lot.add(mats.commUpperLight, box(0.25, kPierH, 0.36, 1.0, kPierH), bw * 0.5 - 0.20 - 0.125, kPierH * 0.5, frontZ - 0.18);
+  const kBandH = kPierH - (0.12 + bayH);
+  if (kBandH > 0.02) {
+    lot.add(mats.commUpperLight, box(bayW, kBandH, 0.36, 3.0, 1.0), 0, (0.12 + bayH + kPierH) * 0.5, frontZ - 0.18);
+  }
 
   // Real 3D Konbini plate-glass front & corner return window(s) + bright 3D interior room!
   addShop3DFacade(lot, mats, { w: bayW, h: bayH, x: 0, yBot: 0.12, z: frontZ - 0.16, shopKind: 'konbini' });
@@ -4333,7 +4377,7 @@ export function buildShotengaiBuilding(lot, mats, rnd, { w = 8.2, d = 11.5, stor
 
   // Canvas awning with steel support arms (テント庇)
   lot.addBox(awningMat, bw - 0.24, 0.07, 1.22, 0, 2.86, frontZ + 0.58, 0.25, 0, 0);
-  lot.addBox(awningMat, bw - 0.24, 0.22, 0.05, 0, 2.63, frontZ + 1.16);
+  lot.addBox(awningMat, bw - 0.252, 0.22, 0.05, 0, 2.63, frontZ + 1.16);
   for (const ax of [-bw * 0.42, bw * 0.42]) {
     lot.addStrut(mats.darkMetal, [ax, 2.28, frontZ + 0.02], [ax, 2.68, frontZ + 1.08], 0.035);
   }
@@ -4593,9 +4637,7 @@ export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, det
     openBackWindow: openBack ? { xCenter: 0, width: Math.max(3.6, bw - 1.6), yBot: 0.14, yTop: 0.14 + sideH } : null,
   });
   lot.add(mats.commUpperLight, box(bw, h - h1, bd, 3.2, h - h1), 0, h1 + (h - h1) * 0.5, bz);
-  // Left/right exterior cheek trims outside the slightly inset `bw - 0.4` storefront
-  lot.add(mats.commUpperLight, box(0.24, h1, 0.42, 0.5, h1), -bw * 0.5 + 0.12, h1 * 0.5, frontZ - 0.21);
-  lot.add(mats.commUpperLight, box(0.24, h1, 0.42, 0.5, h1), bw * 0.5 - 0.12, h1 * 0.5, frontZ - 0.21);
+  // Side walls from addHollow1FShell (wallT = 0.22) already flush-frame the (bw - 0.4) storefront.
 
   const fasciaBucket = mats.pickFascia ? mats.pickFascia(mats.fasciasPharmacy) : mats.fasciasPharmacy[Math.floor(rnd() * mats.fasciasPharmacy.length)];
   addRecessedStorefront(lot, mats, rnd, {
@@ -4660,7 +4702,7 @@ export function buildNeighborhoodSuper(lot, mats, rnd, { w = 16.5, d = 13.5, det
     addBicycleCluster(lot, mats, -bw * 0.34, frontZ + 1.25, 4, 0.1);
     addDetailedVendingCluster(lot, mats, {
       x: bw * 0.28,
-      y: 0,
+      y: 0.065,
       z: frontZ + 0.48,
       yaw: 0,
       count: 2,
@@ -5571,7 +5613,7 @@ export function buildShochikuzaTheatre(lot, mats, rnd, { w = 13.6, d = 12.4 }) {
   lot.add(stone, box(bw, hUpper, bd, 3.2, 3.4), 0, h1 + hUpper * 0.5, bz);
   // Flanking rusticated classical stone piers
   for (const sx of [-1, 1]) {
-    lot.add(trim, box(1.65, hUpper, 0.28, 1.65, 3.2), sx * (bw * 0.5 - 0.825), h1 + hUpper * 0.5, frontZ + 0.14);
+    lot.add(trim, box(1.65, hUpper - 0.50, 0.26, 1.65, 3.2), sx * (bw * 0.5 - 0.825), h1 + (hUpper - 0.50) * 0.5, frontZ + 0.14);
     // Circular Neo-Renaissance oculus medallion window in upper spandrels!
     const oy = h1 + hUpper - 2.65;
     const ox = sx * (bw * 0.5 - 1.55);
@@ -5600,8 +5642,8 @@ export function buildShochikuzaTheatre(lot, mats, rnd, { w = 13.6, d = 12.4 }) {
       isKeystone ? mats.archGoldTrim : trim,
       isKeystone ? 0.52 : 0.42,
       isKeystone ? 0.82 : 0.62,
-      0.38,
-      vx, vy, frontZ + 0.19,
+      0.37,
+      vx, vy, frontZ + 0.195,
       0, 0, a - Math.PI * 0.5,
     );
   }
@@ -5610,10 +5652,10 @@ export function buildShochikuzaTheatre(lot, mats, rnd, { w = 13.6, d = 12.4 }) {
     const mx = frac * archR;
     const mTop = archSpringY + Math.sqrt(Math.max(0, archR * archR - mx * mx));
     const mh = mTop - archBotY;
-    lot.add(stone, box(0.22, mh, 0.28, 0.22, 3.0), mx, archBotY + mh * 0.5, frontZ + 0.14);
+    lot.add(stone, box(0.22, mh, 0.26, 0.22, 3.0), mx, archBotY + mh * 0.5, frontZ + 0.15);
   }
-  // Horizontal spandrel entablature across mid-arch
-  lot.add(trim, box(archR * 2.0, 0.34, 0.30, 3.0, 0.34), 0, h1 + 3.65, frontZ + 0.15);
+  // Horizontal spandrel entablature across mid-arch (clear of mullion back plane)
+  lot.add(trim, box(archR * 2.0, 0.34, 0.29, 3.0, 0.34), 0, h1 + 3.65, frontZ + 0.155);
 
   // Classical Dentil Cornice Crown & Balustrade Parapet
   lot.add(trim, box(bw + 0.48, 0.48, bd + 0.48, 3.2, 0.48), 0, totalH - 0.42, bz);
@@ -6366,7 +6408,7 @@ export function addDetailedVendingCluster(lot, mats, {
     // Rubber leveling feet + steel cabinet body + top rain hood
     sub.addBox(mats.darkMetal, 0.88, 0.06, 0.68, mx, 0.03, 0);
     sub.addBox(bodyMat, 0.94, 1.86, 0.72, mx, 0.99, 0);
-    sub.addBox(bodyMat, 0.96, 0.05, 0.78, mx, 1.94, 0.03);
+    sub.addBox(bodyMat, 0.96, 0.05, 0.77, mx, 1.94, 0.035);
     // Illuminated drink display & button console (`frontFaceBox` faces +Z)
     sub.add(dispMat, frontFaceBox(0.86, 1.72, 0.04, 0.02, 0.98), mx, 1.01, 0.365);
   }
@@ -6390,7 +6432,7 @@ export function addGreengrocerStand(lot, mats, { x = 0, y = 0, z = 0, yaw = 0, w
   for (const sx of [-w * 0.44, w * 0.44]) {
     sub.addBox(legMat, 0.05, 0.68, 0.05, sx, 0.34, -0.24);
     sub.addBox(legMat, 0.05, 0.50, 0.05, sx, 0.25, 0.24);
-    sub.addBox(legMat, 0.05, 0.05, 0.54, sx, 0.14, 0);
+    sub.addBox(legMat, 0.042, 0.05, 0.43, sx, 0.14, 0);
   }
   // Slanted wooden tray deck
   sub.addBox(mats.woodWarm, w, 0.06, 0.66, 0, 0.58, 0, 0.30, 0, 0);
@@ -6725,50 +6767,53 @@ export function buildJapaneseMansion(lot, mats, rnd, {
       }
       lot.add(bodyMat, box(bShopW, h1 - (0.14 + shopH), wallT, 3.0, 0.5), 0, (0.14 + shopH + h1) * 0.5, backZ + wallT * 0.5);
     }
-    // Left & right walls
+    // Left & right walls strictly between front and back walls (zero corner coplanar overlap)
     for (const [sx, isOpen] of [[-1, shopLeft], [1, shopRight]]) {
       const wx = sx * (bw * 0.5 - wallT * 0.5);
       if (!isOpen) {
-        lot.add(bodyMat, box(wallT, h1, bd, 3.0, h1), wx, h1 * 0.5, bz);
+        lot.add(bodyMat, box(wallT, h1, Math.max(0.2, bd - wallT * 2), 3.0, h1), wx, h1 * 0.5, bz);
       } else {
-        const endLen = (bd - sideShopW) * 0.5;
+        const endLen = (bd - sideShopW) * 0.5 - wallT;
         if (endLen > 0.08) {
-          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, backZ + endLen * 0.5);
-          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, frontZ - endLen * 0.5);
+          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, backZ + wallT + endLen * 0.5);
+          lot.add(bodyMat, box(wallT, h1, endLen, 3.0, h1), wx, h1 * 0.5, frontZ - wallT - endLen * 0.5);
         }
         lot.add(bodyMat, box(wallT, h1 - (0.14 + shopH), sideShopW, 3.0, 0.5), wx, (0.14 + shopH + h1) * 0.5, bz);
       }
     }
-    // 1F ceiling slab
-    lot.add(bodyMat, box(bw - wallT, 0.16, bd - wallT, 3.0, 3.0), 0, h1 - 0.08, bz);
+    // 1F ceiling slab strictly inside the 4 perimeter walls
+    lot.add(bodyMat, box(bw - wallT * 2, 0.16, bd - wallT * 2, 3.0, 3.0), 0, h1 - 0.08, bz);
 
-    // Populate street-facing 1F tenant shopfronts with real 3D interiors, awnings & signboards!
+    // Populate street-facing 1F tenant shopfronts with non-overlapping 3D interiors, awnings & signboards!
+    const fbDepth = (shopLeft || shopRight) ? Math.min(2.2, bd * 0.24) : Math.min(3.2, bd * 0.36);
+    const sideDepth = (shopFront || shopBack) ? Math.min(1.8, bw * 0.14) : Math.min(3.0, bw * 0.24);
+    const effectiveSideW = (shopFront || shopBack) ? Math.max(2.6, bd - fbDepth * 2 - 1.2) : sideShopW;
     if (shopFront) {
       const s = pickMansionShop(0);
       addRearOrInsetStorefront(lot, mats, rnd, {
         x: fShopCx, z: frontZ, rotY: 0, bw: fShopW, h1, pierMat: bodyMat,
-        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.4, bd * 0.38),
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: fbDepth,
       });
     }
     if (shopBack) {
       const s = pickMansionShop(1);
       addRearOrInsetStorefront(lot, mats, rnd, {
         x: 0, z: backZ, rotY: Math.PI, bw: bShopW, h1, pierMat: bodyMat,
-        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bd * 0.36),
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: fbDepth,
       });
     }
     if (shopLeft) {
       const s = pickMansionShop(2);
       addRearOrInsetStorefront(lot, mats, rnd, {
-        x: -bw * 0.5, z: bz, rotY: -Math.PI * 0.5, bw: sideShopW, h1, pierMat: bodyMat,
-        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bw * 0.26),
+        x: -bw * 0.5, z: bz, rotY: -Math.PI * 0.5, bw: effectiveSideW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: sideDepth,
       });
     }
     if (shopRight) {
       const s = pickMansionShop(3);
       addRearOrInsetStorefront(lot, mats, rnd, {
-        x: bw * 0.5, z: bz, rotY: Math.PI * 0.5, bw: sideShopW, h1, pierMat: bodyMat,
-        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: Math.min(3.2, bw * 0.26),
+        x: bw * 0.5, z: bz, rotY: Math.PI * 0.5, bw: effectiveSideW, h1, pierMat: bodyMat,
+        shopKind: s.kind, fasciaBucket: s.fascia, awningMat: s.awning, roomDepth: sideDepth,
       });
     }
   }
@@ -6880,7 +6925,7 @@ export function buildJapaneseMansion(lot, mats, rnd, {
         const fw = Math.min(1.42, unitW * 0.46);
         const fx = ux - unitW * 0.14;
         lot.addBox(fMat, fw, 0.10, 0.24, fx, fy + 1.27, balRailZ);
-        lot.addBox(fMat, fw, 0.76, 0.08, fx, fy + 0.90, balRailZ + 0.09, -0.05, 0, 0);
+        lot.addBox(fMat, Math.max(0.2, fw - 0.016), 0.76, 0.08, fx, fy + 0.90, balRailZ + 0.09, -0.05, 0, 0);
         // Crisp white cotton futon collar band (`敷布団・掛布団の白襟`)
         lot.addBox(mats.vendWhite, fw - 0.08, 0.18, 0.09, fx, fy + 1.14, balRailZ + 0.095);
       }
@@ -6888,7 +6933,7 @@ export function buildJapaneseMansion(lot, mats, rnd, {
 
     // Rear open access corridor (`共用外廊下`) + horizontal corridor windows on EVERY unit!
     lot.addBox(mats.concrete, bw - 0.2, 0.15, 0.95, 0, fy + 0.08, backZ - 0.46);
-    lot.addBox(bodyMat, bw - 0.2, 1.05, 0.10, 0, fy + 0.62, backZ - 0.90);
+    lot.addBox(bodyMat, bw - 0.2, 0.99, 0.10, 0, fy + 0.65, backZ - 0.90);
     lot.addBox(mats.silverMetal, bw - 0.16, 0.05, 0.12, 0, fy + 1.16, backZ - 0.90);
     for (let u = 0; u < unitsPerFloor; u++) {
       const ux = -((unitsPerFloor - 1) * unitW) * 0.5 + u * unitW;
@@ -6940,7 +6985,7 @@ export function buildJapaneseMansion(lot, mats, rnd, {
     const nextY = f === 0 ? h1 : ly + floorH;
     if (f > 0) {
       lot.addBox(mats.darkMetal, 1.18, 0.12, 2.86, sxBase, ly, bz);
-      lot.addBox(mats.darkMetal, 0.05, 1.02, 2.86, sxBase + stairSide * 0.56, ly + 0.52, bz);
+      lot.addBox(mats.darkMetal, 0.05, 0.96, 2.84, sxBase + stairSide * 0.56, ly + 0.54, bz);
     }
     if (f < storeys - 1) {
       const dirZ = f % 2 === 0 ? 1 : -1;
@@ -7016,8 +7061,9 @@ export function buildMonthlyParkingLot(lot, mats, rnd, {
     }
   };
   addPipeFence(-pw * 0.5 + 0.1, backZ + 0.1, pw * 0.5 - 0.1, backZ + 0.1);
-  addPipeFence(-pw * 0.5 + 0.1, backZ + 0.1, -pw * 0.5 + 0.1, frontZ - 0.75);
-  addPipeFence(pw * 0.5 - 0.1, backZ + 0.1, pw * 0.5 - 0.1, frontZ - 0.75);
+  // Start side curbs flush against inner face of the 0.16m rear curb so rear corners never overlap coplanarly.
+  addPipeFence(-pw * 0.5 + 0.1, backZ + 0.18, -pw * 0.5 + 0.1, frontZ - 0.75);
+  addPipeFence(pw * 0.5 - 0.1, backZ + 0.18, pw * 0.5 - 0.1, frontZ - 0.75);
 
   // White stall lines + concrete wheel-stops + optional coin lock flaps + parked Kei-cars facing street (`+Z`)
   const stallW = 2.60;
@@ -7031,7 +7077,7 @@ export function buildMonthlyParkingLot(lot, mats, rnd, {
   let parkedCount = 0;
   for (let s = 0; s <= stalls; s++) {
     const lx = startX + s * stallW;
-    lot.addBox(mats.roadPaint, 0.10, 0.016, stallDepth, lx, surfaceY + 0.008, stallCenterZ);
+    lot.addBox(mats.roadPaint, 0.10, 0.016, stallDepth, lx, surfaceY + 0.009, stallCenterZ);
     if (s < stalls) {
       const cx = lx + stallW * 0.5;
       // Twin precast concrete wheel stops (`車止めブロック`)

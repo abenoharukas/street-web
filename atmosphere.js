@@ -690,16 +690,17 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       const nightSkyT = clamp(skyUniforms.uNightT, 0.0, 1.0);
       const afterglow = skyUniforms.uAfterglowStrength;
       const daySkyW = clamp(float(1.0).sub(nightSkyT).sub(afterglow.mul(0.72)), 0.0, 1.0);
-      const ovaDayZen = vec3(0.045, 0.285, 0.780);
-      const ovaDayMid = vec3(0.115, 0.560, 0.960);
-      const ovaDayHor = vec3(0.420, 0.820, 1.000);
+      // Kameari vibrant clear-day cerulean-cyan sky gradient (bright aqua horizon -> vivid azure zenith)
+      const ovaDayZen = vec3(0.035, 0.420, 0.860);
+      const ovaDayMid = vec3(0.120, 0.680, 0.960);
+      const ovaDayHor = vec3(0.500, 0.900, 1.000);
       const ovaLow = mix(ovaDayHor, ovaDayMid, smoothstep(0.0, 0.32, hCurve));
       const ovaDay = mix(ovaLow, ovaDayZen, smoothstep(0.24, 0.90, hCurve));
       color.assign(
         mix(
           color,
           ovaDay,
-          daySkyW.mul(float(1.0).sub(skyUniforms.uCloudDarkness.mul(0.75))).mul(0.82),
+          daySkyW.mul(float(1.0).sub(skyUniforms.uCloudDarkness.mul(0.75))).mul(0.92),
         ),
       );
       const duskViolet = mix(
@@ -753,22 +754,22 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
         const duskGlow = clamp(fireStrength.add(afterglow.mul(0.65)), 0.0, 1.0);
         const gRimDay = mix(
-          vec3(1.10, 1.09, 1.06),
+          vec3(1.14, 1.13, 1.09),
           skyUniforms.uFireCloudGold.mul(1.52).add(vec3(0.32, 0.12, 0.04)),
           duskGlow,
         );
         const gLitDay = mix(
-          vec3(0.92, 0.95, 1.00),
+          vec3(0.98, 1.00, 1.02),
           mix(skyUniforms.uFireCloudColor.mul(1.16), skyUniforms.uFireCloudGold.mul(1.18), 0.54),
           duskGlow,
         );
         const gMidDay = mix(
-          vec3(0.64, 0.78, 0.96),
+          vec3(0.56, 0.82, 0.96),
           mix(skyUniforms.uRoseColor.mul(0.88), vec3(0.36, 0.28, 0.56), 0.48),
           duskGlow,
         );
         const gShdDay = mix(
-          vec3(0.42, 0.56, 0.82),
+          vec3(0.32, 0.64, 0.84),
           vec3(0.16, 0.18, 0.38),
           duskGlow,
         );
@@ -778,11 +779,11 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         const gMid = mix(gMidDay, vec3(0.09, 0.14, 0.30), nightSkyT.mul(0.90));
         const gShd = mix(gShdDay, vec3(0.04, 0.07, 0.18), nightSkyT.mul(0.92));
 
-        // Distinct hand-painted Shinkai / Ghibli cloud brushwork bands + volumetric underside occlusion
+        // Crisp graphic painted anime cumulus bands (bright white sunlit crowns + clean cyan-blue undersides)
         const shadeGhibliCloud = (cIllum, cRim) => {
-          const step1 = smoothstep(0.20, 0.29, cIllum);
-          const step2 = smoothstep(0.46, 0.56, cIllum);
-          const step3 = smoothstep(0.70, 0.80, cIllum.add(cRim.mul(0.38)));
+          const step1 = smoothstep(0.22, 0.28, cIllum);
+          const step2 = smoothstep(0.48, 0.54, cIllum);
+          const step3 = smoothstep(0.70, 0.77, cIllum.add(cRim.mul(0.38)));
           const celBank = mix(mix(gShd, gMid, step1), gLit, step2);
           const celFinal = mix(celBank, gRim, step3);
 
@@ -791,7 +792,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
           const silver = pow(clamp(cIllum.mul(0.76).add(cRim.mul(0.44)), 0.0, 1.35), 2.2);
           const volFinal = mix(mix(gShd, gMid, softScatter), gLit, litBody).add(gRim.mul(silver.mul(0.50)));
 
-          return mix(volFinal, celFinal, float(0.62).sub(cloudDarkness.mul(0.22)));
+          return mix(volFinal, celFinal, float(0.78).sub(cloudDarkness.mul(0.26)));
         };
 
         // Layer 0: Sparse high-altitude translucent cirrus brush sweeps (巻雲)
@@ -1017,7 +1018,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       _lastSkyAnimeMode = curAnime;
       _skyDirty = true;
     }
-    if (!force && !_skyDirty && nowMs - _lastSkyBakeMs < 250) return;
+    if (!force && !_skyDirty && nowMs - _lastSkyBakeMs < 750) return;
     _skyDirty = false;
     _lastSkyBakeMs = nowMs;
     _skySavedRendererState = THREE.RendererUtils.resetRendererState(renderer, _skySavedRendererState);
@@ -1090,6 +1091,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   const sky = new THREE.Mesh(new THREE.SphereGeometry(12000, 32, 16), skyMaterial);
   sky.name = 'sky';
   sky.frustumCulled = false;
+  sky.renderOrder = 1000;
   scene.add(sky);
 
   // ------------------------------------------------------------------ primary lights
@@ -1421,6 +1423,13 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   }
 
 
+  const _tmpColorA = new THREE.Color();
+  const _tmpColorB = new THREE.Color();
+  const _tmpColorC = new THREE.Color();
+  const _tmpVecA = new THREE.Vector3();
+  const _tmpVecB = new THREE.Vector3();
+  const _tmpVecC = new THREE.Vector3();
+
   function applyAtmosphere({ forceEnv = false, interactive = false, deferShadow = false } = {}) {
     const h = ((state.hour % 24) + 24) % 24;
     const kf = sampleTimeKeyframes(h);
@@ -1447,12 +1456,12 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       sunAzimDeg = THREE.MathUtils.lerp(-58, -98, THREE.MathUtils.clamp((dayProgress - 0.60) / 0.40, 0, 1));
     }
 
-    const sunDir = new THREE.Vector3().setFromSphericalCoords(
+    const sunDir = _tmpVecA.setFromSphericalCoords(
       1,
       THREE.MathUtils.degToRad(90 - sunElevDeg),
       THREE.MathUtils.degToRad(sunAzimDeg),
     );
-    const moonDir = new THREE.Vector3().setFromSphericalCoords(
+    const moonDir = _tmpVecB.setFromSphericalCoords(
       1,
       THREE.MathUtils.degToRad(90 - 34),
       THREE.MathUtils.degToRad(-128),
@@ -1534,21 +1543,21 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     skyMaterial.uniforms.uTyndall.value = kf.tyndall * clearWeatherWeight * sunDamp;
     skyMaterial.uniforms.uFireCloudColor.value
       .set('#ff5d30')
-      .lerp(new THREE.Color('#d45a6e'), blueHourFactor * 0.65);
+      .lerp(_tmpColorA.set('#d45a6e'), blueHourFactor * 0.65);
     skyMaterial.uniforms.uFireCloudGold.value
       .set('#ffd67a')
-      .lerp(new THREE.Color('#f0925c'), blueHourFactor * 0.72);
+      .lerp(_tmpColorA.set('#f0925c'), blueHourFactor * 0.72);
     skyMaterial.uniforms.uCloudShadowColor.value
       .set('#2c354c')
-      .lerp(new THREE.Color('#182138'), blueHourFactor * 0.75);
+      .lerp(_tmpColorA.set('#182138'), blueHourFactor * 0.75);
     if (w === 'rain') {
-      skyMaterial.uniforms.uZenith.value.lerp(new THREE.Color('#1f2836'), 0.55 * inten);
-      skyMaterial.uniforms.uMidSky.value.lerp(new THREE.Color('#344050'), 0.55 * inten);
-      skyMaterial.uniforms.uHorizon.value.lerp(new THREE.Color('#4d5968'), 0.5 * inten);
+      skyMaterial.uniforms.uZenith.value.lerp(_tmpColorA.set('#1f2836'), 0.55 * inten);
+      skyMaterial.uniforms.uMidSky.value.lerp(_tmpColorA.set('#344050'), 0.55 * inten);
+      skyMaterial.uniforms.uHorizon.value.lerp(_tmpColorA.set('#4d5968'), 0.5 * inten);
     } else if (w === 'snow' || w === 'fog') {
-      const overcastGray = new THREE.Color().lerpColors(
-        new THREE.Color('#253042'),
-        new THREE.Color('#cfd8e2'),
+      const overcastGray = _tmpColorC.lerpColors(
+        _tmpColorA.set('#253042'),
+        _tmpColorB.set('#cfd8e2'),
         1.0 - nightFactor,
       );
       skyMaterial.uniforms.uZenith.value.lerp(overcastGray, 0.55 * inten);
@@ -1559,7 +1568,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     // Keep Blue-Hour afterglow anchored to the western sunset azimuth (-102 deg)
     const skySunDir = sunElevDeg > -2.0
       ? sunDir
-      : new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(92), THREE.MathUtils.degToRad(-102));
+      : _tmpVecC.setFromSphericalCoords(1, THREE.MathUtils.degToRad(92), THREE.MathUtils.degToRad(-102));
     skyMaterial.uniforms.uSunDirection.value.copy(skySunDir);
     skyMaterial.uniforms.uMoonDirection.value.copy(moonDir);
     skyMaterial.uniforms.uStarIntensity.value =
@@ -1574,8 +1583,8 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
     skyMaterial.uniforms.uCloudTint.value
       .set('#f8fbff')
       .lerp(kf.glowColor, warmFactor * 0.45)
-      .lerp(new THREE.Color('#344870'), Math.min(1, deepNightFactor) * 0.72)
-      .lerp(new THREE.Color('#5a76ad'), blueHourFactor * 0.78);
+      .lerp(_tmpColorA.set('#344870'), Math.min(1, deepNightFactor) * 0.72)
+      .lerp(_tmpColorA.set('#5a76ad'), blueHourFactor * 0.78);
 
     // Directional Sun / Blue-Hour Sky Key / Crisp Moonlight — punchy golden-hour bath at Sunset/Dawn
     if (sunElevDeg > -1.5) {
@@ -1584,7 +1593,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       const goldenBoost = 1.0 + goldenHourFactor * 0.65;
       sunLight.intensity = (1.25 + 3.85 * sunUpFactor) * goldenBoost * sunDamp;
     } else if (blueHourFactor > 0.05) {
-      const twilightDir = new THREE.Vector3().setFromSphericalCoords(
+      const twilightDir = _tmpVecC.setFromSphericalCoords(
         1,
         THREE.MathUtils.degToRad(90 - 25),
         THREE.MathUtils.degToRad(-112),
@@ -1610,9 +1619,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
 
     // Fog
     scene.fog.color.copy(kf.fogColor);
-    if (w === 'rain') scene.fog.color.lerp(new THREE.Color('#4a5562'), 0.45 * (1 - nightFactor * 0.7));
+    if (w === 'rain') scene.fog.color.lerp(_tmpColorA.set('#4a5562'), 0.45 * (1 - nightFactor * 0.7));
     if (w === 'snow' || w === 'fog') {
-      const fogTint = nightFactor > 0.5 ? new THREE.Color('#223048') : new THREE.Color('#cbd5df');
+      const fogTint = _tmpColorA.set(nightFactor > 0.5 ? '#223048' : '#cbd5df');
       scene.fog.color.lerp(fogTint, 0.55 * inten);
     }
     scene.fog.near = fogNear;
@@ -1691,9 +1700,9 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
       // Cozy bounced interior wall/ceiling glow inside 1F cafes, izakayas, ramen shops & bookstores at night
       boostEmissive(streetMats.shop3dInteriorWarmList, 0, 0.48);
       boostEmissive(streetMats.shop3dInteriorCoolList, 0, 0.36);
-      // Distant low-poly proxy windows & streetlamps calibrated to match detailed parallax windows (~0.35-0.45 eff. luma) and luminaire heads
-      boostEmissive(streetMats.distantWinLitList, 0, 0.48);
-      boostEmissive(streetMats.distantLampList, 0, 2.2);
+      // Distant low-poly proxy windows & streetlamps calibrated to match detailed parallax windows and luminaire heads
+      boostEmissive(streetMats.distantWinLitList, 0, 0.68);
+      boostEmissive(streetMats.distantLampList, 0, 3.2);
 
       // Wet roads & plazas in rain: water is dielectric (low metalness F0 ~ 0.02-0.04, never chrome 0.28!)
       // so porous damp asphalt stays dark charcoal (~0.16-0.24) while stretching warm PointLight lamp ribbons!
@@ -1705,7 +1714,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         m.metalness = THREE.MathUtils.lerp(base.metalness, 0.02, wetness);
         m.envMapIntensity = THREE.MathUtils.lerp(base.envMapIntensity, 0.52, wetness);
         if (snowCover > 0) {
-          m.color.copy(base.color).lerp(new THREE.Color('#dde5ee'), snowCover * 0.42);
+          m.color.copy(base.color).lerp(_tmpColorA.set('#dde5ee'), snowCover * 0.42);
         } else if (wetness > 0) {
           m.color.copy(base.color).multiplyScalar(1.0 - wetness * 0.48);
         } else {
@@ -1725,11 +1734,12 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
         streetMats.foliageShrub,
         streetMats.hedge,
       ];
+      _tmpColorA.set('#e6edf5');
       for (const b of snowTargets) {
         const m = b?.material;
         const base = materialBaselines.get(m);
         if (!m || !base) continue;
-        m.color.copy(base.color).lerp(new THREE.Color('#e6edf5'), snowCover * 0.62);
+        m.color.copy(base.color).lerp(_tmpColorA, snowCover * 0.62);
       }
     }
 

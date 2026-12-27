@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "bake:lightvol": "node scripts/bake-light-volume.mjs"
+    "bake:lightvol": "node scripts/bake-light-volume.mjs",
+    "check:coplanar": "node scripts/check-coplanar.mjs --strict"
   },
   "dependencies": {
     "three": "^0.187.0"

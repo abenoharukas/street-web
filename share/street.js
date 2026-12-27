@@ -1901,6 +1901,7 @@ function createMaterialLibrary({ webMode = false, applyInteriorMapping = null } 
     lotPad: stdPbr('lot_pad', createCobbleFanPBR({ repeatX: 1, repeatY: 1 }), { color: 0xf2ece0, roughness: 1.0, normalScale: new THREE.Vector2(1.15, 1.15) }),
     parkGrass: std('park_grass', { map: createSimulatedGrassTexture(0x4c7a3a, 2), roughness: 0.92 }),
     parkGravel: stdPbr('park_gravel_ground', createCobbleFanPBR({ repeatX: 1, repeatY: 1 }), { color: 0xf0eadb, roughness: 1.0, normalScale: new THREE.Vector2(1.2, 1.2) }),
+    parkSand: std('park_sand', { color: 0xdec89c, roughness: 0.94 }),
     roadPaint: std('road_paint', { color: 0xeae4d7, roughness: 0.68 }),
     tactileYellow: std('tactile_yellow', { color: 0xd9a826, roughness: 0.72 }),
     concrete: std('concrete', { color: 0xb2ada3, roughness: 0.88 }),
@@ -3169,9 +3170,15 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     for (let sl = -3; sl <= 3; sl++) {
       lot.addBox(mats.woodWarm, 4.15, 0.08, 0.10, pergX, 2.86, pergZ + sl * 0.38);
     }
+    const playX = -heroSide * Math.min(w * 0.24, 5.2);
+    const playZ = dualEntrance ? (d * 0.04) : (d * 0.06);
+    const sbW = 3.8;
+    const sbD = 2.8;
+    const sbZ = playZ + (dualEntrance ? 2.4 : 0.4);
+    const benchClearX = Math.max(1.85, Math.min(2.25, Math.abs(playX) - sbW * 0.5 - 0.85));
     addParkBench(pergX - 0.95, pergZ, 0);
     addParkBench(pergX + 0.95, pergZ, 0);
-    addParkBench(-heroSide * 2.6, dualEntrance ? (d * 0.14) : (d * 0.20), heroSide > 0 ? Math.PI * 0.45 : -Math.PI * 0.45);
+    addParkBench(-heroSide * benchClearX, dualEntrance ? (d * 0.14) : (d * 0.20), heroSide > 0 ? Math.PI * 0.45 : -Math.PI * 0.45);
     if (dualEntrance) {
       addParkBench(heroSide * 2.8, -d * 0.30, Math.PI);
     }
@@ -3181,13 +3188,15 @@ function placePocketGreenSpace(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, lampSp
     addParkLamp(entryW * 0.5 + 0.85, dualEntrance ? (fzBack + 2.4) : (-d * 0.15), 3.55);
 
     // 6. Children's Play Corner on the opposite sunlit half (sandbox + mini slide + 2-seat swing set!)
-    const playX = -heroSide * Math.min(w * 0.24, 5.2);
-    const playZ = dualEntrance ? (d * 0.04) : (d * 0.06);
-    // Spacious timber-curbed children's sandbox (`砂場`, 4.0 × 3.0 m)
-    const sbW = 3.8;
-    const sbD = 2.8;
-    lot.addBox(mats.woodWarm, sbW + 0.28, 0.24, sbD + 0.28, playX, 0.32, playZ + (dualEntrance ? 2.4 : 0.4));
-    lot.addBox(gravelMat, sbW, 0.20, sbD, playX, 0.34, playZ + (dualEntrance ? 2.4 : 0.4));
+    // Spacious hollow timber-curbed children's sandbox (`砂場`, 4.0 × 3.0 m) — 4 perimeter rails + recessed sand bed (zero coplanar faces)
+    const sbRailT = 0.14;
+    const sbRailH = 0.22;
+    const sbRailY = 0.24 + sbRailH * 0.5;
+    lot.addBox(mats.woodWarm, sbW + sbRailT * 2, sbRailH, sbRailT, playX, sbRailY, sbZ - (sbD + sbRailT) * 0.5);
+    lot.addBox(mats.woodWarm, sbW + sbRailT * 2, sbRailH, sbRailT, playX, sbRailY, sbZ + (sbD + sbRailT) * 0.5);
+    lot.addBox(mats.woodWarm, sbRailT, sbRailH, sbD, playX - (sbW + sbRailT) * 0.5, sbRailY, sbZ);
+    lot.addBox(mats.woodWarm, sbRailT, sbRailH, sbD, playX + (sbW + sbRailT) * 0.5, sbRailY, sbZ);
+    lot.addBox(mats.parkSand ?? gravelMat, sbW, 0.14, sbD, playX, 0.24 + 0.07, sbZ);
     // Classic Japanese playground slide (`すべり台`)
     const slX = playX + (heroSide > 0 ? -0.4 : 0.4);
     const slZ = playZ - (dualEntrance ? 1.8 : 2.2);
@@ -3379,7 +3388,8 @@ function placeTerracedMansion(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, storeys
 function placeTerracedParkingLot(mats, rnd, cx, cz, yaw, lotW, lotD, laneZ, signSeed = 0) {
   if (insidePcgExclusionZone(cx, cz, Math.max(lotW, lotD) * 0.5 + 1.5)) return;
   const lot = buildTerracedResidentialLot(mats, cx, cz, yaw, lotW, lotD, laneZ);
-  buildMonthlyParkingLot(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, signSeed, surfaceY: 0.12 });
+  // Lift asphalt apron 3cm cleanly above lotPad (top y=0.12) so the two planes never share a coplanar surface.
+  buildMonthlyParkingLot(lot, mats, rnd, { w: lotW - 0.3, d: lotD - 0.3, signSeed, surfaceY: 0.15 });
 }
 
 function placeLazyCommercialBuilding(mats, rnd, h) {
@@ -4573,10 +4583,16 @@ export function updateStreetCulling(streetGroup, camera, opts = false) {
     chunk.visible = true;
     visibleChunks += 1;
     if (tg) {
-      if (tg[0]) tg[0].visible = true;
+      if (tg[0]) {
+        tg[0].visible = true;
+        tg[0].userData.skipAnimeGBuf = distSq > 365.0 * 365.0;
+      }
       const showT1 = distSq <= t1Sq;
       const showT2 = distSq <= t2Sq;
-      if (tg[1]) tg[1].visible = showT1;
+      if (tg[1]) {
+        tg[1].visible = showT1;
+        tg[1].userData.skipAnimeGBuf = distSq > 160.0 * 160.0;
+      }
       if (tg[2]) {
         tg[2].visible = showT2;
         tg[2].userData.skipAnimeGBuf = distSq > 48.0 * 48.0;
@@ -5783,7 +5799,7 @@ export function buildStreet(scene, {
   };
 
   const skipKeys = new Set([
-    'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder', 'lotPad', 'parkGrass', 'parkGravel',
+    'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder', 'lotPad', 'parkGrass', 'parkGravel', 'parkSand',
     'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
     'shopGlass', 'carGlass', 'carClearLens', 'terraceHalo',
     'houseLightBlanks', 'houseDarkBlanks', 'shikkuiBlank',
@@ -5798,7 +5814,7 @@ export function buildStreet(scene, {
   const flushAllBuckets = () => {
     for (const key of [
       'road', 'lane', 'asphaltApron', 'sidewalk', 'promenadePaver', 'plaza', 'plazaBorder',
-      'lotPad', 'parkGrass', 'parkGravel', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
+      'lotPad', 'parkGrass', 'parkGravel', 'parkSand', 'roadPaint', 'roadTomare', 'tactileYellow', 'drainGrate', 'ditchSlab', 'manholeCover',
     ]) {
       buildAll(mats[key], { castShadow: false, receiveShadow: true });
     }
@@ -6116,21 +6132,21 @@ function buildLowPolyTownExpansion(
     winWarm: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_win_warm',
       color: 0x262e3a,
-      emissive: 0xffc472,
+      emissive: 0xe68a38,
       emissiveIntensity: 0,
       roughness: 0.24,
     })),
     winCool: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_win_cool',
       color: 0x262e3a,
-      emissive: 0xc2d8ee,
+      emissive: 0x9ec2e6,
       emissiveIntensity: 0,
       roughness: 0.24,
     })),
     lamp: applyDepthLayer(new THREE.MeshStandardMaterial({
       name: 'distant_street_lamp',
       color: 0x2a2d33,
-      emissive: 0xffb354,
+      emissive: 0xffc675,
       emissiveIntensity: 0,
       roughness: 0.30,
     })),
@@ -6172,7 +6188,7 @@ function buildLowPolyTownExpansion(
       name: 'far_unlit_street_lamp',
       color: 0x2a2d33,
       fog: false,
-    }), farCityUniforms, { emissiveColor: 0xffb354, emissivePeak: 2.2 })),
+    }), farCityUniforms, { emissiveColor: 0xffc675, emissivePeak: 3.2 })),
   } : sharedMats;
 
   // Expose to atmosphere.js & anime-style.js so inner-core shadow-receiving proxies & windows stay synced

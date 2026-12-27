@@ -41,8 +41,6 @@ import {
   bool,
   cameraPosition,
   clamp,
-  dFdx,
-  dFdy,
   diffuseColor,
   dot,
   emissive,
@@ -64,7 +62,6 @@ import {
   normalWorldGeometry,
   normalize,
   output,
-  passTexture,
   perspectiveDepthToViewZ,
   positionWorld,
   pow,
@@ -230,17 +227,18 @@ const animePosterizeLightPool = Fn(([localLit]) => {
   return lum.greaterThan(0.0008).select(hue.mul(b1.add(b2).add(b3).add(softCarry)), vec3(0.0));
 });
 
-// Soft Anime Color-Preserving Tonemap: keeps cel color separation without pushing chroma into neon.
+// Crisp Japanese Anime Color-Preserving Tonemap (Kameari reference):
+// Clean cyan-teal shadow coolness -> airy warm-ivory sunlit highlights, zero ACES mud.
 const animeColorTonemapSRGB = Fn(([hdrLinear]) => {
   const x = max(hdrLinear, vec3(0.0));
-  // Barely-cool shadows -> warm-neutral highlights.
-  const splitTone = mix(vec3(0.98, 1.00, 1.025), vec3(1.012, 1.004, 0.988), smoothstep(0.02, 0.24, dot(x, LUMA_VEC)));
+  // Cool cyan-teal shadows -> crisp warm-cream sunlit highlights.
+  const splitTone = mix(vec3(0.94, 1.01, 1.045), vec3(1.024, 1.008, 0.974), smoothstep(0.02, 0.28, dot(x, LUMA_VEC)));
   const xc = x.mul(splitTone);
 
-  // Airy shoulder curve with gentle chroma retention.
-  const mapped = xc.mul(xc.mul(0.26).add(1.0)).div(xc.mul(0.88).add(1.0));
+  // Airy anime shoulder curve preserving clean whites and vivid cyan/yellow/red accents.
+  const mapped = xc.mul(xc.mul(0.28).add(1.0)).div(xc.mul(0.86).add(1.0));
   const lumaMapped = dot(mapped, LUMA_VEC);
-  const graded = clamp(mix(vec3(lumaMapped), mapped, 1.05), vec3(0.0), vec3(1.0));
+  const graded = clamp(mix(vec3(lumaMapped), mapped, 1.08), vec3(0.0), vec3(1.0));
   return sRGBTransferOETF(graded);
 });
 
@@ -291,18 +289,18 @@ function buildAnimeAerialHazeFn(u) {
       const afterglow = clamp(u.uAfterglow, 0.0, 1.0);
       const wet = clamp(u.uWetness, 0.0, 1.0);
 
-      // Crisp foreground & mid-ground (<260 m stays 100% punchy), clear Shinkai cerulean aerial layering across 260 m..5000 m!
-      const span = max(u.uFogFar.mul(0.58).sub(260.0), 320.0);
-      const rawT = clamp(dist.sub(260.0).div(span), 0.0, 0.60);
+      // Crisp foreground & mid-ground (<210 m stays 100% punchy), luminous aqua-cerulean anime aerial layering across 210 m..5000 m!
+      const span = max(u.uFogFar.mul(0.54).sub(210.0), 300.0);
+      const rawT = clamp(dist.sub(210.0).div(span), 0.0, 0.64);
       // Subtle painted anime depth planes in far city sprawl
       const layeredT = mix(rawT, floor(rawT.mul(7.0).add(0.35)).div(7.0), 0.16);
 
       const ray = viewDir.negate();
       const sunD = normalize(u.uSkySunDir);
-      const scatter = pow(max(dot(ray, sunD), 0.0), 3.6).mul(0.48).mul(u.uGlowStrength);
+      const scatter = pow(max(dot(ray, sunD), 0.0), 3.6).mul(0.42).mul(u.uGlowStrength);
 
-      const dayBlue = mix(vec3(0.36, 0.72, 1.00), vec3(0.28, 0.42, 0.64), wet.mul(0.65));
-      const dayHaze = mix(u.uFogColor, dayBlue, float(0.62).mul(float(1.0).sub(nightT)));
+      const dayBlue = mix(vec3(0.38, 0.82, 0.98), vec3(0.26, 0.46, 0.62), wet.mul(0.65));
+      const dayHaze = mix(u.uFogColor, dayBlue, float(0.72).mul(float(1.0).sub(nightT)));
       const duskHaze = mix(
         dayHaze,
         u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)),
@@ -419,11 +417,6 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   const animeOutFn = Fn(() => {
     const rawGeomN = normalize(normalWorldGeometry);
     const geomN = isCutoutFoliage ? rawGeomN : frontFacing.select(rawGeomN, rawGeomN.negate());
-    const wuv = animeWorldUV(positionWorld, geomN);
-    const wuvFw = max(
-      abs(dFdx(wuv.x)).add(abs(dFdy(wuv.x))),
-      abs(dFdx(wuv.y)).add(abs(dFdy(wuv.y))),
-    );
     const toKeyTop = normalize(u.uKeyDir);
     const ndlProbe = dot(geomN, toKeyTop);
     const fwHint = fwidth(ndlProbe);
@@ -518,27 +511,27 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
       const sunPresence = clamp(u.uKeyIntensity.div(3.4), 0.0, 1.08);
       const weatherCalm = float(1.0).sub(rainOvercast.mul(0.24));
 
-      // Cozy anime palette: grey-blue ambient shadows and warm ivory/apricot direct light.
+      // Kameari anime palette: luminous cyan-teal shadows vs crisp sunlit warm-ivory highlights.
       const dayShadowTint = mix(
-        mix(vec3(0.58, 0.66, 0.80), vec3(0.62, 0.55, 0.58), afterglow),
-        vec3(0.42, 0.48, 0.56),
-        rainOvercast.mul(0.52),
+        mix(vec3(0.36, 0.64, 0.84), vec3(0.56, 0.50, 0.68), afterglow),
+        vec3(0.32, 0.48, 0.62),
+        rainOvercast.mul(0.55),
       );
-      const nightShadowTint = vec3(0.13, 0.20, 0.40);
+      const nightShadowTint = vec3(0.11, 0.20, 0.38);
       const shadowTint = mix(dayShadowTint, nightShadowTint, nightT);
 
-      const dayLitTint = mix(vec3(1.10, 1.06, 0.96), vec3(1.22, 0.98, 0.76), afterglow.mul(0.82));
+      const dayLitTint = mix(vec3(1.22, 1.15, 0.96), vec3(1.26, 0.96, 0.74), afterglow.mul(0.82));
       const nightLitTint = vec3(0.22, 0.36, 0.76);
       const litTint = mix(dayLitTint, nightLitTint, nightT);
 
-      const skyBounce = u.uHemiSky.mul(float(0.26).add(hemi.mul(0.42))).mul(weatherCalm)
-        .add(vec3(0.024, 0.056, 0.145).mul(float(1.0).sub(nightT.mul(0.38))));
+      const skyBounce = u.uHemiSky.mul(float(0.24).add(hemi.mul(0.38))).mul(weatherCalm)
+        .add(vec3(0.032, 0.095, 0.165).mul(float(1.0).sub(nightT.mul(0.42))));
 
       const shadowRgb = albedo.mul(
-        shadowTint.mul(float(0.78).add(hemi.mul(0.22))).mul(weatherCalm).add(skyBounce.mul(0.36)),
+        shadowTint.mul(float(0.80).add(hemi.mul(0.20))).mul(weatherCalm).add(skyBounce.mul(0.38)),
       );
       const fullBrightRgb = albedo.mul(
-        litTint.mul(float(0.90).add(sunPresence.mul(0.24)))
+        litTint.mul(float(0.92).add(sunPresence.mul(0.22)))
           .add(keyCol.mul(0.12).mul(sunPresence).mul(float(1.0).sub(nightT.mul(0.65)))),
       );
       // In heavy rain (`sunPresence ~ 0.28`), `brightRgb` calms down toward overcast gouache midtone (zero studio glare!)
@@ -547,20 +540,20 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
         fullBrightRgb,
         clamp(sunPresence.mul(float(1.0).sub(rainOvercast.mul(0.55))).add(nightT.mul(0.35)), 0.18, 1.0),
       );
-      const midRgb = mix(shadowRgb, brightRgb, 0.62);
+      const midRgb = mix(shadowRgb, brightRgb, 0.56);
 
-      // Graphic cel-anime bands: narrow transitions keep the 80s three-tone read without aliasing.
-      const fw = clamp(fwHint.mul(isCel ? 0.38 : 0.46), 0.0025, 0.014);
-      const band1 = smoothstep(float(0.04).sub(fw), float(0.04).add(fw), ndlProbe);
-      const band2 = smoothstep(float(0.24).sub(fw), float(0.24).add(fw), ndlProbe);
+      // Graphic cel-anime bands: crisp separation between cool teal shadow, midtone, and sunlit cream.
+      const fw = clamp(fwHint.mul(isCel ? 0.34 : 0.40), 0.0020, 0.012);
+      const band1 = smoothstep(float(0.06).sub(fw), float(0.06).add(fw), ndlProbe);
+      const band2 = smoothstep(float(0.28).sub(fw), float(0.28).add(fw), ndlProbe);
 
       const geomCelRgb = mix(shadowRgb, midRgb, band1).toVar();
       geomCelRgb.assign(mix(geomCelRgb, brightRgb, band2));
 
-      // Crisp anime cast-shadow terminator (still grazing-guarded to prevent PCF moiré on near-parallel walls)
-      const grazingGuard = smoothstep(0.05, 0.28, ndlProbe);
+      // Razor-clean anime cast-shadow terminator (grazing-guarded to prevent PCF moiré on near-parallel walls)
+      const grazingGuard = smoothstep(0.05, 0.26, ndlProbe);
       const cleanShadowVis = float(1.0).sub(shadowOccProp.mul(grazingGuard));
-      const effCastVis = mix(smoothstep(0.42, 0.56, cleanShadowVis), float(1.0), nightT.mul(0.85));
+      const effCastVis = mix(smoothstep(0.45, 0.55, cleanShadowVis), float(1.0), nightT.mul(0.85));
 
       const surfaceRgb = mix(shadowRgb, geomCelRgb, effCastVis).toVar();
 
@@ -600,10 +593,10 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
       }
 
       // Extract 3D local PointLight pools (STRICTLY gated to dusk/night/rain `uGlowFactor > 0.03` -> 0% daytime bump noise!)
-      const pbrNoEm = max(output.rgb.sub(emissive), vec3(0.0));
       const localGate = smoothstep(0.03, 0.16, u.uGlowFactor).mul(float(1.0).sub(smoothstep(48.0, 80.0, dist)));
       const paintedLocal = vec3(0.0).toVar();
       If(localGate.greaterThan(0.001), () => {
+        const pbrNoEm = max(output.rgb.sub(emissive), vec3(0.0));
         const hemiEst = mix(u.uHemiGround, u.uHemiSky, hemi).mul(u.uHemiIntensity);
         const sunEst = u.uKeyColor.mul(max(ndlProbe, 0.0).mul(cleanShadowVis).mul(u.uKeyIntensity));
         const baseAmbientEst = rawBase.mul(hemiEst.add(sunEst).mul(0.46).add(vec3(0.05)));
@@ -631,6 +624,7 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
           surfaceRgb.assign(surfaceRgb.mul(tarDarken).mul(mix(vec3(1.0), vec3(0.86, 0.93, 1.08), damp.mul(0.65))));
 
           // Carry real Three.js GGX specular streetlamp ribbons from `pbrNoEm` onto damp rough asphalt
+          const pbrNoEm = max(output.rgb.sub(emissive), vec3(0.0));
           const estDiffCap = rawBase.mul(float(0.24).add(u.uHemiIntensity.mul(0.80)));
           const ggxRibbons = max(pbrNoEm.sub(estDiffCap), vec3(0.0)).mul(damp).mul(float(1.0).sub(puddle.mul(0.55)));
           surfaceRgb.addAssign(ggxRibbons.mul(0.95));
@@ -716,21 +710,6 @@ const _quadMesh = new QuadMesh();
 const _drawSize = new Vector2();
 let _savedRendererState;
 
-const HEX_TAPS = (() => {
-  const taps = [];
-  for (let i = 0; i < 6; i++) {
-    const aNear = i * (Math.PI / 3);
-    const aFar = aNear + Math.PI / 6;
-    taps.push({
-      nx: Math.cos(aNear) * 0.97,
-      ny: Math.sin(aNear) * 0.97,
-      fx: Math.cos(aFar) * 2.16,
-      fy: Math.sin(aFar) * 2.16,
-    });
-  }
-  return taps;
-})();
-
 export class AnimePostNode extends TempNode {
   static get type() {
     return 'AnimePostNode';
@@ -761,7 +740,7 @@ export class AnimePostNode extends TempNode {
       return rt;
     };
 
-    // 0. 1x Non-MSAA G-Buffer (<=2600 m with Reversed-Z Float32 depth so Overview towers & city blocks are covered!)
+    // 0. 1x Non-MSAA G-Buffer (<=1400 m with Reversed-Z Float32 depth so Overview towers & city blocks are covered!)
     this._gbufRT = new RenderTarget(1, 1, {
       type: UnsignedByteType,
       minFilter: NearestFilter,
@@ -778,37 +757,16 @@ export class AnimePostNode extends TempNode {
     // 1. Full-res Linear-HDR scene + Hero Cel Grade + SSR + 1px Fine Anime Pen Outlines
     this._hdrSceneRT = makeHdrRT('AnimePost.hdrScene');
 
-    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid (`after-rain` `soften` + `spread`)
-    this._downRTs = [
-      makeHdrRT('AnimePost.bloomDown0'),
-      makeHdrRT('AnimePost.bloomDown1'),
-      makeHdrRT('AnimePost.bloomDown2'),
-      makeHdrRT('AnimePost.bloomDown3'),
-    ];
-    this._upRTs = [
-      makeHdrRT('AnimePost.bloomUp0'),
-      makeHdrRT('AnimePost.bloomUp1'),
-      makeHdrRT('AnimePost.bloomUp2'),
-    ];
-
-    // 3. Final display-referred sRGB output buffer
-    this._finalRT = makeHdrRT('AnimePost.final');
+    // 2. Lean 3-Pass Quarter-Res Separable 5-Tap Bilinear Gaussian Bloom (aligned with street-nsgo)
+    this._bloomExtractRT = makeHdrRT('AnimePost.bloomExtract');
+    this._bloomBlurHRT = makeHdrRT('AnimePost.bloomBlurH');
+    this._bloomBlurVRT = makeHdrRT('AnimePost.bloomBlurV');
 
     this._gbufCamera = new PerspectiveCamera(52, 1, 1.5, ANIME_GBUF_FAR);
     this._heroRootSet = new Set();
 
     this._uTexel = uniform(new Vector2(1 / 1280, 1 / 800));
-    this._uDownTexels = [
-      uniform(new Vector2(1 / 1280, 1 / 800)),
-      uniform(new Vector2(1 / 640, 1 / 400)),
-      uniform(new Vector2(1 / 320, 1 / 200)),
-      uniform(new Vector2(1 / 160, 1 / 100)),
-    ];
-    this._uUpCoarseTexels = [
-      uniform(new Vector2(1 / 80, 1 / 50)),
-      uniform(new Vector2(1 / 160, 1 / 100)),
-      uniform(new Vector2(1 / 320, 1 / 200)),
-    ];
+    this._uBloomTexel = uniform(new Vector2(1 / 320, 1 / 200));
     this._uNear = uniform(1.5);
     this._uFar = uniform(ANIME_GBUF_FAR);
     this._uProjMatrix = uniform(new Matrix4());
@@ -819,9 +777,9 @@ export class AnimePostNode extends TempNode {
     this._gbufTexNode = texture(this._gbufRT.texture).setUpdateMatrix(false);
     this._depthTexNode = texture(this._gbufRT.depthTexture).setUpdateMatrix(false);
     this._hdrSceneTexNode = texture(this._hdrSceneRT.texture).setUpdateMatrix(false);
-    this._downTexNodes = this._downRTs.map((rt) => texture(rt.texture).setUpdateMatrix(false));
-    this._upTexNodes = this._upRTs.map((rt) => texture(rt.texture).setUpdateMatrix(false));
-    this._outputTexNode = passTexture(this, this._finalRT.texture);
+    this._bloomExtractTexNode = texture(this._bloomExtractRT.texture).setUpdateMatrix(false);
+    this._bloomBlurHTexNode = texture(this._bloomBlurHRT.texture).setUpdateMatrix(false);
+    this._bloomBlurVTexNode = texture(this._bloomBlurVRT.texture).setUpdateMatrix(false);
 
     this._opaqueGBufMats = new Map();
     this._cutoutGBufMats = new WeakMap();
@@ -833,18 +791,12 @@ export class AnimePostNode extends TempNode {
     this._hdrSceneMaterial.name = 'AnimePost.hdrSceneMat';
     this._hdrSceneWetMaterial = new NodeMaterial();
     this._hdrSceneWetMaterial.name = 'AnimePost.hdrSceneWetMat';
-    this._downMaterials = this._downRTs.map((_, idx) => {
-      const m = new NodeMaterial();
-      m.name = `AnimePost.downMat${idx}`;
-      return m;
-    });
-    this._upMaterials = this._upRTs.map((_, idx) => {
-      const m = new NodeMaterial();
-      m.name = `AnimePost.upMat${idx}`;
-      return m;
-    });
-    this._standMaterial = new NodeMaterial();
-    this._standMaterial.name = 'AnimePost.standMat';
+    this._bloomExtractMaterial = new NodeMaterial();
+    this._bloomExtractMaterial.name = 'AnimePost.bloomExtractMat';
+    this._bloomBlurHMaterial = new NodeMaterial();
+    this._bloomBlurHMaterial.name = 'AnimePost.bloomBlurHMat';
+    this._bloomBlurVMaterial = new NodeMaterial();
+    this._bloomBlurVMaterial.name = 'AnimePost.bloomBlurVMat';
   }
 
   _getOpaqueGBufMaterial(clsKey, clsValue, side, srcMat = null) {
@@ -1010,22 +962,12 @@ export class AnimePostNode extends TempNode {
     }
     if (this._hdrSceneRT.width !== w || this._hdrSceneRT.height !== h) {
       this._hdrSceneRT.setSize(w, h);
-      this._finalRT.setSize(w, h);
-
-      let mw = w;
-      let mh = h;
-      for (let i = 0; i < this._downRTs.length; i++) {
-        this._uDownTexels[i].value.set(1 / mw, 1 / mh);
-        mw = Math.max(1, Math.ceil(mw / 2));
-        mh = Math.max(1, Math.ceil(mh / 2));
-        this._downRTs[i].setSize(mw, mh);
-      }
-      for (let i = 0; i < this._upRTs.length; i++) {
-        const fineRT = this._downRTs[2 - i];
-        const coarseRT = i === 0 ? this._downRTs[3] : this._upRTs[i - 1];
-        this._upRTs[i].setSize(fineRT.width, fineRT.height);
-        this._uUpCoarseTexels[i].value.set(1 / coarseRT.width, 1 / coarseRT.height);
-      }
+      const bw = Math.max(1, Math.ceil(w / 4));
+      const bh = Math.max(1, Math.ceil(h / 4));
+      this._bloomExtractRT.setSize(bw, bh);
+      this._bloomBlurHRT.setSize(bw, bh);
+      this._bloomBlurVRT.setSize(bw, bh);
+      this._uBloomTexel.value.set(1 / bw, 1 / bh);
     }
     this._uTexel.value.set(1 / w, 1 / h);
   }
@@ -1141,24 +1083,18 @@ export class AnimePostNode extends TempNode {
     renderer.setRenderTarget(this._hdrSceneRT);
     _quadMesh.render(renderer);
 
-    // 2. 4-Octave Progressive Linear-HDR Bloom Pyramid (skipped entirely when Bloom is disabled!)
+    // 2. 3-Pass Quarter-Res Separable Gaussian Bloom (skipped entirely when Bloom is disabled!)
     if (this.u.uHalationEnabled.value > 0.001) {
-      for (let i = 0; i < this._downRTs.length; i++) {
-        _quadMesh.material = this._downMaterials[i];
-        renderer.setRenderTarget(this._downRTs[i]);
-        _quadMesh.render(renderer);
-      }
-      for (let i = 0; i < this._upRTs.length; i++) {
-        _quadMesh.material = this._upMaterials[i];
-        renderer.setRenderTarget(this._upRTs[i]);
-        _quadMesh.render(renderer);
-      }
+      _quadMesh.material = this._bloomExtractMaterial;
+      renderer.setRenderTarget(this._bloomExtractRT);
+      _quadMesh.render(renderer);
+      _quadMesh.material = this._bloomBlurHMaterial;
+      renderer.setRenderTarget(this._bloomBlurHRT);
+      _quadMesh.render(renderer);
+      _quadMesh.material = this._bloomBlurVMaterial;
+      renderer.setRenderTarget(this._bloomBlurVRT);
+      _quadMesh.render(renderer);
     }
-
-    // 3. Final Linear-HDR Bloom Composite + Anime Color-Preserving Shoulder Curve Pass (full-res)
-    _quadMesh.material = this._standMaterial;
-    renderer.setRenderTarget(this._finalRT);
-    _quadMesh.render(renderer);
 
     renderer.autoClear = prevAutoClear;
     RendererUtils.restoreRendererAndSceneState(renderer, scene, _savedRendererState);
@@ -1231,25 +1167,25 @@ export class AnimePostNode extends TempNode {
         const linPeak = max(rawLin.r, max(rawLin.g, rawLin.b));
         const roomGlowKeep = smoothstep(u.uRoomGlowLo, u.uRoomGlowHi, linPeak).mul(mix(0.62, 0.98, nightT));
 
-        const gouacheLin = animePosterPigment(rawLin, float(1.44));
-        const celStep = smoothstep(0.02, 0.055, ndlHero);
+        const gouacheLin = animePosterPigment(rawLin, float(1.32));
+        const celStep = smoothstep(0.03, 0.075, ndlHero);
         const heroShdTint = mix(
-          mix(vec3(0.68, 0.84, 1.28), vec3(0.72, 0.64, 1.24), afterglow),
-          vec3(0.56, 0.74, 1.30),
+          mix(vec3(0.50, 0.82, 1.08), vec3(0.68, 0.60, 1.12), afterglow),
+          vec3(0.46, 0.72, 1.18),
           nightT,
         );
-        const heroLitTint = mix(vec3(1.24, 1.16, 1.01), vec3(1.32, 0.96, 0.76), afterglow);
-        const shdCol = gouacheLin.mul(heroShdTint).add(vec3(0.014, 0.026, 0.064).mul(float(1.0).sub(linLuma)));
+        const heroLitTint = mix(vec3(1.26, 1.18, 0.98), vec3(1.32, 0.96, 0.76), afterglow);
+        const shdCol = gouacheLin.mul(heroShdTint).add(vec3(0.018, 0.052, 0.088).mul(float(1.0).sub(linLuma)));
         const litCol = gouacheLin.mul(heroLitTint);
         const celHero = mix(shdCol, litCol, celStep).toVar();
 
-        // Apply matching airy cerulean aerial perspective to distant hero towers (`240 m..2600 m`)
+        // Apply matching luminous aqua-cerulean aerial perspective to distant hero towers (`200 m..2600 m`)
         If(u.uFogEnabled.greaterThan(0.5), () => {
-          const span = max(u.uFogFar.mul(0.58).sub(240.0), 320.0);
-          const hazeT = clamp(distM.sub(240.0).div(span), 0.0, 0.44);
-          const dayBlue = mix(vec3(0.36, 0.72, 1.00), vec3(0.28, 0.42, 0.64), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
+          const span = max(u.uFogFar.mul(0.54).sub(200.0), 300.0);
+          const hazeT = clamp(distM.sub(200.0).div(span), 0.0, 0.50);
+          const dayBlue = mix(vec3(0.38, 0.82, 0.98), vec3(0.26, 0.46, 0.62), clamp(u.uWetness, 0.0, 1.0).mul(0.65));
           const heroHaze = mix(
-            mix(mix(u.uFogColor, dayBlue, 0.62), u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)), clamp(afterglow.mul(0.64), 0.0, 0.68)),
+            mix(mix(u.uFogColor, dayBlue, 0.72), u.uRoseColor.mul(0.76).add(vec3(0.10, 0.08, 0.26)), clamp(afterglow.mul(0.64), 0.0, 0.68)),
             vec3(0.022, 0.045, 0.140).add(u.uFogColor.mul(0.32)),
             nightT.mul(0.80),
           );
@@ -1400,8 +1336,8 @@ export class AnimePostNode extends TempNode {
       const isLum = cls0.greaterThanEqual(0.88);
 
       // 3. Concave Contact AO + True 1-Pixel Ultra-Fine Anime Pen Outlines (Active up to the G-Buffer range)
-      // Sample the neighbourhood only for pixels that can actually receive these effects.
-      If(distM.lessThan(ANIME_GBUF_FAR), () => {
+      // Skip sky/background pixels immediately so they never pay 8 neighbor texture fetches.
+      If(isBgDepth(dc).not().and(distM.lessThan(ANIME_GBUF_FAR)), () => {
         const gn = this._gbufTexNode.sample(uvN);
         const gs = this._gbufTexNode.sample(uvS);
         const gw = this._gbufTexNode.sample(uvW);
@@ -1440,12 +1376,13 @@ export class AnimePostNode extends TempNode {
             .add(evalConcaveTap(uvAoS, dAoS))
             .add(evalConcaveTap(uvAoW, dAoW))
             .add(evalConcaveTap(uvAoE, dAoE));
-          const aoFactor = clamp(occSum.mul(0.24), 0.0, 0.34).mul(contactFade).mul(float(1.0).sub(puddleReflMask));
-          outLin.mulAssign(mix(vec3(1.0), vec3(0.66, 0.72, 0.86), aoFactor));
+          const aoFactor = clamp(occSum.mul(0.26), 0.0, 0.36).mul(contactFade).mul(float(1.0).sub(puddleReflMask));
+          outLin.mulAssign(mix(vec3(1.0), vec3(0.56, 0.78, 0.90), aoFactor));
         });
 
-        // 3b. Bold Retro-Anime Ink: one-pixel ownership with darker, wider-feeling silhouettes and creases.
-        //     Foreground-owned depth silhouettes stay crisp; normal/class borders explain facade structure.
+        // 3b. Kameari Architectural Fine Ink: razor-clean 1px petrol/prussian teal-blue structural lines.
+        //     Foreground-owned depth silhouettes + crisp [E, S] architectural corner creases that cleanly
+        //     dissolve into cyan aerial haze on distant towers so fine louvers never turn into grey hash.
         const zn = invViewZ(dn);
         const zs = invViewZ(ds);
         const zw = invViewZ(dw);
@@ -1457,12 +1394,15 @@ export class AnimePostNode extends TempNode {
         const relLap = max(fgLapH, fgLapV).div(max(zc, 1e-5));
         const relSpan = max(zc.sub(zMin), 0.0).div(max(zc, 1e-5));
 
-        const silhouette = smoothstep(0.035, 0.120, relLap).mul(smoothstep(0.045, 0.160, relSpan));
+        const silhouette = smoothstep(0.038, 0.125, relLap).mul(smoothstep(0.050, 0.165, relSpan));
         const bigSil = smoothstep(0.12, 0.36, relSpan);
 
         const crease = float(0.0).toVar();
         const clsBorder = float(0.0).toVar();
-        const creaseDistFade = float(1.0).sub(smoothstep(160.0, 680.0, distM));
+        // Hero skyscrapers fade internal normal creases earlier (95..320 m) to prevent dark louver hash
+        const creaseFadeEnd = isHeroPixel.select(float(320.0), float(460.0));
+        const creaseFadeStart = isHeroPixel.select(float(95.0), float(135.0));
+        const creaseDistFade = float(1.0).sub(smoothstep(creaseFadeStart, creaseFadeEnd, distM));
         If(creaseDistFade.greaterThan(0.001).and(cls0.greaterThan(0.05)), () => {
           const nc = normalize(gc.rgb.mul(2.0).sub(1.0));
           const nDiff = float(0.0).toVar();
@@ -1476,41 +1416,43 @@ export class AnimePostNode extends TempNode {
             cDiff.assign(max(cDiff, abs(gs.a.sub(cls0))));
           });
 
-          crease.assign(smoothstep(0.20, 0.48, nDiff).mul(0.58).mul(creaseDistFade));
-          clsBorder.assign(smoothstep(0.07, 0.14, cDiff).mul(0.46).mul(creaseDistFade));
+          // Crisp architectural hard corners (~60..90 deg) with restrained opacity
+          crease.assign(smoothstep(0.16, 0.38, nDiff).mul(0.56).mul(creaseDistFade));
+          clsBorder.assign(smoothstep(0.07, 0.14, cDiff).mul(0.42).mul(creaseDistFade));
         });
 
         const edgeCel = cls0.greaterThanEqual(0.62).and(cls0.lessThan(0.88));
         const isFoliageOrGround = cls0.greaterThan(0.05).and(cls0.lessThan(0.36));
 
-        const edge = max(silhouette.mul(float(0.92).add(bigSil.mul(0.28))), max(crease, clsBorder)).toVar();
+        const edge = max(silhouette.mul(float(0.86).add(bigSil.mul(0.24))), max(crease, clsBorder)).toVar();
         If(isFoliageOrGround, () => {
-          edge.assign(max(silhouette.mul(0.56), edge.mul(0.40)));
+          edge.assign(max(silhouette.mul(0.46), edge.mul(0.32)));
         });
         edge.assign(
           edgeCel.select(
-            clamp(edge.mul(0.88), 0.0, 1.0),
-            clamp(edge.mul(mix(0.62, 0.82, bigSil)), 0.0, 1.0),
+            clamp(edge.mul(0.82), 0.0, 1.0),
+            clamp(edge.mul(mix(0.56, 0.76, bigSil)), 0.0, 1.0),
           ),
         );
 
-        // Keep the darker ink crisp across Street & Overview, softly dissolving in far air.
+        // Crisp near/mid architectural lines that dissolve cleanly into bright cyan air in the distance.
         const farFade = float(1.0)
-          .sub(smoothstep(240.0, 1300.0, distM).mul(0.70))
-          .mul(float(1.0).sub(smoothstep(1500.0, 2350.0, distM)));
+          .sub(smoothstep(180.0, 820.0, distM).mul(0.76))
+          .mul(float(1.0).sub(smoothstep(950.0, 1380.0, distM)));
         const linPeak = max(outLin.r, max(outLin.g, outLin.b));
         const lumSuppress = float(1.0)
           .sub(smoothstep(0.92, 1.70, linPeak))
           .mul(isLum.select(float(0.04), float(1.0)));
         const puddleSuppress = float(1.0).sub(puddleReflMask.mul(0.88));
-        const maxEdge = edgeCel.select(float(0.72), float(0.68));
+        const maxEdge = edgeCel.select(float(0.66), float(0.60));
         edge.assign(clamp(edge.mul(farFade).mul(lumSuppress).mul(puddleSuppress), 0.0, maxEdge));
 
-        const baseInkLin = mix(vec3(0.028, 0.030, 0.058), vec3(0.010, 0.014, 0.032), nightT);
-        const localTintedInk = min(outLin, vec3(0.95)).mul(vec3(0.18, 0.20, 0.32));
-        const inkLin = mix(baseInkLin, localTintedInk, edgeCel.select(float(0.26), float(0.42))).toVar();
-        const hazeBlend = smoothstep(200.0, 1400.0, distM).mul(0.72);
-        inkLin.assign(mix(inkLin, vec3(0.10, 0.22, 0.46).add(u.uFogColor.mul(0.26)), hazeBlend));
+        // Deep prussian/petrol teal-blue architectural ink (never neutral black!)
+        const baseInkLin = mix(vec3(0.022, 0.068, 0.115), vec3(0.008, 0.018, 0.038), nightT);
+        const localTintedInk = min(outLin, vec3(0.95)).mul(vec3(0.14, 0.28, 0.38));
+        const inkLin = mix(baseInkLin, localTintedInk, edgeCel.select(float(0.30), float(0.46))).toVar();
+        const hazeBlend = smoothstep(160.0, 900.0, distM).mul(0.78);
+        inkLin.assign(mix(inkLin, vec3(0.12, 0.36, 0.56).add(u.uFogColor.mul(0.28)), hazeBlend));
 
         outLin.assign(mix(outLin, inkLin, edge));
         });
@@ -1520,59 +1462,42 @@ export class AnimePostNode extends TempNode {
       return vec4(outLin, lumTag);
     });
 
-    const makeDownsampleFn = (srcTexNode, srcTexelUniform, isFirst) => Fn(() => {
-      const t = srcTexelUniform;
+    const bloomExtractFn = Fn(() => {
+      const t = uTexel;
       const uvMin = t.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
       const st = clamp(uv(), uvMin, uvMax);
 
-      const sCenter = srcTexNode.sample(st);
-      const acc = sCenter.rgb.mul(4.0).toVar();
-      const lumAcc = sCenter.a.mul(4.0).toVar();
+      const s0 = this._hdrSceneTexNode.sample(clamp(st.add(vec2(t.x.negate(), t.y.negate())), uvMin, uvMax));
+      const s1 = this._hdrSceneTexNode.sample(clamp(st.add(vec2(t.x, t.y.negate())), uvMin, uvMax));
+      const s2 = this._hdrSceneTexNode.sample(clamp(st.add(vec2(t.x.negate(), t.y)), uvMin, uvMax));
+      const s3 = this._hdrSceneTexNode.sample(clamp(st.add(vec2(t.x, t.y)), uvMin, uvMax));
 
-      for (let i = 0; i < HEX_TAPS.length; i++) {
-        const tap = HEX_TAPS[i];
-        const sNear = srcTexNode.sample(clamp(st.add(t.mul(vec2(tap.nx, tap.ny))), uvMin, uvMax));
-        const sFar = srcTexNode.sample(clamp(st.add(t.mul(vec2(tap.fx, tap.fy))), uvMin, uvMax));
-        acc.addAssign(sNear.rgb.mul(2.0).add(sFar.rgb));
-        lumAcc.addAssign(sNear.a.mul(2.0).add(sFar.a));
-      }
-
-      const avg = acc.div(22.0).toVar();
-      const avgLumTag = lumAcc.div(22.0);
-
-      if (isFirst) {
-        const bright = max(avg.r, max(avg.g, avg.b));
-        const thresholdKnee = mix(float(0.96), float(0.70), avgLumTag);
-        const softExtract = smoothstep(thresholdKnee, thresholdKnee.add(1.35), bright).div(float(1.0).add(bright.mul(0.035)));
-        avg.assign(min(avg, vec3(12.0)).mul(softExtract));
-      }
-
-      return vec4(avg, avgLumTag);
+      const avg = s0.rgb.add(s1.rgb).add(s2.rgb).add(s3.rgb).mul(0.25);
+      const avgLumTag = s0.a.add(s1.a).add(s2.a).add(s3.a).mul(0.25);
+      const bright = max(avg.r, max(avg.g, avg.b));
+      const thresholdKnee = mix(float(0.96), float(0.70), avgLumTag);
+      const softExtract = smoothstep(thresholdKnee, thresholdKnee.add(1.35), bright).div(float(1.0).add(bright.mul(0.035)));
+      return vec4(min(avg, vec3(12.0)).mul(softExtract), avgLumTag);
     });
 
-    const makeUpsampleFn = (fineTexNode, coarseTexNode, coarseTexelUniform, fineWeight, coarseWeight, warmShift) => Fn(() => {
-      const t = coarseTexelUniform.mul(0.69);
-      const uvMin = coarseTexelUniform.mul(0.5);
+    const makeSeparableBlurFn = (srcTexNode, axisVec, tintVec = null) => Fn(() => {
+      const bt = this._uBloomTexel;
+      const uvMin = bt.mul(0.5);
       const uvMax = vec2(1.0).sub(uvMin);
       const st = clamp(uv(), uvMin, uvMax);
+      const step1 = axisVec.mul(bt).mul(1.38461538);
+      const step2 = axisVec.mul(bt).mul(3.23076923);
 
-      const wide = coarseTexNode.sample(st).rgb.mul(4.0).toVar();
-      wide.addAssign(coarseTexNode.sample(clamp(st.add(t), uvMin, uvMax)).rgb);
-      wide.addAssign(coarseTexNode.sample(clamp(st.sub(t), uvMin, uvMax)).rgb);
-      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x.negate(), t.y)), uvMin, uvMax)).rgb);
-      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x, t.y.negate())), uvMin, uvMax)).rgb);
-      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(t.x, 0.0)), uvMin, uvMax)).rgb.mul(2.0));
-      wide.addAssign(coarseTexNode.sample(clamp(st.sub(vec2(t.x, 0.0)), uvMin, uvMax)).rgb.mul(2.0));
-      wide.addAssign(coarseTexNode.sample(clamp(st.add(vec2(0.0, t.y)), uvMin, uvMax)).rgb.mul(2.0));
-      wide.addAssign(coarseTexNode.sample(clamp(st.sub(vec2(0.0, t.y)), uvMin, uvMax)).rgb.mul(2.0));
-
-      const fine = fineTexNode.sample(st);
-      const wideTinted = wide.div(16.0).mul(warmShift);
-      return vec4(fine.rgb.mul(fineWeight).add(wideTinted.mul(coarseWeight)), fine.a);
+      const c = srcTexNode.sample(st).rgb.mul(0.22702703)
+        .add(srcTexNode.sample(clamp(st.add(step1), uvMin, uvMax)).rgb.mul(0.31621622))
+        .add(srcTexNode.sample(clamp(st.sub(step1), uvMin, uvMax)).rgb.mul(0.31621622))
+        .add(srcTexNode.sample(clamp(st.add(step2), uvMin, uvMax)).rgb.mul(0.07027027))
+        .add(srcTexNode.sample(clamp(st.sub(step2), uvMin, uvMax)).rgb.mul(0.07027027));
+      return vec4(tintVec ? c.mul(tintVec) : c, 1.0);
     });
 
-    // Final Pass: Linear-HDR 4-Octave Bloom Composite + Vibrant Anime Color-Preserving Tonemap
+    // Final Pass: Direct Swapchain Bloom Composite + Vibrant Anime Color-Preserving Tonemap
     const standPassFn = Fn(() => {
       const texel = uTexel;
       const uvMin = texel.mul(0.5);
@@ -1592,22 +1517,21 @@ export class AnimePostNode extends TempNode {
         mix(c0.b, cb, 0.36),
       ).toVar();
 
-      // Add 4-octave linear-HDR lens bloom + subtle warm amber film halation
+      // Add subtle quarter-res separable linear-HDR lens bloom (restrained in daytime so sunlit cel planes stay razor-crisp)
       If(u.uHalationEnabled.greaterThan(0.001), () => {
-        const glowTight = this._downTexNodes[0].sample(uvC).rgb;
-        const glowMulti = this._upTexNodes[2].sample(uvC).rgb;
-        const bloomLin = glowTight.mul(0.040).add(glowMulti.mul(0.44)).mul(u.uHalationEnabled);
-        hdrCol.addAssign(bloomLin);
+        const glowBlur = this._bloomBlurVTexNode.sample(uvC).rgb;
+        const bloomScale = mix(float(0.52), float(1.0), clamp(u.uGlowFactor.add(u.uNightT), 0.0, 1.0));
+        hdrCol.addAssign(glowBlur.mul(0.38).mul(bloomScale).mul(u.uHalationEnabled));
       });
 
-      const vignette = float(1.0).sub(r2.mul(0.035));
-      const exposedLin = hdrCol.mul(u.uExposure.mul(1.12)).mul(vignette);
+      const vignette = float(1.0).sub(r2.mul(0.025));
+      const exposedLin = hdrCol.mul(u.uExposure.mul(1.18)).mul(vignette);
 
-      // Vibrant Anime Color-Preserving Tonemap (luminous cerulean blues, clean whites, lush greens, zero ACES mud!)
+      // Crisp Anime Color-Preserving Tonemap (luminous cyan-teal shadows, clean sunlit whites, vivid accents!)
       const printSrgb = animeColorTonemapSRGB(exposedLin).toVar();
 
-      // Delicate Fujicolor cobalt shadow cushion
-      const lift = mix(vec3(0.005, 0.009, 0.022), vec3(0.008, 0.012, 0.030), clamp(u.uNightT, 0.0, 1.0));
+      // Clean cyan-teal shadow cushion (never muddy purple-grey)
+      const lift = mix(vec3(0.004, 0.014, 0.024), vec3(0.006, 0.014, 0.028), clamp(u.uNightT, 0.0, 1.0));
       printSrgb.addAssign(lift.mul(float(1.0).sub(printSrgb)));
       printSrgb.assign(clamp(printSrgb, vec3(0.0), vec3(1.0)));
 
@@ -1621,47 +1545,36 @@ export class AnimePostNode extends TempNode {
     this._hdrSceneWetMaterial.fragmentNode = buildHdrScenePassFn(true)().context(sharedCtx);
     this._hdrSceneWetMaterial.needsUpdate = true;
 
-    for (let i = 0; i < this._downMaterials.length; i++) {
-      const srcNode = i === 0 ? this._hdrSceneTexNode : this._downTexNodes[i - 1];
-      this._downMaterials[i].fragmentNode = makeDownsampleFn(srcNode, this._uDownTexels[i], i === 0)().context(sharedCtx);
-      this._downMaterials[i].needsUpdate = true;
-    }
+    this._bloomExtractMaterial.fragmentNode = bloomExtractFn().context(sharedCtx);
+    this._bloomExtractMaterial.needsUpdate = true;
 
-    const upConfigs = [
-      { fineIdx: 2, coarseNode: this._downTexNodes[3], fineW: 0.24, coarseW: 0.34, tint: vec3(1.06, 0.94, 0.88) },
-      { fineIdx: 1, coarseNode: this._upTexNodes[0], fineW: 0.22, coarseW: 0.88, tint: vec3(1.04, 0.97, 0.92) },
-      { fineIdx: 0, coarseNode: this._upTexNodes[1], fineW: 0.16, coarseW: 0.90, tint: vec3(1.02, 0.99, 0.96) },
-    ];
-    for (let i = 0; i < this._upMaterials.length; i++) {
-      const cfg = upConfigs[i];
-      this._upMaterials[i].fragmentNode = makeUpsampleFn(
-        this._downTexNodes[cfg.fineIdx],
-        cfg.coarseNode,
-        this._uUpCoarseTexels[i],
-        cfg.fineW,
-        cfg.coarseW,
-        cfg.tint,
-      )().context(sharedCtx);
-      this._upMaterials[i].needsUpdate = true;
-    }
+    this._bloomBlurHMaterial.fragmentNode = makeSeparableBlurFn(
+      this._bloomExtractTexNode,
+      vec2(1.0, 0.0),
+    )().context(sharedCtx);
+    this._bloomBlurHMaterial.needsUpdate = true;
 
-    this._standMaterial.fragmentNode = standPassFn().context(sharedCtx);
-    this._standMaterial.needsUpdate = true;
+    this._bloomBlurVMaterial.fragmentNode = makeSeparableBlurFn(
+      this._bloomBlurHTexNode,
+      vec2(0.0, 1.0),
+      vec3(1.03, 0.99, 0.95),
+    )().context(sharedCtx);
+    this._bloomBlurVMaterial.needsUpdate = true;
 
-    return this._outputTexNode;
+    return standPassFn();
   }
 
   dispose() {
     this._gbufRT.dispose();
     this._hdrSceneRT.dispose();
-    for (const rt of this._downRTs) rt.dispose();
-    for (const rt of this._upRTs) rt.dispose();
-    this._finalRT.dispose();
+    this._bloomExtractRT.dispose();
+    this._bloomBlurHRT.dispose();
+    this._bloomBlurVRT.dispose();
     this._hdrSceneMaterial.dispose();
     this._hdrSceneWetMaterial.dispose();
-    for (const m of this._downMaterials) m.dispose();
-    for (const m of this._upMaterials) m.dispose();
-    this._standMaterial.dispose();
+    this._bloomExtractMaterial.dispose();
+    this._bloomBlurHMaterial.dispose();
+    this._bloomBlurVMaterial.dispose();
     for (const m of this._opaqueGBufMats.values()) m.dispose();
     this._opaqueGBufMats.clear();
   }

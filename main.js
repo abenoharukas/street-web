@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { pass, renderOutput } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -287,7 +288,7 @@ await nextPaint();
 
 const BASE_PIXEL_RATIO = urlParams.get('lq') === '1'
   ? 1.0
-  : Math.min(window.devicePixelRatio || 1, 1.25);
+  : Math.min(window.devicePixelRatio || 1, 2);
 let activePixelRatio = BASE_PIXEL_RATIO;
 renderer.setPixelRatio(activePixelRatio);
 
@@ -307,14 +308,30 @@ const postProcessing = new THREE.PostProcessing(renderer);
 postProcessing.outputColorTransform = false;
 const scenePass = pass(scene, camera, { samples: wantMsaa4 ? 4 : 0 });
 const scenePassColor = scenePass.getTextureNode('output');
-const bloomPass = bloom(scenePassColor, 0.12, 0.32, 1.18);
-bloomPass.smoothWidth.value = 0.24;
-const realisticOutputNode = renderOutput(
-  scenePassColor.add(bloomPass),
-  THREE.ACESFilmicToneMapping,
-  THREE.SRGBColorSpace,
-);
-postProcessing.outputNode = realisticOutputNode;
+let bloomPass = null;
+let realisticOutputNode = null;
+let animeOutputNode = null;
+function getRealisticOutputNode() {
+  if (!realisticOutputNode) {
+    bloomPass = bloom(scenePassColor, 0.12, 0.32, 1.18);
+    bloomPass.smoothWidth.value = 0.24;
+    const tonemapped = renderOutput(
+      scenePassColor.add(bloomPass),
+      THREE.ACESFilmicToneMapping,
+      THREE.SRGBColorSpace,
+    );
+    realisticOutputNode = wantMsaa4 ? tonemapped : fxaa(tonemapped);
+  }
+  return realisticOutputNode;
+}
+function getAnimeOutputNode() {
+  if (!animeOutputNode) {
+    // Post-tonemap FXAA smooths both geometry silhouettes and 1px screen-space ink outlines
+    // without the bandwidth cost of 4x HDR MSAA.
+    animeOutputNode = fxaa(animeStyle.postNode);
+  }
+  return animeOutputNode;
+}
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -535,6 +552,7 @@ const animeStyle = createAnimeStyleSystem({
 });
 
 function updateBloomStrength() {
+  if (!bloomPass) return;
   if (!bloomEnabled) {
     bloomPass.strength.value = 0.0;
     return;
@@ -1354,7 +1372,7 @@ function syncEnvUI() {
 
 function setAnimeMode(next, { announce = false } = {}) {
   const active = animeStyle.setEnabled(next);
-  postProcessing.outputNode = active ? animeStyle.postNode : realisticOutputNode;
+  postProcessing.outputNode = active ? getAnimeOutputNode() : getRealisticOutputNode();
   postProcessing.needsUpdate = true;
   if (toggleAnimeEl) toggleAnimeEl.checked = active;
   markDirty(3);
@@ -1800,6 +1818,8 @@ let _lastCamFov = NaN;
 let _lastCamAspect = NaN;
 let _lastAtmosSig = '';
 let _lastSceneVersion = '';
+let _lastHudWalkActive = null;
+let _lastHudFlying = null;
 
 function markDirty(frames = 2) {
   dirtyFrames = Math.max(dirtyFrames, frames);
@@ -1930,7 +1950,11 @@ function animateFrame(now) {
     scene.fog.near = 1e8;
     scene.fog.far = 1e9;
   }
-  updateCameraHud();
+  if (camMoved || walk.active !== _lastHudWalkActive || walk.flying !== _lastHudFlying) {
+    updateCameraHud();
+    _lastHudWalkActive = walk.active;
+    _lastHudFlying = walk.flying;
+  }
   if (Math.abs(BASE_PIXEL_RATIO - activePixelRatio) > 0.01) {
     activePixelRatio = BASE_PIXEL_RATIO;
     renderer.setPixelRatio(activePixelRatio);

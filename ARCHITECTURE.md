@@ -49,3 +49,25 @@ To bridge the gap between the current stylized real-time preview and cinematic 3
    - Extend `render_cycles.py` / `render_threert.py` to support deterministic frame-range camera/traffic/train/rain animation exports for seamless 4K loops.
 2. **Anti-Flicker & Denoising Tuning**
    - Stabilize multi-light sampling (light tree / clamping balance + OpenImageDenoise temporal/frame stability) to avoid specular/emissive fireflies and light-clamping flicker in night rain shots.
+
+---
+
+## 3. Tree Rendering & Visual References
+
+### A. Procedural Street Trees (`share/japanese-buildings.js`)
+- `buildBotanicalCrownGeometry` builds foliage from overlapping sculpted lobes instead of intersecting cutout cards: broadleaf crowns place 7–12 golden-angle shell tufts around a central mass, with 16 / 36 two-triangle folded leaf diamonds breaking up the silhouette.
+- Macro-crown normals are lifted upward and blended with perturbed lobe normals so adjacent tufts catch separate cel highlights. Exported prototypes (`PROTO_LEAF_CROWN_RICH/LITE`, `PROTO_PINE_*`, `PROTO_SHRUB_ROSETTE`, `PROTO_HEDGE_FRINGE`) are reused for avenue trees, shrubs, and hedges.
+
+### B. Camera-Facing Volumetric Tuft Billboards (`share/tree-crowns.js`)
+Runtime replacement of the highrise GLB crowns (`replaceHighriseTreeCrowns`, called from `main.js`), using our own **Normal-Transferred Volumetric Tuft-Billboard** implementation. This was derived locally in `forest-scene` (`src/trees.js`, commit `d7e655d`) from Galad's visual demo — the X post itself does **not** publish the implementation:
+- Trunk clustering identifies each tree and removes its triangles from the original `Tree_Canopy` mesh (non-tree foliage is preserved as `Tree_Canopy_Shrubs`); branch-connected sub-crowns are fitted to the original bounds and reattached to the source trunk via `Tree_Branches_Anime` (`CatmullRomCurve3` + parallel-transport tubes).
+- Each leaf-cluster card stores a 3D anchor plus `aSprayOffset = (x, y, roll)`. The TSL `positionNode` (`getLeafClusterAssets`) expands each card along camera right/up from `cameraWorldMatrix`, so every tuft stays full from **every viewing angle** with no edge-on thinning.
+- A 512×512 procedural gouache leaf-cluster texture (`Tree_Leaf_Cluster_Gouache` / `_Alpha`, four paint-dab layers, RGB dilation to prevent mipmap halos) supplies alpha-cutout detail; `Tree_Foliage_Anime` uses `alphaTest 0.40`, `maskNode`, `normalViewGeometry`, vertex colors, and `animeCutoutFoliage: true` so `anime-style.js` shades the crown through its gouache foliage cel and G-Buffer path rather than as flat 2D stickers.
+
+### C. External References
+| Reference | Link | Used for |
+|---|---|---|
+| Galad (`@im_galad`) — Procedural NPR Stylized Trees | <https://x.com/im_galad/status/2134783538012578254> | **Visual/effect reference only** (Godot demo video; no implementation write-up). Follow-up "works at most viewing angles": <https://x.com/im_galad/status/2134788249294192920>. Our camera-facing billboards + transferred macro-normals were implemented locally in `forest-scene` (`src/trees.js`, `ARCH.md:49`, `README.md:5`, commit `d7e655d`) and ported to `share/tree-crowns.js`. Saved thumbnails: `forest-scene/references/im_galad/`. |
+| Protopop Games — *Cozy Country* | <https://x.com/protopop/status/2065613107729145977> | Forest valley / stream mood reference for `forest-scene`. |
+| Omorphia (`@Omorphia1`) | <https://x.com/Omorphia1> | Anime/cel visual language and `refs/11-tree-reference.jpg` tree target (see `refs/refs.md`). |
+| euforico — Tokyo Subway Simulator | <https://x.com/Nameiseuforico/status/2131607966805823801> | 5500 series metro car geometry (see [Rolling Stock](#rolling-stock-elevated-line)). |

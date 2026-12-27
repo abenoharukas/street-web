@@ -3,3 +3,4 @@ dist/
 .DS_Store
 streets/native/out/
 __pycache__/
+splats/

@@ -23,6 +23,7 @@ const EXACT_DEPTH_LAYERS = new Map([
 
   // Decomposed granite / gravel & base concrete slabs
   ['park_gravel_ground', -2],
+  ['park_sand', -1],
   ['roof_concrete', -2],
   ['charcoal_granite', -2],
   ['concrete', -1],
@@ -73,7 +74,9 @@ const PREFIX_DEPTH_LAYERS = [
  */
 export function resolveMaterialDepthLayer(materialName) {
   if (!materialName) return 0;
-  const nl = String(materialName).toLowerCase();
+  let nl = String(materialName).toLowerCase();
+  const hashIdx = nl.indexOf('#');
+  if (hashIdx > 0) nl = nl.slice(0, hashIdx);
   const exact = EXACT_DEPTH_LAYERS.get(nl);
   if (exact !== undefined) return exact;
 
