@@ -4836,6 +4836,7 @@ export function buildStreet(scene, {
   deferSecondary = false,
   applyInteriorMapping = null,
   applyFarFacadeShader = null,
+  applyFarVertexColorShader = null,
   applyFarUnlitFacadeShader = null,
   applyFarUnlitSurfaceShader = null,
   farCityUniforms = null,
@@ -5895,6 +5896,7 @@ export function buildStreet(scene, {
   const rndSprawl = mulberry32((activeSpec.seed ^ 0x27d4eb2f) >>> 0);
   const farShaderOpts = {
     applyFarFacadeShader,
+    applyFarVertexColorShader,
     applyFarUnlitFacadeShader,
     applyFarUnlitSurfaceShader,
     farCityUniforms,
@@ -6011,6 +6013,9 @@ function buildLowPolyTownExpansion(
   const applyFarFacadeShader = typeof farShaderArg === 'function'
     ? farShaderArg
     : (farShaderArg?.applyFarFacadeShader ?? null);
+  const applyFarVertexColorShader = typeof farShaderArg === 'object' && farShaderArg
+    ? (farShaderArg.applyFarVertexColorShader ?? null)
+    : null;
   const applyFarUnlitFacadeShader = typeof farShaderArg === 'object' && farShaderArg
     ? (farShaderArg.applyFarUnlitFacadeShader ?? null)
     : null;
@@ -6155,6 +6160,9 @@ function buildLowPolyTownExpansion(
   applyDepthLayer(sharedMats.roof);
   if (useShaderFacade) {
     applyFarFacadeShader(sharedMats.body);
+  }
+  if (typeof applyFarVertexColorShader === 'function') {
+    applyFarVertexColorShader(sharedMats.roof);
   }
 
   // Outer-sprawl (`> 600 m`, `!receiveShadow`) unlit analytical `MeshBasicMaterial` tier:

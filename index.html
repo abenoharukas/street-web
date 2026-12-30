@@ -36,6 +36,16 @@
           </div>
           <div class="view-switch walk-switch">
             <button id="walk-toggle" title="First-person walk (F)">Walk <span>F</span></button>
+            <button id="photo-toggle" type="button" aria-pressed="false" title="Photo mode · Hide all UI (V)">
+              <span class="photo-label">
+                <svg class="btn-icon" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 5.2h2.2l1.1-1.7h5.4l1.1 1.7H14a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V6.2a1 1 0 0 1 1-1Z" />
+                  <circle cx="8" cy="9.2" r="2.3" />
+                </svg>
+                Photo
+              </span>
+              <span>V</span>
+            </button>
           </div>
         </div>
       </header>
@@ -117,6 +127,14 @@
           <label class="toggle-row">
             <span>Cel-Anime / 赛璐璐风格</span>
             <input id="toggle-anime" class="toggle-input" type="checkbox" checked />
+            <span class="toggle-pill"></span>
+          </label>
+          <label class="toggle-row" title="Three.js r188 GPU-driven 64-tri Meshlet DAG LOD & ImpostorAtlas (L)">
+            <span class="toggle-label-group">
+              <span>Meshlet LOD / 网格簇加速</span>
+              <small id="meshlet-hud" class="toggle-meta">GPU</small>
+            </span>
+            <input id="toggle-meshlets" class="toggle-input" type="checkbox" checked />
             <span class="toggle-pill"></span>
           </label>
           <label class="toggle-row">
@@ -201,6 +219,11 @@
 
       <div id="toast" class="toast"></div>
 
+      <div id="photo-hint" class="photo-hint" role="status" aria-live="polite">摄影模式 · 按 ESC 退出</div>
+      <div class="photo-exit-zone">
+        <button id="photo-exit" class="photo-exit-btn" type="button" title="退出摄影模式 (ESC / V)">Exit Photo <span>ESC</span></button>
+      </div>
+
       <div id="walk-hud" class="walk-hud" aria-hidden="true">
         <span class="walk-keys">WASD move · Space jump · double-tap Space fly / drop · Space up / Shift down · Esc exit</span>
       </div>
@@ -234,10 +257,10 @@
     <script type="importmap">
       {
         "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js",
-          "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js",
-          "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.tsl.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+          "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+          "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+          "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
         }
       }
     </script>

@@ -22,13 +22,13 @@ import {
   LinearFilter,
   Matrix4,
   NearestFilter,
+  Node,
   NodeMaterial,
   NodeUpdateType,
   PerspectiveCamera,
   QuadMesh,
   RenderTarget,
   RendererUtils,
-  TempNode,
   UnsignedByteType,
   Vector2,
 } from 'three/webgpu';
@@ -360,8 +360,9 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
   material.userData.animeKind = kind;
   material.userData.animeWetGround = isWetGround;
   material.userData.animeFlatOverlay = isFlatOverlayMaterialName(nl);
+  const isImpostor = material.userData?.animeImpostor === true;
 
-  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}|${isCutoutFoliage ? 1 : 0}`;
+  const variantKey = `${kind}|${isWetGround ? 1 : 0}|${isLantern ? 1 : 0}|${isCutoutFoliage ? 1 : 0}|${isImpostor ? 1 : 0}`;
   const shared = getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
     isCel,
     isFoliage,
@@ -370,6 +371,7 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     isLuminous,
     isWetGround,
     isLantern,
+    isImpostor,
   });
 
   if (material.receivedShadowNode) {
@@ -383,9 +385,15 @@ function attachAnimeStreetMaterial(material, u, applyAerialHaze) {
     material.receivedShadowNode = shared.receivedShadowNode;
   }
   material.outputNode = shared.outputNode;
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|anime:${variantKey}`;
+  const prevCacheKey = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey')
+    ? material.customProgramCacheKey
+    : null;
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    const base = prevCacheKey
+      ? prevCacheKey.call(this)
+      : (Object.getPrototypeOf(this)?.customProgramCacheKey?.call(this) ?? '');
+    return `${base}|anime:${variantKey}`;
+  };
   material.needsUpdate = true;
 }
 
@@ -399,6 +407,7 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   isLuminous,
   isWetGround,
   isLantern,
+  isImpostor = false,
 }) {
   let byUniforms = _animeVariantCache.get(u);
   if (!byUniforms) {
@@ -415,8 +424,8 @@ function getSharedAnimeVariantNodes(u, applyAerialHaze, variantKey, {
   });
 
   const animeOutFn = Fn(() => {
-    const rawGeomN = normalize(normalWorldGeometry);
-    const geomN = isCutoutFoliage ? rawGeomN : frontFacing.select(rawGeomN, rawGeomN.negate());
+    const rawGeomN = normalize(isImpostor ? normalWorld : normalWorldGeometry);
+    const geomN = (isCutoutFoliage || isImpostor) ? rawGeomN : frontFacing.select(rawGeomN, rawGeomN.negate());
     const toKeyTop = normalize(u.uKeyDir);
     const ndlProbe = dot(geomN, toKeyTop);
     const fwHint = fwidth(ndlProbe);
@@ -710,7 +719,7 @@ const _quadMesh = new QuadMesh();
 const _drawSize = new Vector2();
 let _savedRendererState;
 
-export class AnimePostNode extends TempNode {
+export class AnimePostNode extends Node {
   static get type() {
     return 'AnimePostNode';
   }
@@ -774,12 +783,12 @@ export class AnimePostNode extends TempNode {
     this._uCamWorldMatrix = uniform(new Matrix4());
     this._uViewMatrix = uniform(new Matrix4());
 
-    this._gbufTexNode = texture(this._gbufRT.texture).setUpdateMatrix(false);
-    this._depthTexNode = texture(this._gbufRT.depthTexture).setUpdateMatrix(false);
-    this._hdrSceneTexNode = texture(this._hdrSceneRT.texture).setUpdateMatrix(false);
-    this._bloomExtractTexNode = texture(this._bloomExtractRT.texture).setUpdateMatrix(false);
-    this._bloomBlurHTexNode = texture(this._bloomBlurHRT.texture).setUpdateMatrix(false);
-    this._bloomBlurVTexNode = texture(this._bloomBlurVRT.texture).setUpdateMatrix(false);
+    this._gbufTexNode = texture(this._gbufRT.texture);
+    this._depthTexNode = texture(this._gbufRT.depthTexture);
+    this._hdrSceneTexNode = texture(this._hdrSceneRT.texture);
+    this._bloomExtractTexNode = texture(this._bloomExtractRT.texture);
+    this._bloomBlurHTexNode = texture(this._bloomBlurHRT.texture);
+    this._bloomBlurVTexNode = texture(this._bloomBlurVRT.texture);
 
     this._opaqueGBufMats = new Map();
     this._cutoutGBufMats = new WeakMap();
@@ -1022,9 +1031,13 @@ export class AnimePostNode extends TempNode {
     // Temporarily hide top-level `skipAnimeGBuf` subtrees (`distant_town_sprawl`) so Three.js
     // skips 100% of CPU scene-graph traversal, matrix updates & frustum checks on the 48 km² sprawl!
     const hiddenSprawlRoots = [];
+    const cpuGBufControllers = [];
     for (let i = 0; i < scene.children.length; i++) {
       const top = scene.children[i];
       if (!top || !top.visible) continue;
+      if (top.userData?.parkedCarsController?.beginCpuGBufPass) {
+        cpuGBufControllers.push(top.userData.parkedCarsController);
+      }
       if (top.userData?.skipAnimeGBuf) {
         top.visible = false;
         hiddenSprawlRoots.push(top);
@@ -1050,6 +1063,9 @@ export class AnimePostNode extends TempNode {
       }
     }
 
+    for (let i = 0; i < cpuGBufControllers.length; i++) {
+      cpuGBufControllers[i].beginCpuGBufPass(gCam);
+    }
     scene.overrideMaterial = null;
     renderer.transparent = false;
     renderer.autoClear = true;
@@ -1064,6 +1080,9 @@ export class AnimePostNode extends TempNode {
     try {
       renderer.render(scene, gCam);
     } finally {
+      for (let i = 0; i < cpuGBufControllers.length; i++) {
+        cpuGBufControllers[i].endCpuGBufPass();
+      }
       for (let i = 0; i < hiddenSprawlRoots.length; i++) {
         hiddenSprawlRoots[i].visible = true;
       }
@@ -1651,6 +1670,7 @@ export function createAnimeStyleSystem({ scene, camera, scenePassColor, bloomNod
   return {
     uniforms: u,
     postNode,
+    registerMaterial: (mat) => attachAnimeStreetMaterial(mat, u, applyAerialHaze),
     registerObject,
     registerStreetGroup,
     setEnabled,

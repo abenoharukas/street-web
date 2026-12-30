@@ -36,9 +36,15 @@ import { createMeshFloorIndex } from './share/walk-surfaces.js';
 import { applyInteriorMapping } from './interior-mapping.js';
 import {
   applyFarFacadeShader,
+  applyFarVertexColorShader,
   applyFarUnlitFacadeShader,
   applyFarUnlitSurfaceShader,
 } from './far-city-shader.js';
+import {
+  createStreetMeshletSystem,
+  isMeshletParamEnabled,
+  probeWebGPUMeshletLimits,
+} from './meshlet-pipeline.js';
 import { createCinematicTour } from './cinematic-tour.js';
 import {
   createAtmosphereSystem,
@@ -59,6 +65,12 @@ import {
 } from './light-volume.js';
 
 const urlParams = new URLSearchParams(window.location.search);
+function isPhotoParamEnabled(params) {
+  if (!params.has('photo')) return false;
+  const raw = (params.get('photo') ?? '').trim().toLowerCase();
+  return raw === '' || raw === '1' || raw === 'true' || raw === 'on';
+}
+const initialPhotoMode = isPhotoParamEnabled(urlParams);
 const isComfyEmbed = urlParams.get('embed') === 'comfy';
 const isComfySource =
   isComfyEmbed ||
@@ -66,6 +78,9 @@ const isComfySource =
   window.location.pathname.startsWith('/bw-town/web/');
 if (isComfyEmbed) {
   document.body.classList.add('is-comfy-embed');
+}
+if (initialPhotoMode) {
+  document.body.classList.add('is-photo-mode');
 }
 
 // Fetch the latest ComfyUI-authored TownSpec once BEFORE building meshes so opening
@@ -255,6 +270,8 @@ const weatherIntensityEl = document.querySelector('#weather-intensity');
 const weatherIntensityVal = document.querySelector('#weather-intensity-val');
 const intensityRow = document.querySelector('.intensity-row');
 const toggleAnimeEl = document.querySelector('#toggle-anime');
+const toggleMeshletsEl = document.querySelector('#toggle-meshlets');
+const meshletHudEl = document.querySelector('#meshlet-hud');
 const toggleBloomEl = document.querySelector('#toggle-bloom');
 const toggleFogEl = document.querySelector('#toggle-fog');
 const toggleRainEl = document.querySelector('#toggle-rain');
@@ -272,16 +289,20 @@ const envToggleBtn = document.querySelector('#env-toggle');
 // ------------------------------------------------------------------ renderer (WebGPU + WebGL 2 fallback)
 beginBootStep('1/4 · 初始化 WebGPU 渲染器', 10);
 const wantMsaa4 = urlParams.get('msaa') === '4';
+const { requiredLimits: webgpuRequiredLimits } = await probeWebGPUMeshletLimits({
+  powerPreference: 'high-performance',
+});
 const renderer = new THREE.WebGPURenderer({
   antialias: wantMsaa4,
   powerPreference: 'high-performance',
   reversedDepthBuffer: true,
+  requiredLimits: webgpuRequiredLimits,
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 await renderer.init();
 finishBootStep(20);
 await nextPaint();
@@ -302,9 +323,9 @@ const DEFAULT_FOV_DEG = 52;
 const camera = new THREE.PerspectiveCamera(DEFAULT_FOV_DEG, 1, 1.5, 24000);
 
 // Subtle HDR light-only bloom (high threshold so only emissive lamps/fixtures glow softly).
-// Manual outputColorTransform lets PostProcessing switch cleanly between Realistic ACES+Bloom
+// Manual outputColorTransform lets RenderPipeline switch cleanly between Realistic ACES+Bloom
 // and the 4-stage 80s Gouache + Cel-Anime Rostrum Stand & Film Halation pipeline.
-const postProcessing = new THREE.PostProcessing(renderer);
+const postProcessing = new THREE.RenderPipeline(renderer);
 postProcessing.outputColorTransform = false;
 const scenePass = pass(scene, camera, { samples: wantMsaa4 ? 4 : 0 });
 const scenePassColor = scenePass.getTextureNode('output');
@@ -342,6 +363,93 @@ controls.maxDistance = 4800;
 // ------------------------------------------------------------------ walk mode
 const walkToggleBtn = document.querySelector('#walk-toggle');
 const walkHud = document.querySelector('#walk-hud');
+const photoToggleBtn = document.querySelector('#photo-toggle');
+const photoExitBtn = document.querySelector('#photo-exit');
+const photoHintEl = document.querySelector('#photo-hint');
+
+let photoMode = initialPhotoMode;
+let photoHintTimer = null;
+let wasPointerLocked = Boolean(document.pointerLockElement);
+let lastPointerLockExitAt = 0;
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = Boolean(document.pointerLockElement);
+  if (wasPointerLocked && !locked) {
+    lastPointerLockExitAt = performance.now();
+  }
+  wasPointerLocked = locked;
+});
+
+function syncPhotoUrlParam(enabled) {
+  try {
+    const url = new URL(window.location.href);
+    if (enabled) {
+      url.searchParams.set('photo', '1');
+    } else {
+      url.searchParams.delete('photo');
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currUrl) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  } catch {
+    // Ignore restricted history contexts (e.g. opaque origins)
+  }
+}
+
+function showPhotoHint() {
+  if (!photoHintEl) return;
+  clearTimeout(photoHintTimer);
+  photoHintEl.classList.add('is-visible');
+  photoHintTimer = setTimeout(() => {
+    photoHintEl.classList.remove('is-visible');
+  }, 2200);
+}
+
+function setPhotoMode(enabled, { syncUrl = true, showHint = true } = {}) {
+  const next = Boolean(enabled);
+  const changed = next !== photoMode;
+  photoMode = next;
+  document.body.classList.toggle('is-photo-mode', photoMode);
+  if (photoToggleBtn) {
+    photoToggleBtn.classList.toggle('is-active', photoMode);
+    photoToggleBtn.setAttribute('aria-pressed', String(photoMode));
+  }
+  if (photoMode) {
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+    if (showHint && changed) {
+      showPhotoHint();
+    }
+  } else {
+    clearTimeout(photoHintTimer);
+    photoHintEl?.classList.remove('is-visible');
+  }
+  if (syncUrl) {
+    syncPhotoUrlParam(photoMode);
+  }
+}
+
+photoToggleBtn?.addEventListener('click', () => setPhotoMode(!photoMode));
+photoExitBtn?.addEventListener('click', () => setPhotoMode(false));
+window.addEventListener('popstate', () => {
+  const nextParams = new URLSearchParams(window.location.search);
+  setPhotoMode(isPhotoParamEnabled(nextParams), {
+    syncUrl: false,
+    showHint: false,
+  });
+  if (typeof meshlets !== 'undefined' && meshlets.supported) {
+    setMeshletMode(isMeshletParamEnabled(nextParams, true), {
+      syncUrl: false,
+      announce: false,
+    });
+  }
+});
+if (photoMode) {
+  setPhotoMode(true, { syncUrl: false, showHint: false });
+}
 
 let _surfCacheX = NaN;
 let _surfCacheZ = NaN;
@@ -416,6 +524,7 @@ const streetOpts = {
   deferSecondary: true,
   applyInteriorMapping,
   applyFarFacadeShader,
+  applyFarVertexColorShader,
   applyFarUnlitFacadeShader,
   applyFarUnlitSurfaceShader,
   farCityUniforms: animeUniforms,
@@ -518,6 +627,7 @@ function applyView(name, { duration = 950 } = {}) {
   const view = resolvePresetView(name);
   viewButtons.forEach((button) => button.classList.toggle('is-active', button.dataset.view === name));
   flyTo(view.position, view.target, duration);
+  animateFrame._lastMeshletHudAt = 0;
 }
 
 // ------------------------------------------------------------------ models & atmosphere
@@ -550,6 +660,21 @@ const animeStyle = createAnimeStyleSystem({
   placed,
   sharedUniforms: animeUniforms,
 });
+const meshlets = createStreetMeshletSystem({
+  renderer,
+  scene,
+  camera,
+  animeStyle,
+  urlParams,
+});
+
+function updateMeshletHud() {
+  if (!meshletHudEl) return;
+  const text = meshlets.formatCompactHud();
+  if (meshletHudEl.textContent !== text) {
+    meshletHudEl.textContent = text;
+  }
+}
 
 function updateBloomStrength() {
   if (!bloomPass) return;
@@ -559,12 +684,14 @@ function updateBloomStrength() {
   }
   bloomPass.strength.value = 0.12 * atmosphere.getGlowFactor();
 }
+meshlets.ensureCompatibleMaterials(streetGroup);
 atmosphere.registerStreetMaterials(streetGroup.userData.mats);
 atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
 animeStyle.registerStreetGroup(streetGroup);
+meshlets.registerVehicleImpostors(streetGroup.userData?.parkedCarsController);
 syncPlotFillers();
 finishBootStep(88);
-window.__playground = { THREE, scene, camera, controls, renderer, placed, atmosphere, animeStyle, metroTrain: null, roadTraffic: null };
+window.__playground = { THREE, scene, camera, controls, renderer, placed, atmosphere, animeStyle, meshlets, metroTrain: null, roadTraffic: null };
 
 // 5500 series metro sets for the elevated line, from the model file extracted in
 // `streets/vehicles_raw/train13r/` (18.5 m cars, 3 cars = 55.9 m, fits the 56 m
@@ -589,6 +716,7 @@ async function syncMetroTrain() {
     const group = await loadMetroConsists({ line, count: 3 });
     if (token !== metroToken) return; // a newer rebuild superseded this one
     scene.add(group);
+    meshlets.ensureCompatibleMaterials(group);
     animeStyle.registerStreetGroup(group);
     metroTrain = group;
     window.__playground.metroTrain = group;
@@ -624,6 +752,7 @@ async function syncRoadTraffic() {
       return;
     }
     scene.add(traffic.group);
+    meshlets.ensureCompatibleMaterials(traffic.group);
     animeStyle.registerStreetGroup(traffic.group);
     traffic.update(0, camera, atmosphere.getGlowFactor(), atmosphere.getWetness());
     roadTraffic = traffic;
@@ -819,6 +948,7 @@ async function addModel(id, { focus = true, plotIndex = null, yawRad = null } = 
     group.position.set(pos.x, groundHeightAt(plot.x, plot.z), pos.z);
     group.updateMatrixWorld(true);
     applyDepthLayersToObject(root);
+    meshlets.ensureCompatibleMaterials(root);
 
     const cullMeshes = [];
     const tmpBox = new THREE.Box3();
@@ -956,10 +1086,12 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
     const t0 = performance.now();
     streetStreamToken += 1;
     disposeStreet(scene, streetGroup);
+    meshlets.clearTrackedControllers();
     streetGroup = buildStreet(scene, {
       spec,
       applyInteriorMapping,
       applyFarFacadeShader,
+      applyFarVertexColorShader,
       applyFarUnlitFacadeShader,
       applyFarUnlitSurfaceShader,
       farCityUniforms: animeUniforms,
@@ -969,9 +1101,11 @@ async function _runApplyTownSpec(rawSpec, { animateCamera = false, forceRebuild 
       markDirty(2);
     };
     currentGeomSig = nextGeomSig;
+    meshlets.ensureCompatibleMaterials(streetGroup);
     atmosphere.registerStreetMaterials(streetGroup.userData.mats);
     atmosphere.registerLampSpots(streetGroup.userData.lampSpots);
     animeStyle.registerStreetGroup(streetGroup);
+    meshlets.registerVehicleImpostors(streetGroup.userData?.parkedCarsController);
     syncPlotFillers();
     syncMetroTrain();
     syncRoadTraffic();
@@ -1112,9 +1246,26 @@ placedList.addEventListener('click', (event) => {
 viewButtons.forEach((button) => button.addEventListener('click', () => applyView(button.dataset.view)));
 
 window.addEventListener('keydown', (event) => {
-  if (event.target instanceof HTMLInputElement) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === 'Escape') {
+    if (photoMode) {
+      // If pointer lock was active (or just released by this Esc press),
+      // let the first Esc unlock the cursor; the next Esc exits photo mode.
+      if (document.pointerLockElement || performance.now() - lastPointerLockExitAt < 180) {
+        return;
+      }
+      event.preventDefault();
+      setPhotoMode(false);
+    }
+    return;
+  }
+  if (event.target instanceof HTMLInputElement) return;
   const key = event.key.toLowerCase();
+  if (key === 'v') {
+    event.preventDefault();
+    setPhotoMode(!photoMode);
+    return;
+  }
   if (key === 'f') {
     walk.toggle();
     return;
@@ -1124,6 +1275,7 @@ window.addEventListener('keydown', (event) => {
   if (key === 'o') applyView('overview');
   if (key === 'p') togglePlay();
   if (key === 'c') setAnimeMode(!animeStyle.isEnabled(), { announce: true });
+  if (key === 'l') setMeshletMode(!meshlets.isEnabled(), { announce: true });
   if (event.key === '[') {
     atmosphere.setTime(atmosphere.state.hour - 1);
     syncEnvUI();
@@ -1365,6 +1517,12 @@ function syncEnvUI() {
   intensityRow.classList.toggle('is-disabled', weather === 'clear');
 
   if (toggleAnimeEl) toggleAnimeEl.checked = animeStyle.isEnabled();
+  if (toggleMeshletsEl) {
+    toggleMeshletsEl.checked = meshlets.isEnabled();
+    toggleMeshletsEl.disabled = !meshlets.supported;
+    toggleMeshletsEl.closest('.toggle-row')?.classList.toggle('is-disabled', !meshlets.supported);
+  }
+  updateMeshletHud();
   if (toggleBloomEl) toggleBloomEl.checked = bloomEnabled;
   if (toggleFogEl) toggleFogEl.checked = fogEnabled;
   if (toggleRainEl) toggleRainEl.checked = weather === 'rain';
@@ -1378,6 +1536,26 @@ function setAnimeMode(next, { announce = false } = {}) {
   markDirty(3);
   if (announce) {
     showToast(active ? 'Cel-Anime style · 赛璐璐风格已开启' : 'Realistic PBR · 写实渲染已恢复');
+  }
+  return active;
+}
+
+function setMeshletMode(next, { announce = false, syncUrl = true } = {}) {
+  if (!meshlets.supported) {
+    if (announce) showToast('Meshlet LOD requires WebGPU backend');
+    return false;
+  }
+  const active = meshlets.setEnabled(next, { syncUrl });
+  if (toggleMeshletsEl) toggleMeshletsEl.checked = active;
+  updateMeshletHud();
+  atmosphere.requestShadowUpdate();
+  markDirty(4);
+  if (announce) {
+    showToast(
+      active
+        ? 'Meshlet GPU LOD · 64三角簇层级与替身图集已开启'
+        : 'Standard Pipeline · 传统逐网格渲染已恢复',
+    );
   }
   return active;
 }
@@ -1463,6 +1641,11 @@ weatherIntensityEl.addEventListener('change', () => {
 if (toggleAnimeEl) {
   toggleAnimeEl.addEventListener('change', () => {
     setAnimeMode(toggleAnimeEl.checked);
+  });
+}
+if (toggleMeshletsEl) {
+  toggleMeshletsEl.addEventListener('change', () => {
+    setMeshletMode(toggleMeshletsEl.checked, { announce: true });
   });
 }
 if (toggleBloomEl) {
@@ -1764,6 +1947,10 @@ async function handleTownBridgeMessage(msg, reply) {
     }
   } else if (msg.type === 'bw:toggleWalk') {
     walk.toggle();
+  } else if (msg.type === 'bw:setPhotoMode') {
+    setPhotoMode(Boolean(msg.enabled), { showHint: false });
+  } else if (msg.type === 'bw:setMeshlets') {
+    setMeshletMode(Boolean(msg.enabled), { announce: false });
   } else if (msg.type === 'bw:applyView' && typeof msg.view === 'string') {
     applyView(msg.view);
   } else if (msg.type === 'bw:getCameraTelemetry') {
@@ -1900,6 +2087,7 @@ function animateFrame(now) {
 
   const shadowPending = atmosphere.needsShadowUpdate();
   const hasPendingLazy = (streetGroup?.userData?.cullStats?.pendingLazyBuilds ?? 0) > 0;
+  const meshletPending = meshlets.hasPendingWork();
   let needsRender =
     tour.active ||
     dirtyFrames > 0 ||
@@ -1907,6 +2095,7 @@ function animateFrame(now) {
     Boolean(tween) ||
     shadowPending ||
     hasPendingLazy ||
+    meshletPending ||
     atmosSig !== _lastAtmosSig ||
     sceneVersion !== _lastSceneVersion;
 
@@ -1978,8 +2167,13 @@ function animateFrame(now) {
     }
     updatePlacedMeshCulling(camera, bakingShadows);
   }
+  meshlets.stepWarmup(6.0);
   updateBloomStrength();
   postProcessing.render();
+  if (!animateFrame._lastMeshletHudAt || now - animateFrame._lastMeshletHudAt >= 350) {
+    animateFrame._lastMeshletHudAt = now;
+    updateMeshletHud();
+  }
   if (isDevEnv && devFpsEl) {
     if (!fpsWindowStart) fpsWindowStart = now;
     fpsFrameCount += 1;
@@ -2115,6 +2309,10 @@ Object.assign(window.__playground, {
   applyTownSpec,
   getCameraTelemetry,
   setAnimeMode,
+  setMeshletMode,
+  isMeshletMode: () => meshlets.isEnabled(),
+  setPhotoMode,
+  isPhotoMode: () => photoMode,
   walk,
   tour,
   playStackSunsetTour: (opts) => tour.playStackSunsetTour(opts),
@@ -2243,11 +2441,13 @@ async function runPostBootStreaming() {
     if (myStreamToken !== streetStreamToken) break;
     const batchRes = batch.run();
     if (batchRes?.extendedMaterials) {
+      meshlets.ensureCompatibleMaterials(streetGroup);
       atmosphere.registerStreetMaterials(streetGroup.userData.mats);
       animeStyle.registerStreetGroup(streetGroup);
       atmosphere.applyAtmosphere();
       syncPlotFillers();
     }
+    meshlets.registerVehicleImpostors(streetGroup.userData?.parkedCarsController);
     const postBatchStats = updateStreetCulling(streetGroup, camera, {
       shadowBakeTier0: i === batches.length - 1,
       occluderBoxes: getHeroOccluderBoxes(),

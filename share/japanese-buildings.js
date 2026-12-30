@@ -2418,20 +2418,122 @@ export function buildKeiCarInstances(parent, mats, {
   parent.add(carsGroup);
 
   const _carSphere = new THREE.Sphere(new THREE.Vector3(), 3.0);
+  const _gbufProjMat = new THREE.Matrix4();
+  const _gbufFrustum = new THREE.Frustum();
   const dynamicBuckets = [];
+  const readyCallbacks = [];
   const controller = {
     ready: false,
     visibleCars: 0,
+    gpuDrivenMode: false,
+    impostorTargets: [],
+    lastCamera: null,
+    lastFrustum: null,
+    lastOpts: { hullDist: 185, detailDist: 95, keepAll: false },
+    onReady(cb) {
+      if (typeof cb !== 'function') return;
+      if (this.ready) cb(this);
+      else readyCallbacks.push(cb);
+    },
+    setGpuDrivenMode(enabled) {
+      const next = Boolean(enabled);
+      if (next === this.gpuDrivenMode && this.ready) {
+        if (next) this._ensureAllOpaqueUploaded();
+        return;
+      }
+      this.gpuDrivenMode = next;
+      if (!this.ready) return;
+      if (next) {
+        this._ensureAllOpaqueUploaded();
+      } else {
+        for (let b = 0; b < dynamicBuckets.length; b++) {
+          const bucket = dynamicBuckets[b];
+          if (bucket.isGpuOpaque) {
+            bucket.inst.instanceMatrix = bucket.cpuMatrixAttr;
+            bucket.allUploaded = false;
+          }
+        }
+        if (this.lastCamera) {
+          this.updateCulling(this.lastCamera, this.lastFrustum, this.lastOpts);
+        }
+      }
+    },
+    _ensureAllOpaqueUploaded() {
+      for (let b = 0; b < dynamicBuckets.length; b++) {
+        const bucket = dynamicBuckets[b];
+        if (!bucket.isGpuOpaque) continue;
+        const inst = bucket.inst;
+        if (inst.instanceMatrix !== bucket.gpuAllMatrixAttr) {
+          inst.instanceMatrix = bucket.gpuAllMatrixAttr;
+        }
+        inst.count = bucket.records.length;
+        inst.visible = bucket.records.length > 0;
+        bucket.allUploaded = true;
+      }
+    },
+    beginCpuGBufPass(gCam) {
+      if (!this.ready || !this.gpuDrivenMode || !gCam) return;
+      _gbufProjMat.multiplyMatrices(gCam.projectionMatrix, gCam.matrixWorldInverse);
+      _gbufFrustum.setFromProjectionMatrix(_gbufProjMat);
+      const cx = gCam.position.x;
+      const cy = gCam.position.y;
+      const cz = gCam.position.z;
+      const maxSq = 155 * 155;
+      for (let b = 0; b < dynamicBuckets.length; b++) {
+        const bucket = dynamicBuckets[b];
+        if (!bucket.isGpuOpaque) continue;
+        const inst = bucket.inst;
+        const recs = bucket.records;
+        const matArr = bucket.cpuMatrixAttr.array;
+        let count = 0;
+        if (cy <= 175) {
+          for (let i = 0; i < recs.length; i++) {
+            const rec = recs[i];
+            const dx = rec.x - cx;
+            const dy = rec.y - cy;
+            const dz = rec.z - cz;
+            if (dx * dx + dy * dy + dz * dz > maxSq) continue;
+            _carSphere.center.set(rec.x, rec.y + 0.85, rec.z);
+            if (!_gbufFrustum.intersectsSphere(_carSphere)) continue;
+            matArr.set(rec.matElems, count * 16);
+            count++;
+          }
+        }
+        inst.instanceMatrix = bucket.cpuMatrixAttr;
+        if (count === 0) {
+          inst.visible = false;
+          inst.count = 0;
+        } else {
+          inst.count = count;
+          inst.visible = true;
+          bucket.cpuMatrixAttr.needsUpdate = true;
+        }
+      }
+    },
+    endCpuGBufPass() {
+      if (!this.ready || !this.gpuDrivenMode) return;
+      this._ensureAllOpaqueUploaded();
+    },
     updateCulling(camera, frustum = null, { hullDist = 185, detailDist = 95, keepAll = false } = {}) {
       if (!this.ready || !dynamicBuckets.length || !camera) return 0;
+      this.lastCamera = camera;
+      this.lastFrustum = frustum;
+      this.lastOpts = { hullDist, detailDist, keepAll };
       const cx = camera.position.x;
       const cy = camera.position.y;
       const cz = camera.position.z;
       const hullSq = hullDist * hullDist;
       const detailSq = detailDist * detailDist;
 
+      if (this.gpuDrivenMode && !keepAll) {
+        this._ensureAllOpaqueUploaded();
+      }
+
       for (let b = 0; b < dynamicBuckets.length; b++) {
         const bucket = dynamicBuckets[b];
+        if (this.gpuDrivenMode && !keepAll && bucket.isGpuOpaque) {
+          continue;
+        }
         const inst = bucket.inst;
         const maxSq = bucket.tier === 1 ? hullSq : detailSq;
         const recs = bucket.records;
@@ -2468,6 +2570,55 @@ export function buildKeiCarInstances(parent, mats, {
   };
   parent.userData.parkedCarsController = controller;
 
+  const isMeshletEligibleCarMat = (mat) => {
+    if (!mat) return false;
+    if (mat.transparent === true || (mat.transmission ?? 0) > 0 || mat.alphaHash === true || mat.alphaToCoverage === true) {
+      return false;
+    }
+    if (mat.side !== THREE.FrontSide && mat.side !== THREE.DoubleSide) return false;
+    if (mat.flatShading === true || mat.wireframe === true) return false;
+    if (mat.polygonOffset === true || mat.depthTest === false || mat.depthWrite === false || mat.colorWrite === false) {
+      return false;
+    }
+    return true;
+  };
+
+  const normalizeCarPartGeo = (src, includeColor = false) => {
+    const pos = src.attributes?.position;
+    if (!pos) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', pos.clone());
+    if (src.attributes.normal) g.setAttribute('normal', src.attributes.normal.clone());
+    else g.computeVertexNormals();
+    if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv.clone());
+    else g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+    if (includeColor) {
+      const srcCol = src.attributes.color;
+      if (srcCol && srcCol.itemSize === 3) {
+        g.setAttribute('color', srcCol.clone());
+      } else if (srcCol && srcCol.itemSize === 4) {
+        const rgb = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          rgb[i * 3] = srcCol.getX(i);
+          rgb[i * 3 + 1] = srcCol.getY(i);
+          rgb[i * 3 + 2] = srcCol.getZ(i);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      } else {
+        const white = new Float32Array(pos.count * 3).fill(1.0);
+        g.setAttribute('color', new THREE.BufferAttribute(white, 3));
+      }
+    }
+    if (src.index) {
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(src.index.array), 1));
+    } else {
+      const idxArr = new Uint32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) idxArr[i] = i;
+      g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    }
+    return g;
+  };
+
   const materializeVehicles = (vehiclesProto) => {
     if (!vehiclesProto) return;
     const hasNBox = Boolean(vehiclesProto.nbox);
@@ -2476,6 +2627,7 @@ export function buildKeiCarInstances(parent, mats, {
     const hasCentury = Boolean(vehiclesProto.century);
     if (!hasNBox && !hasR32 && !hasFC3S && !hasCentury) return;
 
+    const recordsByModel = new Map();
     const partBuckets = new Map();
     const pushInst = (tier, key, geo, mat, castShadow, receiveShadow, rec) => {
       if (!geo || !mat || tier > maxTier) return;
@@ -2487,6 +2639,64 @@ export function buildKeiCarInstances(parent, mats, {
       entry.records.push(rec);
     };
 
+    const mergedOpaqueProtos = new Map();
+    for (const modelKey of ['r32', 'fc3s', 'century']) {
+      const proto = vehiclesProto[modelKey];
+      if (!proto?.parts?.length) continue;
+      let anyVertexColor = false;
+      for (let idx = 0; idx < proto.parts.length; idx++) {
+        const part = proto.parts[idx];
+        if (part?.mat?.vertexColors || part?.geo?.attributes?.color) {
+          anyVertexColor = true;
+          break;
+        }
+      }
+      const byMat = new Map();
+      const extraParts = [];
+      for (let idx = 0; idx < proto.parts.length; idx++) {
+        const part = proto.parts[idx];
+        if (!part.geo || !part.mat) continue;
+        const isGlassName = /glass|lens/i.test(part.name);
+        if (!isGlassName && isMeshletEligibleCarMat(part.mat)) {
+          const norm = normalizeCarPartGeo(part.geo, anyVertexColor);
+          if (norm) {
+            let list = byMat.get(part.mat);
+            if (!list) {
+              list = [];
+              byMat.set(part.mat, list);
+            }
+            list.push(norm);
+            continue;
+          }
+        }
+        extraParts.push({ idx, part, isGlass: isGlassName || Boolean(part.mat.transparent) || (part.mat.transmission ?? 0) > 0 });
+      }
+      const opaqueGeos = [];
+      const opaqueMats = [];
+      for (const [mat, list] of byMat.entries()) {
+        const matGeo = list.length === 1 ? list[0] : mergeGeometries(list, false);
+        if (list.length > 1) list.forEach((g) => g.dispose());
+        if (matGeo) {
+          opaqueGeos.push(matGeo);
+          opaqueMats.push(mat);
+        }
+      }
+      let mergedGeo = null;
+      if (opaqueGeos.length > 0) {
+        mergedGeo = opaqueGeos.length === 1 ? opaqueGeos[0] : mergeGeometries(opaqueGeos, true);
+        if (opaqueGeos.length > 1) opaqueGeos.forEach((g) => g.dispose());
+        if (mergedGeo) {
+          mergedGeo.computeBoundingBox();
+          mergedGeo.computeBoundingSphere();
+        }
+      }
+      mergedOpaqueProtos.set(modelKey, {
+        mergedGeo,
+        opaqueMats: opaqueMats.length === 1 ? opaqueMats[0] : opaqueMats,
+        extraParts,
+      });
+    }
+
     for (const p of placements) {
       const pool = [];
       if (hasR32) pool.push('r32');
@@ -2495,8 +2705,8 @@ export function buildKeiCarInstances(parent, mats, {
       if (!pool.length) continue;
       const h = Math.abs((Math.round(p.x * 13) * 73856093) ^ (Math.round(p.z * 17) * 19349663));
       const modelKey = pool[h % pool.length];
-      const proto = vehiclesProto[modelKey];
-      if (!proto?.parts?.length) continue;
+      const mProto = mergedOpaqueProtos.get(modelKey);
+      if (!mProto) continue;
 
       _euler.set(p.pitch || 0, p.yaw, p.roll || 0, 'YXZ');
       _quat.setFromEuler(_euler);
@@ -2506,14 +2716,62 @@ export function buildKeiCarInstances(parent, mats, {
       _mat4.toArray(matElems);
       const rec = { x: p.x, y: p.y, z: p.z, matElems };
 
-      // Render every untouched external GLB mesh & original material/texture intact
-      for (let idx = 0; idx < proto.parts.length; idx++) {
-        const part = proto.parts[idx];
-        if (!part.geo || !part.mat) continue;
-        const isBody = /body/i.test(part.name);
-        const isGlass = /glass|lens/i.test(part.name);
-        pushInst(1, `${modelKey}_${idx}_${part.name}`, part.geo, part.mat, isBody, !isGlass, rec);
+      if (mProto.mergedGeo) {
+        let list = recordsByModel.get(modelKey);
+        if (!list) {
+          list = [];
+          recordsByModel.set(modelKey, list);
+        }
+        list.push(rec);
       }
+
+      for (let i = 0; i < mProto.extraParts.length; i++) {
+        const { idx, part, isGlass } = mProto.extraParts[i];
+        const isBody = /body/i.test(part.name);
+        pushInst(1, `${modelKey}_${idx}_${part.name}`, part.geo, part.mat, isBody && !isGlass, !isGlass, rec);
+      }
+    }
+
+    for (const [modelKey, recs] of recordsByModel.entries()) {
+      const mProto = mergedOpaqueProtos.get(modelKey);
+      if (!mProto?.mergedGeo || !recs.length) continue;
+      const cap = Math.max(recs.length, 1001);
+      const inst = new THREE.InstancedMesh(mProto.mergedGeo, mProto.opaqueMats, cap);
+      inst.name = `kei_pool_${modelKey}_opaque`;
+      inst.count = 0;
+      inst.visible = false;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      const cpuMatrixAttr = inst.instanceMatrix;
+
+      const allArr = new Float32Array(recs.length * 16);
+      for (let i = 0; i < recs.length; i++) {
+        allArr.set(recs[i].matElems, i * 16);
+      }
+      const gpuAllMatrixAttr = new THREE.InstancedBufferAttribute(allArr, 16);
+      gpuAllMatrixAttr.setUsage(THREE.StaticDrawUsage);
+
+      const protoMesh = new THREE.Mesh(mProto.mergedGeo, mProto.opaqueMats);
+      protoMesh.name = `kei_proto_${modelKey}`;
+
+      carsGroup.add(inst);
+      dynamicBuckets.push({
+        inst,
+        tier: 1,
+        records: recs,
+        isGpuOpaque: true,
+        cpuMatrixAttr,
+        gpuAllMatrixAttr,
+        allUploaded: false,
+      });
+      controller.impostorTargets.push({
+        modelKey,
+        inst,
+        protoMesh,
+        records: recs,
+      });
     }
 
     for (const entry of partBuckets.values()) {
@@ -2527,11 +2785,18 @@ export function buildKeiCarInstances(parent, mats, {
       inst.frustumCulled = false;
       inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       carsGroup.add(inst);
-      dynamicBuckets.push({ inst, tier: entry.tier, records: entry.records });
+      dynamicBuckets.push({ inst, tier: entry.tier, records: entry.records, isGpuOpaque: false });
     }
 
     controller.ready = true;
+    if (controller.gpuDrivenMode) {
+      controller._ensureAllOpaqueUploaded();
+    }
     if (typeof onCarsReady === 'function') onCarsReady(controller);
+    while (readyCallbacks.length) {
+      const cb = readyCallbacks.shift();
+      cb(controller);
+    }
   };
 
   if (typeof window !== 'undefined') {

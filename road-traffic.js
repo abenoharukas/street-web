@@ -191,7 +191,7 @@ function prepareVehicleTemplate(proto, modelKey, sharedLampMats) {
 
   const mergedParts = [];
   const mergedGeosToDispose = [];
-  const normalizeCarGeo = (src) => {
+  const normalizeCarGeo = (src, includeColor = false) => {
     const g = new THREE.BufferGeometry();
     const pos = src.attributes.position;
     g.setAttribute('position', pos.clone());
@@ -199,6 +199,22 @@ function prepareVehicleTemplate(proto, modelKey, sharedLampMats) {
     else g.computeVertexNormals();
     if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv.clone());
     else g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+    if (includeColor) {
+      const srcCol = src.attributes.color;
+      if (srcCol && srcCol.itemSize === 3) {
+        g.setAttribute('color', srcCol.clone());
+      } else if (srcCol && srcCol.itemSize === 4) {
+        const rgb = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          rgb[i * 3] = srcCol.getX(i);
+          rgb[i * 3 + 1] = srcCol.getY(i);
+          rgb[i * 3 + 2] = srcCol.getZ(i);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      } else {
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1.0), 3));
+      }
+    }
     if (src.index) {
       g.setIndex(new THREE.BufferAttribute(new Uint32Array(src.index.array), 1));
     } else {
@@ -220,7 +236,8 @@ function prepareVehicleTemplate(proto, modelKey, sharedLampMats) {
       });
       continue;
     }
-    const normList = b.geos.map(normalizeCarGeo);
+    const wantColor = Boolean(b.mat?.vertexColors || b.mat?.userData?.meshletVertexColorConverted || b.geos.some((g) => Boolean(g.attributes?.color)));
+    const normList = b.geos.map((g) => normalizeCarGeo(g, wantColor));
     const merged = mergeGeometries(normList, false);
     normList.forEach((g) => g.dispose());
     if (merged) {

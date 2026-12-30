@@ -1006,7 +1006,7 @@ export function createAtmosphereSystem({ scene, renderer, camera, controls, plac
   _skyBakeMat.toneMapped = false;
   _skyBakeMat.fragmentNode = skyBackdropBakeNode();
   const _skyBakeQuad = new THREE.QuadMesh(_skyBakeMat);
-  const _skyCacheTexNode = texture(_skyCacheRT.texture).setUpdateMatrix(false);
+  const _skyCacheTexNode = texture(_skyCacheRT.texture);
   let _skyDirty = true;
   let _lastSkyBakeMs = -1e9;
   let _lastSkyAnimeMode = -1;

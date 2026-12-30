@@ -12,7 +12,7 @@
     "check:coplanar": "node scripts/check-coplanar.mjs --strict"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",

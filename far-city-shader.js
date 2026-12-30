@@ -536,6 +536,18 @@ function buildDualModeAnalyticalShadeFn(u, { isWetGround = false, isLuminous = f
   });
 }
 
+function appendMaterialCacheKey(material, tag) {
+  const prevCacheKey = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey')
+    ? material.customProgramCacheKey
+    : null;
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    const base = prevCacheKey
+      ? prevCacheKey.call(this)
+      : (Object.getPrototypeOf(this)?.customProgramCacheKey?.call(this) ?? '');
+    return `${base}|${tag}`;
+  };
+}
+
 /**
  * Standard PBR + Anime-compatible hook for shadow-receiving inner-core filler meshes (`<= 600 m`).
  */
@@ -568,9 +580,23 @@ export function applyFarFacadeShader(material) {
     return evalFarFacadeWindowGlow(gate);
   })();
 
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|far-facade:v4-ribbon`;
+  appendMaterialCacheKey(material, 'far-facade:v4-ribbon');
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * Meshlet-compatible vertex color hook for shadow-receiving inner-core proxy roofs (`<= 600 m`):
+ * replaces `material.vertexColors = true` with a pulled-vertex TSL `attribute('color', 'vec3')`
+ * node so Three.js r188 `MeshletDrawingPipeline` can clusterize and LOD-simplify roof meshes.
+ */
+export function applyFarVertexColorShader(material) {
+  if (!material || material.userData?.farVertexColorHooked) return material;
+  material.userData.farVertexColorHooked = true;
+  material.vertexColors = false;
+  material.colorNode = vec4(attribute('color', 'vec3').mul(materialColor.rgb), materialColor.a);
+
+  appendMaterialCacheKey(material, 'far-vcol:v1');
   material.needsUpdate = true;
   return material;
 }
@@ -596,9 +622,7 @@ export function applyFarUnlitFacadeShader(material, animeUniforms) {
     return shadeDualMode(wallOut, emitRgb, glassOut);
   })();
 
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|far-unlit-facade:v4-ribbon`;
+  appendMaterialCacheKey(material, 'far-unlit-facade:v4-ribbon');
   material.needsUpdate = true;
   return material;
 }
@@ -638,9 +662,7 @@ export function applyFarUnlitSurfaceShader(material, animeUniforms, {
   })();
 
   const keyTag = `${useVertexColor ? 1 : 0}|${isWetGround ? 1 : 0}|${emissivePeak}`;
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|far-unlit-surf:v4:${keyTag}`;
+  appendMaterialCacheKey(material, `far-unlit-surf:v4:${keyTag}`);
   material.needsUpdate = true;
   return material;
 }

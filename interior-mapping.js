@@ -435,6 +435,18 @@ function buildRoomEmissionFn(modeId) {
  * @param {import('three').MeshStandardMaterial} material
  * @param {'living_warm'|'modern_led'|'office_cool'|'amber_shoji'|'unlit_curtain'|'unlit_blinds'} variant
  */
+function appendInteriorCacheKey(material, tag) {
+  const prevCacheKey = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey')
+    ? material.customProgramCacheKey
+    : null;
+  material.customProgramCacheKey = function customProgramCacheKey() {
+    const base = prevCacheKey
+      ? prevCacheKey.call(this)
+      : (Object.getPrototypeOf(this)?.customProgramCacheKey?.call(this) ?? '');
+    return `${base}|${tag}`;
+  };
+}
+
 export function applyInteriorMapping(material, variant = 'living_warm') {
   const modeId = VARIANT_MODES[variant] ?? 0;
   const albedoFn = buildFastAlbedoFn(modeId);
@@ -443,9 +455,7 @@ export function applyInteriorMapping(material, variant = 'living_warm') {
     const emitFn = buildRoomEmissionFn(modeId);
     material.emissiveNode = emitFn();
   }
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|im:${modeId}`;
+  appendInteriorCacheKey(material, `im:${modeId}`);
   material.needsUpdate = true;
   return material;
 }
@@ -487,9 +497,7 @@ export function applyShopInteriorMapping(material, variant = 'kissaten') {
     material.colorNode = albedoFn();
     material.emissiveNode = emitFn();
   }
-  const prevCacheKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () =>
-    `${typeof prevCacheKey === 'function' ? prevCacheKey.call(material) : ''}|shop-im:${roomMode}:${material.emissiveMap ? 1 : 0}`;
+  appendInteriorCacheKey(material, `shop-im:${roomMode}:${material.emissiveMap ? 1 : 0}`);
   material.needsUpdate = true;
   return material;
 }

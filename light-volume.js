@@ -485,9 +485,15 @@ export function attachBakedLightVolumeToEntry(entry, volAsset) {
     const boost = boosts[cloned.name] ?? boosts[normName] ?? 1.0;
     cloned.emissiveNode = getEmissiveNodeForBoost(boost);
     const cacheTag = `pt-lvol-${entry.ticket ?? 0}-${boost.toFixed(2)}`;
-    const prevKeyFn = cloned.customProgramCacheKey;
-    cloned.customProgramCacheKey = () =>
-      `${typeof prevKeyFn === 'function' ? prevKeyFn.call(cloned) : ''}|${cacheTag}`;
+    const prevKeyFn = Object.prototype.hasOwnProperty.call(cloned, 'customProgramCacheKey')
+      ? cloned.customProgramCacheKey
+      : null;
+    cloned.customProgramCacheKey = function customProgramCacheKey() {
+      const base = prevKeyFn
+        ? prevKeyFn.call(this)
+        : (Object.getPrototypeOf(this)?.customProgramCacheKey?.call(this) ?? '');
+      return `${base}|${cacheTag}`;
+    };
     cloned.needsUpdate = true;
     clonedMatCache.set(mat, cloned);
     return cloned;
